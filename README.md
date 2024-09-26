@@ -1,6 +1,10 @@
-# Taller de Programacion {Grupo}
+# Taller de Programacion {Mani Manito}
 
 ## Integrantes
+- Lisandro Bachur
+- Ignacio Cabaleiro
+- Lucas Nahuel Vilas
+- Rodolfo Albornoz
 
 ## Como usar 
 
