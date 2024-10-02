@@ -1,3 +1,36 @@
+/* 
+Pasos a seguir del nodo cuando hace gossip
+1-primer nodo agarra el de abajo y le da la info
+2-ese nodo y el primero comparten la info con el de la izq
+3-todos los nodos que tienen info se la comparten a los q no tienen
+
+cada nodo inicializa el gossip cada segundo
+elige entre 1 o 3 nodos para pasar info
+el seed node tiene mas chances de se elegidos
+no se trackea la prioridad de los nodos
+todos los nodos son similares
+
+Nodo tiene la estrucutr Endpoint State que contiene
+-Hearbeat State: 1-Gneration que seria cuadno el nodo fue integrado?
+                    2- version del nodo (se aumenta cada seg), seria la version de los datos
+Application State: guarda la metada del nodo, esto es lo q se gossipea
+Status: NORMAL-Boootstrap (el nodod se esta encendiendo)-LEFT/leaving (descomunicado)
+-REmoving/remove (muerto no se puede acceder)
+
+nodo envia el EP (direccion ip del nodo) :128.0.0.1
+HB(heartbet) sellosDeTiempo:version= 100:20
+LOAD: 
+el nodo que lo recibe (recibel el syn compuerot por Endpoiunt:Generation:Version)
+se fija que el contenga los dos primeros, si lo tiene piola y compara el HB, si la version final es mayor
+lo actualiza, sino envia un ACK, con los datos que tiene mas nuevos
+el nodo, actualiza lo que tenia mal y envia devuelta la actualizacion
+
+
+
+Ejecutar cargo run 1
+Ejecutar cargo run 2
+
+*/
 use std::env::args;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -262,3 +295,16 @@ fn handle_error(message: &str) -> Frame {
     body.extend_from_slice(message.as_bytes());
     Frame::new(OpCode::Error, body)
 }
+
+
+
+
+
+
+
+
+
+
+
+
+

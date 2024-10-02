@@ -1,9 +1,12 @@
 [package]
-name = "server"
+name = "node"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
+rand = "0.8"
+
 [[bin]]
-name = "server"
-path = "src/server.rs"
+name = "node"
+path = "src/node.rs"
+
