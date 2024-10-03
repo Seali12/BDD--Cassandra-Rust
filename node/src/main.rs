@@ -1,9 +1,6 @@
+use std::io;
+
 use node::node::Node;
-use rand::prelude::*;
-use std::{
-    io,
-    sync::Arc,
-};
 
 const BASE_PORT: u16 = 8000;
 
@@ -19,10 +16,9 @@ fn main() -> io::Result<()> {
     let port: u16 = BASE_PORT + node_id.parse::<u16>().unwrap_or(0);
 
     let node: Node = Node::new(node_id, port)?;
-    let id: Arc<String> = Arc::clone(&node.id);
     
     node.run();
-    node.manage_gossip();
+    node.manage_gossip()?;
 
     Ok(())
 }
