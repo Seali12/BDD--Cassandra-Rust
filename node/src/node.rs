@@ -396,7 +396,7 @@ impl Node {
         Ok(())
     }
 
-    pub fn send_custom_message(message: usize, id_sender_node: &str, id_receiver_node: &str) {
+    pub fn send_custom_message(message: String, id_sender_node: &str, id_receiver_node: &str) {
         if let Ok(mut stream) = TcpStream::connect(format!(
             "{}:{}",
             BASE_IP_ADDRESS,
@@ -427,7 +427,8 @@ impl Node {
         let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
             self.gossip_digest.lock().unwrap();
         let gossip_digest: &GossipDigest = gossip_digest_map.get(&self.id.to_string()).unwrap();
-        let message: usize = gossip_digest.heartbeat_state.version;
+        let message = format!("{}:{}:{}", gossip_digest.endpoint, gossip_digest.heartbeat_state.generation, gossip_digest.heartbeat_state.version);
+        gossip_digest.heartbeat_state.version;
 
         self.data
             .lock()
