@@ -20,47 +20,9 @@ fn main() -> io::Result<()> {
 
     let node: Node = Node::new(node_id, port)?;
     let id: Arc<String> = Arc::clone(&node.id);
-
-    let socket_addr: Result<std::net::SocketAddr, io::Error> = node.listener.local_addr();
-    println!("{:?}", socket_addr);
-
+    
     node.run();
-
-    loop {
-        let mut input: String = String::new();
-        std::io::stdin().read_line(&mut input)?;
-        let input: &str = input.trim();
-
-        if input.to_lowercase() == "exit" {
-            break;
-        } else if input.to_lowercase().starts_with("gossip ") {
-            let parts: Vec<&str> = input.splitn(2, ' ').collect();
-
-            if parts.len() == 2 {
-                let mut rng: ThreadRng = thread_rng();
-                let mut to_id: String = rng.gen_range(1..=3).to_string();
-
-                while to_id == id.to_string() {
-                    to_id = rng.gen_range(1..=3).to_string();
-                }
-
-                let message: &str = parts[1];
-
-                node.data
-                    .lock()
-                    .expect("Failed to lock the mutex")
-                    .push(message.to_string());
-
-                Node::send_custom_message(&Arc::clone(&node.state), &id, to_id.as_str(), message);
-            } else {
-                println!("Incorrect command. Right example: gossip <message>");
-            }
-        } else {
-            println!("Command not found. Use 'gossip <mensaje>' to send a message or 'exit' to finish the program.");
-        }
-
-        println!("{:?}", node.data);
-    }
+    node.manage_gossip();
 
     Ok(())
 }
