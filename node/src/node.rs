@@ -32,20 +32,12 @@ use std::{
         Arc, Mutex, MutexGuard,
     },
     thread,
-    time::{Duration, Instant}, string,
+    time::{Duration, Instant},
 };
 
 use rand::{rngs::ThreadRng, thread_rng, Rng};
 
-use crate::{gossip_digest::GossipDigest, heart_beat_state::HeartBeatState};
-
-/*
-#[derive(Debug)]
-pub struct NodeState {
-    heartbeat: u64,
-    last_updated: Instant,
-}
-*/
+use crate::{gossip_digest::GossipDigest, heartbeat_state::HeartBeatState};
 
 /// Node structure for a single element in the cluster. 
 /// id identifies the node uniquely. listener contains the ip address of
@@ -68,8 +60,6 @@ fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
     let string_socket_address: String = socket_address.to_string();
     let vector_socket_address: Vec<&str> = string_socket_address.split(':').collect();
 
-    println!("{:?}", vector_socket_address[0].to_string());
-
     Ok(vector_socket_address[0].to_string())
 }
 
@@ -79,30 +69,23 @@ impl Node {
 
         let listener: TcpListener = TcpListener::bind(format!("{}:{}", BASE_IP_ADDRESS, port))?;
 
-        let mut initial_state: HashMap<String, GossipDigest> = HashMap::new();
-        initial_state.insert(
+        let mut node_information_for_gossip: HashMap<String, GossipDigest> = HashMap::new();
+        let ip_address: String = take_ip_address_from_socket(&listener)?;
+
+        node_information_for_gossip.insert(
             id.clone(),
-            GossipDigest { 
-                endpoint: take_ip_address_from_socket(&listener)?, 
-                heart_beat_state: HeartBeatState { 
-                    generation: 0, 
-                    version: 0
-                }, 
-                last_updated: Instant::now() 
-            }
+            GossipDigest::new(ip_address),
         );
 
-        println!("{:?}", initial_state);
-
-        let (sender, receiver) = channel();
+        let (message_sender, receiver) = channel();
         
         Ok(Node {
             id: Arc::new(id),
-            listener: Arc::new(listener.try_clone()?),
-            message_sender: sender,
+            listener: Arc::new(listener),
+            message_sender,
             message_receiver: Arc::new(Mutex::new(receiver)),
             data: Arc::new(Mutex::new(Vec::new())),
-            gossip_digest: Arc::new(Mutex::new(initial_state)),
+            gossip_digest: Arc::new(Mutex::new(node_information_for_gossip)),
         })
     }
 
@@ -204,20 +187,20 @@ impl Node {
                             gossip_digest
                                 .entry(node_id.clone())
                                 .and_modify(|e| {
-                                    if version > e.heart_beat_state.version {
-                                        e.heart_beat_state.version = version;
+                                    if version > e.heartbeat_state.version {
+                                        e.heartbeat_state.version = version;
                                         e.last_updated = Instant::now();
                                     }
                                 })
                                 .or_insert(GossipDigest { 
                                     endpoint: socket_address.to_string(),
-                                    heart_beat_state: HeartBeatState { 
+                                    heartbeat_state: HeartBeatState { 
                                         generation: 0,
                                         version,
                                     },
                                     last_updated: Instant::now() 
                                 });
-                            let response = format!("{},{},ACK", id, gossip_digest[id].heart_beat_state.version);
+                            let response = format!("{},{},ACK", id, gossip_digest[id].heartbeat_state.version);
                             stream.write_all(response.as_bytes()).unwrap();
                         }
                         /*  Revisar mensaje ACK
@@ -236,7 +219,7 @@ impl Node {
                                 let custom_message = parts[3..].join(",");
                                 sender.send((node_id.clone(), custom_message)).unwrap();
                             }
-                            let response = format!("{},{},ACK", id, gossip_digest[id].heart_beat_state.version);
+                            let response = format!("{},{},ACK", id, gossip_digest[id].heartbeat_state.version);
                             stream.write_all(response.as_bytes()).unwrap();
                         }
 
@@ -278,11 +261,11 @@ impl Node {
 
         // aumentamos el heartbeat para saber hace cuanto esta vivo
         if let Some(gossip_digest) = gossip_digest.get_mut(id) {
-            gossip_digest.heart_beat_state.version += 1;
+            gossip_digest.heartbeat_state.version += 1;
             gossip_digest.last_updated = Instant::now();
         };
 
-        let local_heartbeat = gossip_digest[id].heart_beat_state.version;
+        let local_heartbeat = gossip_digest[id].heartbeat_state.version;
 
         for (node_id, gossip_digest) in gossip_digest.iter_mut() {
             if node_id != id {
@@ -298,8 +281,8 @@ impl Node {
                             let parts: Vec<&str> = response_str.split(',').collect();
                             if parts.len() == 3 && parts[2] == "ACK" {
                                 let remote_heartbeat = parts[1].parse::<usize>().unwrap_or(0);
-                                if remote_heartbeat > gossip_digest.heart_beat_state.version {
-                                    gossip_digest.heart_beat_state.version = remote_heartbeat;
+                                if remote_heartbeat > gossip_digest.heartbeat_state.version {
+                                    gossip_digest.heartbeat_state.version = remote_heartbeat;
                                     gossip_digest.last_updated = Instant::now();
                                 }
                             }
@@ -316,7 +299,7 @@ impl Node {
             let node_id = i.to_string();
             if node_id != id {
                 if let Ok(mut stream) = TcpStream::connect(format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + i)) {
-                    let local_heartbeat = gossip_digest.lock().unwrap()[id].heart_beat_state.version;
+                    let local_heartbeat = gossip_digest.lock().unwrap()[id].heartbeat_state.version;
                     let message = format!("{},{},GOSSIP", id, local_heartbeat);
                     if stream.write_all(message.as_bytes()).is_ok() {
                         let mut response = [0; 1024];
@@ -358,7 +341,7 @@ impl Node {
                 "  Node {}: Digest: {}, Heartbeat: {}, Last updated: {:.2?} ago",
                 node_id,
                 digest,
-                gossip_digest.heart_beat_state.version,
+                gossip_digest.heartbeat_state.version,
                 gossip_digest.last_updated.elapsed()
             );
         }
@@ -396,14 +379,14 @@ impl Node {
     
             let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> = self.gossip_digest.lock().unwrap();
             let gossip_digest = gossip_digest_map.get(&self.id.to_string()).unwrap();
-            let message = &gossip_digest.heart_beat_state.version.to_string();
+            let message = &gossip_digest.heartbeat_state.version.to_string();
             
             self.data
                 .lock()
                 .expect("Failed to lock the mutex")
                 .push(message.to_string());
 
-            Node::send_custom_message(/*&self.gossip_digest,*/gossip_digest.heart_beat_state.version, &self.id, to_id.as_str(), message);
+            Node::send_custom_message(/*&self.gossip_digest,*/gossip_digest.heartbeat_state.version, &self.id, to_id.as_str(), message);
         //} else {
         //    println!("Incorrect command. Right example: gossip <message>");
         //}

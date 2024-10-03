@@ -7,3 +7,12 @@ pub struct HeartBeatState {
     pub generation: usize, 
     pub version: usize, // Es igual que el heartbeat que habia antes en el node state
 }
+
+impl HeartBeatState {
+    pub fn new() -> Self {
+        Self {
+            generation: 0, 
+            version: 0
+        }
+    }
+}
