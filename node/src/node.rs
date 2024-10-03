@@ -37,12 +37,20 @@ use rand::{rngs::ThreadRng, thread_rng, Rng};
 
 use crate::{gossip_digest::GossipDigest, heart_beat_state::HeartBeatState};
 
+/*
 #[derive(Debug)]
 pub struct NodeState {
     heartbeat: u64,
     last_updated: Instant,
 }
+*/
 
+/// Node structure for a single element in the cluster. 
+/// id identifies the node uniquely. listener contains the ip address of
+/// the node. message_sender and message receiver is to exchange messages
+/// between nodes. data is the one that a node receives from another one
+/// and stores. gossip_digest contains the information that is going to 
+/// be shared in gossip.
 #[derive(Debug)]
 pub struct Node {
     pub id: Arc<String>,

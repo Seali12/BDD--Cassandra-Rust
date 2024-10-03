@@ -1,3 +1,7 @@
+
+/// Information about whether the node is dead or alive
+/// Version is update every second. Generation should be different for each time
+/// the node is restarted. 
 #[derive(Debug)]
 pub struct HeartBeatState {
     pub generation: usize, 
