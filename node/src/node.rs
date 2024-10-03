@@ -207,10 +207,10 @@ impl Node {
         let mut state = state.lock().unwrap();
 
         // aumentamos el heartbeat para saber hace cuanto esta vivo
-        state.get_mut(id).map(|node_state| {
+        if let Some(node_state) = state.get_mut(id) {
             node_state.heartbeat += 1;
             node_state.last_updated = Instant::now();
-        });
+        };
 
         let local_heartbeat = state[id].heartbeat;
 
@@ -244,15 +244,15 @@ impl Node {
         for i in 1..9 {
             // Intentamos descubrir nodos del 1 al 8
             let node_id = i.to_string();
-            if &node_id != id {
+            if node_id != id {
                 if let Ok(mut stream) = TcpStream::connect(format!("127.0.0.1:{}", 8000 + i)) {
                     let local_heartbeat = state.lock().unwrap()[id].heartbeat;
                     let message = format!("{},{},GOSSIP", id, local_heartbeat);
                     if stream.write_all(message.as_bytes()).is_ok() {
                         let mut response = [0; 1024];
                         if stream.read(&mut response).is_ok() {
-                            let response_str = String::from_utf8_lossy(&response);
-                            let parts: Vec<&str> = response_str.split(',').collect();
+                            // let response_str = String::from_utf8_lossy(&response);
+                            // let parts: Vec<&str> = response_str.split(',').collect();
                             // TODAVIA NO MANEJAMOS ACK
                             // if parts.len() == 3 && parts[2] == "ACK" {
                             //     let remote_heartbeat = parts[1].parse::<u64>().unwrap_or(0);
@@ -292,6 +292,6 @@ impl Node {
                 node_state.last_updated.elapsed()
             );
         }
-        println!("");
+        println!("\n");
     }
 }

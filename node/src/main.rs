@@ -44,7 +44,10 @@ fn main() -> io::Result<()> {
 
                 let message: &str = parts[1];
 
-                node.data.lock().unwrap().push(message.to_string());
+                node.data
+                    .lock()
+                    .expect("Failed to lock the mutex")
+                    .push(message.to_string());
 
                 Node::send_custom_message(&state_clone, &id_clone, to_id.as_str(), message);
             } else {
