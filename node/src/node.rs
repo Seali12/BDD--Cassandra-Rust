@@ -11,7 +11,7 @@ y que se den cuenta de la desconexión de ese nodo. (✔)
 -Lograr que la comunicación sea aleatoria. (✔)
 -Dar mas probabilidad de comunicación con nodos semilla (Que conocen la topología del cluster) (✗)
 -Lograr que la comunicación no contemple si ya se intercambió información con un nodo. (✗)
--Crear heartbeat state para nodos (✗)
+-Crear heartbeat state para nodos (✔)
 -Crear application state para nodos (✗)
 -Crear endpoint state para nodos (✗)
 -Implementar SYN (✗)
@@ -20,6 +20,8 @@ y que se den cuenta de la desconexión de ese nodo. (✔)
 -Tests (✗)
 */
 
+const BASE_PORT: usize = 8000;
+static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
 use std::{
     collections::HashMap,
@@ -30,7 +32,7 @@ use std::{
         Arc, Mutex, MutexGuard,
     },
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant}, string,
 };
 
 use rand::{rngs::ThreadRng, thread_rng, Rng};
@@ -61,14 +63,27 @@ pub struct Node {
     gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>>
 }
 
+fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
+    let socket_address: SocketAddr = listener.local_addr()?;
+    let string_socket_address: String = socket_address.to_string();
+    let vector_socket_address: Vec<&str> = string_socket_address.split(':').collect();
+
+    println!("{:?}", vector_socket_address[0].to_string());
+
+    Ok(vector_socket_address[0].to_string())
+}
+
 impl Node {
-    pub fn new(id: String, port: u16) -> Result<Self, io::Error> {
-        let listener: TcpListener = TcpListener::bind(format!("127.0.0.1:{}", port))?;
+    pub fn new(id: String) -> Result<Self, io::Error> {
+        let port: usize = BASE_PORT + id.parse::<usize>().unwrap_or(0);
+
+        let listener: TcpListener = TcpListener::bind(format!("{}:{}", BASE_IP_ADDRESS, port))?;
+
         let mut initial_state: HashMap<String, GossipDigest> = HashMap::new();
         initial_state.insert(
             id.clone(),
             GossipDigest { 
-                endpoint: listener.local_addr(), 
+                endpoint: take_ip_address_from_socket(&listener)?, 
                 heart_beat_state: HeartBeatState { 
                     generation: 0, 
                     version: 0
@@ -76,6 +91,9 @@ impl Node {
                 last_updated: Instant::now() 
             }
         );
+
+        println!("{:?}", initial_state);
+
         let (sender, receiver) = channel();
         
         Ok(Node {
@@ -101,7 +119,7 @@ impl Node {
         let listener_clone: Arc<TcpListener> = Arc::clone(&self.listener);
         let sender_clone: Sender<(String, String)> = self.message_sender.clone();
         let gossip_digest_clone: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&self.gossip_digest);
-        let socket_address_clone: Arc<SocketAddr> = Arc::new(self.listener.local_addr().expect("Could not take address from listener"));
+        let socket_address_clone: Arc<String> = Arc::new(take_ip_address_from_socket(&self.listener).expect("Could not take address from listener"));
 
         thread::spawn(move || {
             for stream in listener_clone.incoming() {
@@ -164,7 +182,7 @@ impl Node {
     }
 
     fn handle_connection(
-        socket_address: &Arc<SocketAddr>,
+        socket_address: &Arc<String>,
         stream: &mut TcpStream,
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &str,
@@ -192,7 +210,7 @@ impl Node {
                                     }
                                 })
                                 .or_insert(GossipDigest { 
-                                    endpoint: Ok(**socket_address),
+                                    endpoint: socket_address.to_string(),
                                     heart_beat_state: HeartBeatState { 
                                         generation: 0,
                                         version,
@@ -239,8 +257,8 @@ impl Node {
         // Se traba en esta linea
         //let gossip_digest = gossip_digest.lock().unwrap();
         if let Ok(mut stream) = TcpStream::connect(format!(
-            "127.0.0.1:{}",
-            8000 + to_id.parse::<usize>().unwrap_or(0)
+            "{}:{}", BASE_IP_ADDRESS,
+            BASE_PORT + to_id.parse::<usize>().unwrap_or(0)
         )) {
             let local_heartbeat = version;
             let message = format!("{},{},CUSTOM,{}", from_id, local_heartbeat, message);
@@ -270,7 +288,7 @@ impl Node {
             if node_id != id {
                 if let Ok(mut stream) = TcpStream::connect(format!(
                     "127.0.0.1:{}",
-                    8000 + node_id.parse::<usize>().unwrap_or(0)
+                    BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
                 )) {
                     let message = format!("{},{},GOSSIP", id, local_heartbeat);
                     if stream.write_all(message.as_bytes()).is_ok() {
@@ -297,7 +315,7 @@ impl Node {
             // Intentamos descubrir nodos del 1 al 8
             let node_id = i.to_string();
             if node_id != id {
-                if let Ok(mut stream) = TcpStream::connect(format!("127.0.0.1:{}", 8000 + i)) {
+                if let Ok(mut stream) = TcpStream::connect(format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + i)) {
                     let local_heartbeat = gossip_digest.lock().unwrap()[id].heart_beat_state.version;
                     let message = format!("{},{},GOSSIP", id, local_heartbeat);
                     if stream.write_all(message.as_bytes()).is_ok() {

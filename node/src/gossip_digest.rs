@@ -1,4 +1,4 @@
-use std::{net::SocketAddr, io::Error, time::Instant};
+use std::time::Instant;
 use crate::heart_beat_state::HeartBeatState;
 
 /// Information that is shared in a SYN message between nodes to update information.
@@ -9,7 +9,7 @@ use crate::heart_beat_state::HeartBeatState;
 /// communicates information about multiple nodes to another note via Gossip)
 #[derive(Debug)]
 pub struct GossipDigest {
-    pub endpoint: Result<SocketAddr, Error>,
+    pub endpoint: String,
     pub heart_beat_state: HeartBeatState,
     pub last_updated: Instant,
 }
