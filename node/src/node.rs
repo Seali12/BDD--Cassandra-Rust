@@ -79,12 +79,21 @@ impl Node {
 
         let (message_sender, receiver) = channel();
 
+        
+        let data: Vec<String> = if id == "1" {
+            vec!["127.0.0.2:0:0".to_string()]
+        } else if id == "2" {
+            vec!["127.0.0.1:0:0".to_string()]
+        } else {
+            vec![]
+        };
+
         Ok(Node {
             id: Arc::new(id),
             listener: Arc::new(listener),
             message_sender,
             message_receiver: Arc::new(Mutex::new(receiver)),
-            data: Arc::new(Mutex::new(Vec::new())),
+            data: Arc::new(data.into()),
             gossip_digest: Arc::new(Mutex::new(node_information_for_gossip)),
         })
     }
@@ -167,6 +176,21 @@ impl Node {
         });
     }
 
+    // Hardcoded for only 2 nodes
+    fn compare_actual_with_newer_data(mut data: MutexGuard<Vec<String>>) {
+        let parts_first_gossip_digest: Vec<&str> = data[0].split(":").collect();
+        let first_version: &str = parts_first_gossip_digest[2];
+
+        let parts_second_gossip_digest: Vec<&str> = data[1].split(":").collect();
+        let second_version: &str = parts_second_gossip_digest[2];
+
+        if second_version > first_version {
+            println!("Updating version number");
+            data.remove(0);
+            println!("{:?}", data);
+        }
+    }
+
     fn start_message_processing(&self) {
         let message_receiver: Arc<Mutex<Receiver<(String, String)>>> =
             Arc::clone(&self.message_receiver);
@@ -175,9 +199,12 @@ impl Node {
         thread::spawn(move || {
             loop {
                 if let Ok((_, message)) = message_receiver.lock().unwrap().try_recv() {
-                    data.lock().unwrap().push(message.clone());
+                    let mut data: MutexGuard<Vec<String>> = data.lock().unwrap();
+                    data.push(message.clone());
                     // logica adicional para procesar el mensaje
                     println!("VECTOR RECIBIDO DE ING: {:?}", data);
+
+                    Self::compare_actual_with_newer_data(data);
                 } else {
                     thread::sleep(Duration::from_millis(100));
                 }
@@ -427,7 +454,7 @@ impl Node {
         let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
             self.gossip_digest.lock().unwrap();
         let gossip_digest: &GossipDigest = gossip_digest_map.get(&self.id.to_string()).unwrap();
-        let message = format!("{}:{}:{}", gossip_digest.endpoint, gossip_digest.heartbeat_state.generation, gossip_digest.heartbeat_state.version);
+        let message: String = format!("{}:{}:{}", gossip_digest.endpoint, gossip_digest.heartbeat_state.generation, gossip_digest.heartbeat_state.version);
         gossip_digest.heartbeat_state.version;
 
         self.data
