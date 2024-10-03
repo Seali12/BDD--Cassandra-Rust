@@ -64,6 +64,8 @@ fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
 }
 
 impl Node {
+    /// Creates new node from id. id must be positive and should not be the same as
+    /// other node's ide. 
     pub fn new(id: String) -> Result<Self, io::Error> {
         let port: usize = BASE_PORT + id.parse::<usize>().unwrap_or(0);
 
@@ -89,27 +91,31 @@ impl Node {
         })
     }
 
-    pub fn run(&self) {
-        self.start_listener();
+    /// Starts node, exchanges information with nodes and prints the information
+    /// about the node and the other nodes that it knows about
+    pub fn run(&self) -> io::Result<()> {
+        self.start_listener()?;
         self.start_gossip();
         self.start_discovery();
         self.start_periodic_print();
         self.start_message_processing();
+
+        Ok(())
     }
 
-    fn start_listener(&self) {
-        let id_clone: Arc<String> = Arc::clone(&self.id);
-        let listener_clone: Arc<TcpListener> = Arc::clone(&self.listener);
-        let sender_clone: Sender<(String, String)> = self.message_sender.clone();
-        let gossip_digest_clone: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&self.gossip_digest);
-        let socket_address_clone: Arc<String> = Arc::new(take_ip_address_from_socket(&self.listener).expect("Could not take address from listener"));
+    fn start_listener(&self) -> io::Result<()> {
+        let id: Arc<String> = Arc::clone(&self.id);
+        let listener: Arc<TcpListener> = Arc::clone(&self.listener);
+        let sender: Sender<(String, String)> = self.message_sender.clone();
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&self.gossip_digest);
+        let socket_address: Arc<String> = Arc::new(take_ip_address_from_socket(&self.listener)?);
 
         thread::spawn(move || {
-            for stream in listener_clone.incoming() {
-                let gossip_digest = Arc::clone(&gossip_digest_clone);
-                let id = Arc::clone(&id_clone);
-                let sender = sender_clone.clone();
-                let socket_address = Arc::clone(&socket_address_clone);
+            for stream in listener.incoming() {
+                let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&gossip_digest);
+                let id: Arc<String> = Arc::clone(&id);
+                let sender: Sender<(String, String)> = sender.clone();
+                let socket_address: Arc<String> = Arc::clone(&socket_address);
 
                 thread::spawn(move || {
                     if let Ok(mut stream) = stream {
@@ -118,45 +124,50 @@ impl Node {
                 });
             }
         });
+
+        Ok(())
     }
 
     fn start_gossip(&self) {
-        let gossip_digest_clone: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&self.gossip_digest);
-        let id_clone = Arc::clone(&self.id);
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&self.gossip_digest);
+        let id: Arc<String> = Arc::clone(&self.id);
 
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
-            Self::send_gossip(&gossip_digest_clone, &id_clone);
+            Self::send_gossip(&gossip_digest, &id);
         });
     }
 
     fn start_discovery(&self) {
-        let gossip_digest_clone: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&self.gossip_digest);
-        let id_clone = Arc::clone(&self.id);
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&self.gossip_digest);
+        let id: Arc<String> = Arc::clone(&self.id);
+
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
-            Self::discover_nodes(&gossip_digest_clone, &id_clone);
+            Self::discover_nodes(&gossip_digest, &id);
         });
     }
 
     fn start_periodic_print(&self) {
-        let gossip_digest_clone: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&self.gossip_digest);
-        let id_clone = Arc::clone(&self.id);
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&self.gossip_digest);
+        let id: Arc<String> = Arc::clone(&self.id);
+        
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
-            Self::print_state(&gossip_digest_clone, &id_clone);
+            Self::print_state(&gossip_digest, &id);
         });
     }
 
     fn start_message_processing(&self) {
         let message_receiver: Arc<Mutex<Receiver<(String, String)>>> = Arc::clone(&self.message_receiver);
-        let data_clone: Arc<Mutex<Vec<String>>> = Arc::clone(&self.data);
+        let data: Arc<Mutex<Vec<String>>> = Arc::clone(&self.data);
+        
         thread::spawn(move || {
             loop {
                 if let Ok((_, message)) = message_receiver.lock().unwrap().try_recv() {
-                    data_clone.lock().unwrap().push(message.clone());
+                    data.lock().unwrap().push(message.clone());
                     // logica adicional para procesar el mensaje
-                    println!("VECTOR RECIBIDO DE ING: {:?}", data_clone);
+                    println!("VECTOR RECIBIDO DE ING: {:?}", data);
                 } else {
                     thread::sleep(Duration::from_millis(100));
                 }
@@ -367,28 +378,22 @@ impl Node {
     }
 
     fn send_message_between_nodes(&self) {
-        //let parts: Vec<&str> = "".splitn(2, ' ').collect();
+        let mut rng: ThreadRng = thread_rng();
+        let mut to_id: String = rng.gen_range(1..=2).to_string();
     
-        //if parts.len() == 2 {
-            let mut rng: ThreadRng = thread_rng();
-            let mut to_id: String = rng.gen_range(1..=2).to_string();
+        while to_id == self.id.to_string() {
+            to_id = rng.gen_range(1..=2).to_string();
+        }
     
-            while to_id == self.id.to_string() {
-                to_id = rng.gen_range(1..=2).to_string();
-            }
-    
-            let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> = self.gossip_digest.lock().unwrap();
-            let gossip_digest = gossip_digest_map.get(&self.id.to_string()).unwrap();
-            let message = &gossip_digest.heartbeat_state.version.to_string();
+        let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> = self.gossip_digest.lock().unwrap();
+        let gossip_digest = gossip_digest_map.get(&self.id.to_string()).unwrap();
+        let message = &gossip_digest.heartbeat_state.version.to_string();
             
-            self.data
-                .lock()
-                .expect("Failed to lock the mutex")
-                .push(message.to_string());
+        self.data
+            .lock()
+            .expect("Failed to lock the mutex")
+            .push(message.to_string());
 
-            Node::send_custom_message(/*&self.gossip_digest,*/gossip_digest.heartbeat_state.version, &self.id, to_id.as_str(), message);
-        //} else {
-        //    println!("Incorrect command. Right example: gossip <message>");
-        //}
+        Node::send_custom_message(gossip_digest.heartbeat_state.version, &self.id, to_id.as_str(), message);
     }
 }
