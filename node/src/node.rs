@@ -1,3 +1,26 @@
+/*
+Correr el programa: cargo run --bin nodo-id
+
+Tareas pendientes:
+-Crear un nodo (✔)
+-Añadir y quitar nodos (✔)
+-Añadir estados nodos basicos (✔)
+-Crear un cluster (✗)
+-Desconectar un nodo y ver que los demás nodos puedan seguir comunicandose entre sí, 
+y que se den cuenta de la desconexión de ese nodo. (✔)
+-Lograr que la comunicación sea aleatoria. (✔)
+-Dar mas probabilidad de comunicación con nodos semilla (Que conocen la topología del cluster) (✗)
+-Lograr que la comunicación no contemple si ya se intercambió información con un nodo. (✗)
+-Crear heartbeat state para nodos (✗)
+-Crear application state para nodos (✗)
+-Crear endpoint state para nodos (✗)
+-Implementar SYN (✗)
+-Implementar primer ACK (✗)
+-Implementar segundo ACK (✗)
+-Tests (✗)
+*/
+
+
 use std::{
     collections::HashMap,
     io::{Read, Write},
