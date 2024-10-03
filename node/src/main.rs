@@ -1,9 +1,8 @@
-use node::node::{Node, NodeState};
+use node::node::Node;
 use rand::prelude::*;
 use std::{
-    collections::HashMap,
     io,
-    sync::{Arc, Mutex},
+    sync::Arc,
 };
 
 const BASE_PORT: u16 = 8000;
@@ -18,9 +17,12 @@ fn main() -> io::Result<()> {
 
     let node_id: String = args[1].to_string();
     let port: u16 = BASE_PORT + node_id.parse::<u16>().unwrap_or(0);
-    let node: Node = Node::new(node_id, port);
-    let state_clone: Arc<Mutex<HashMap<String, NodeState>>> = Arc::clone(&node.state);
-    let id_clone: Arc<String> = Arc::clone(&node.id);
+
+    let node: Node = Node::new(node_id, port)?;
+    let id: Arc<String> = Arc::clone(&node.id);
+
+    let socket_addr: Result<std::net::SocketAddr, io::Error> = node.listener.local_addr();
+    println!("{:?}", socket_addr);
 
     node.run();
 
@@ -38,7 +40,7 @@ fn main() -> io::Result<()> {
                 let mut rng: ThreadRng = thread_rng();
                 let mut to_id: String = rng.gen_range(1..=3).to_string();
 
-                while to_id == id_clone.to_string() {
+                while to_id == id.to_string() {
                     to_id = rng.gen_range(1..=3).to_string();
                 }
 
@@ -49,7 +51,7 @@ fn main() -> io::Result<()> {
                     .expect("Failed to lock the mutex")
                     .push(message.to_string());
 
-                Node::send_custom_message(&state_clone, &id_clone, to_id.as_str(), message);
+                Node::send_custom_message(&Arc::clone(&node.state), &id, to_id.as_str(), message);
             } else {
                 println!("Incorrect command. Right example: gossip <message>");
             }

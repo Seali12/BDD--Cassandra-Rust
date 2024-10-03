@@ -23,7 +23,7 @@ y que se den cuenta de la desconexión de ese nodo. (✔)
 
 use std::{
     collections::HashMap,
-    io::{Read, Write},
+    io::{Read, Write, self},
     net::{TcpListener, TcpStream},
     sync::{
         mpsc::{channel, Receiver, Sender},
@@ -33,7 +33,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[derive(Clone, Debug)]
+use crate::{gossip_digest::GossipDigest, heart_beat_state::HeartBeatState};
+
+#[derive(Debug)]
 pub struct NodeState {
     heartbeat: u64,
     last_updated: Instant,
@@ -43,16 +45,17 @@ pub struct NodeState {
 pub struct Node {
     pub id: Arc<String>,
     pub state: Arc<Mutex<HashMap<String, NodeState>>>,
-    listener: Arc<TcpListener>,
+    pub listener: Arc<TcpListener>,
     message_sender: Sender<(String, String)>,
     message_receiver: Arc<Mutex<Receiver<(String, String)>>>,
     pub data: Arc<Mutex<Vec<String>>>,
+    gossip_digest: GossipDigest
 }
 
 impl Node {
-    pub fn new(id: String, port: u16) -> Self {
-        let listener = TcpListener::bind(format!("127.0.0.1:{}", port)).expect("Failed to bind");
-        let mut initial_state = HashMap::new();
+    pub fn new(id: String, port: u16) -> Result<Self, io::Error> {
+        let listener: TcpListener = TcpListener::bind(format!("127.0.0.1:{}", port))?;
+        let mut initial_state: HashMap<String, NodeState> = HashMap::new();
         initial_state.insert(
             id.clone(),
             NodeState {
@@ -61,14 +64,16 @@ impl Node {
             },
         );
         let (sender, receiver) = channel();
-        Node {
+        
+        Ok(Node {
             id: Arc::new(id),
             state: Arc::new(Mutex::new(initial_state)),
-            listener: Arc::new(listener),
+            listener: Arc::new(listener.try_clone()?),
             message_sender: sender,
             message_receiver: Arc::new(Mutex::new(receiver)),
             data: Arc::new(Mutex::new(Vec::new())),
-        }
+            gossip_digest: GossipDigest { endpoint: listener.local_addr(), heart_beat_state: HeartBeatState { generation: 0, version: 0 } }
+        })
     }
 
     pub fn run(&self) {
@@ -79,21 +84,6 @@ impl Node {
         self.start_message_processing();
     }
 
-    fn start_message_processing(&self) {
-        let message_receiver = Arc::clone(&self.message_receiver);
-        let data_clone = Arc::clone(&self.data);
-        thread::spawn(move || {
-            loop {
-                if let Ok((_, message)) = message_receiver.lock().unwrap().try_recv() {
-                    data_clone.lock().unwrap().push(message.clone());
-                    // logica adicional para procesar el mensaje
-                    println!("VECTOR RECIBIDO DE ING: {:?}", data_clone);
-                } else {
-                    thread::sleep(Duration::from_millis(100));
-                }
-            }
-        });
-    }
     fn start_listener(&self) {
         let state_clone = Arc::clone(&self.state);
         let id_clone = Arc::clone(&self.id);
@@ -138,6 +128,22 @@ impl Node {
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
             Self::print_state(&state_clone, &id_clone);
+        });
+    }
+
+    fn start_message_processing(&self) {
+        let message_receiver: Arc<Mutex<Receiver<(String, String)>>> = Arc::clone(&self.message_receiver);
+        let data_clone: Arc<Mutex<Vec<String>>> = Arc::clone(&self.data);
+        thread::spawn(move || {
+            loop {
+                if let Ok((_, message)) = message_receiver.lock().unwrap().try_recv() {
+                    data_clone.lock().unwrap().push(message.clone());
+                    // logica adicional para procesar el mensaje
+                    println!("VECTOR RECIBIDO DE ING: {:?}", data_clone);
+                } else {
+                    thread::sleep(Duration::from_millis(100));
+                }
+            }
         });
     }
 
