@@ -10,7 +10,7 @@ Tareas pendientes:
 y que se den cuenta de la desconexión de ese nodo. (✔)
 -Lograr que la comunicación sea aleatoria. (✔)
 -Dar mas probabilidad de comunicación con nodos semilla (Que conocen la topología del cluster) (✗)
--Lograr que la comunicación no contemple si ya se intercambió información con un nodo. (✗)
+-Lograr que la comunicación no contemple si ya se intercambió información con un nodo. (?)
 -Crear heartbeat state para nodos (✔)
 -Crear application state para nodos (✗)
 -Crear endpoint state para nodos (✗)
