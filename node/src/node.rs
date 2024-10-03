@@ -1,4 +1,3 @@
-use rand::prelude::*;
 use std::{
     collections::HashMap,
     io::{Read, Write},
@@ -12,23 +11,23 @@ use std::{
 };
 
 #[derive(Clone, Debug)]
-struct NodeState {
+pub struct NodeState {
     heartbeat: u64,
     last_updated: Instant,
 }
 
 #[derive(Debug)]
-struct Node {
-    id: Arc<String>,
-    state: Arc<Mutex<HashMap<String, NodeState>>>,
+pub struct Node {
+    pub id: Arc<String>,
+    pub state: Arc<Mutex<HashMap<String, NodeState>>>,
     listener: Arc<TcpListener>,
     message_sender: Sender<(String, String)>,
     message_receiver: Arc<Mutex<Receiver<(String, String)>>>,
-    data: Arc<Mutex<Vec<String>>>,
+    pub data: Arc<Mutex<Vec<String>>>,
 }
 
 impl Node {
-    fn new(id: String, port: u16) -> Self {
+    pub fn new(id: String, port: u16) -> Self {
         let listener = TcpListener::bind(format!("127.0.0.1:{}", port)).expect("Failed to bind");
         let mut initial_state = HashMap::new();
         initial_state.insert(
@@ -49,7 +48,7 @@ impl Node {
         }
     }
 
-    fn run(&self) {
+    pub fn run(&self) {
         self.start_listener();
         self.start_gossip();
         self.start_discovery();
@@ -180,7 +179,7 @@ impl Node {
         }
     }
 
-    fn send_custom_message(
+    pub fn send_custom_message(
         state: &Arc<Mutex<HashMap<String, NodeState>>>,
         from_id: &str,
         to_id: &str,
@@ -294,52 +293,5 @@ impl Node {
             );
         }
         println!("");
-    }
-}
-
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    if args.len() != 2 {
-        eprintln!("Usage: {} <node_id>", args[0]);
-        std::process::exit(1);
-    }
-
-    let node_id = args[1].clone();
-    let port = 8000 + node_id.parse::<u16>().unwrap_or(0);
-    let node = Node::new(node_id, port);
-    let state_clone = Arc::clone(&node.state);
-    let id_clone = Arc::clone(&node.id);
-
-    node.run();
-
-    loop {
-        let mut input = String::new();
-        std::io::stdin().read_line(&mut input).unwrap();
-        let input = input.trim();
-
-        if input == "exit" {
-            break;
-        } else if input.starts_with("gossip ") {
-            let parts: Vec<&str> = input.splitn(2, ' ').collect();
-
-            if parts.len() == 2 {
-                let mut rng = rand::thread_rng();
-                let mut to_id = rng.gen_range(1..=3).to_string();
-
-                while to_id == id_clone.to_string() {
-                    to_id = rng.gen_range(1..=3).to_string();
-                }
-
-                let message = parts[1];
-
-                node.data.lock().unwrap().push(message.to_string());
-                Node::send_custom_message(&state_clone, &id_clone, to_id.as_str(), message);
-            } else {
-                println!("Uso incorrecto. Ejemplo: gossip <mensaje>");
-            }
-        } else {
-            println!("Comando no reconocido. Use 'gossip <mensaje>' para enviar un mensaje o 'exit' para salir.");
-        }
-        println!("{:?}", node.data);
     }
 }
