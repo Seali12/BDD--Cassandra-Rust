@@ -15,3 +15,9 @@ impl HeartBeatState {
         }
     }
 }
+
+impl Default for HeartBeatState {
+    fn default() -> Self {
+        Self::new()
+    }
+}

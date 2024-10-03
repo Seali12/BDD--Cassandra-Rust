@@ -187,14 +187,14 @@ impl Node {
 
     fn handle_gossip_message(
         gossip_digest: &mut MutexGuard<'_, HashMap<String, GossipDigest>>,
-        node_id: &String,
+        node_id: &str,
         version: usize,
         socket_address: &Arc<String>,
         id: &str,
         stream: &mut TcpStream,
     ) {
         gossip_digest
-            .entry(node_id.clone())
+            .entry(node_id.to_owned())
             .and_modify(|e| {
                 if version > e.heartbeat_state.version {
                     e.heartbeat_state.version = version;
@@ -377,7 +377,7 @@ impl Node {
     }
 
     pub fn manage_gossip(&self) -> io::Result<()> {
-        Ok(loop {
+        loop {
             let mut input: String = String::new();
             std::io::stdin().read_line(&mut input)?;
             let input: &str = input.trim();
@@ -391,7 +391,9 @@ impl Node {
             }
 
             println!("{:?}", self.data);
-        })
+        }
+
+        Ok(())
     }
 
     pub fn send_custom_message(message: usize, id_sender_node: &str, id_receiver_node: &str) {
