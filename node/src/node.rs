@@ -75,18 +75,18 @@ impl Node {
         let mut node_information_for_gossip: HashMap<String, GossipDigest> = HashMap::new();
         let ip_address: String = take_ip_address_from_socket(&listener)?;
 
-        node_information_for_gossip.insert(id.clone(), GossipDigest::new(ip_address));
+        let generation: usize = 0; // generacion, deberia arrancar en 0?
+        let version: usize = 0; // entiendo que la version arranca en 0?
+
+        node_information_for_gossip.insert(id.clone(), GossipDigest::new(ip_address.clone()));
 
         let (message_sender, receiver) = channel();
 
-        
-        let data: Vec<String> = if id == "1" {
-            vec!["127.0.0.2:0:0".to_string()]
-        } else if id == "2" {
-            vec!["127.0.0.1:0:0".to_string()]
-        } else {
-            vec![]
-        };
+        // armo la data con la ip, gen y ver
+        let data: Vec<String> = vec![format!(
+            "{}:{}:{}:{}",
+            ip_address, port, generation, version
+        )];
 
         Ok(Node {
             id: Arc::new(id),
@@ -171,23 +171,43 @@ impl Node {
         let id: Arc<String> = Arc::clone(&self.id);
 
         thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(1));
+            thread::sleep(Duration::from_secs(3));
             Self::print_state(&gossip_digest, &id);
         });
     }
 
-    // Hardcoded for only 2 nodes
     fn compare_actual_with_newer_data(mut data: MutexGuard<Vec<String>>) {
+        if data.len() < 2 {
+            println!("Not enough data to compare.");
+            return;
+        }
+
+        let mut oldest_version_index = 0;
         let parts_first_gossip_digest: Vec<&str> = data[0].split(":").collect();
-        let first_version: &str = parts_first_gossip_digest[2];
+        let mut oldest_version: &str = parts_first_gossip_digest[2];
 
-        let parts_second_gossip_digest: Vec<&str> = data[1].split(":").collect();
-        let second_version: &str = parts_second_gossip_digest[2];
+        for i in 1..data.len() {
+            let parts_gossip_digest: Vec<&str> = data[i].split(":").collect();
+            let version: &str = parts_gossip_digest[2];
 
-        if second_version > first_version {
-            println!("Updating version number");
-            data.remove(0);
+            // Si encontramos un nodo con una versión más nueva, actualizamos la referencia
+            if version > oldest_version {
+                oldest_version_index = i;
+                oldest_version = version;
+            }
+        }
+
+        // si la versión más reciente no es la primera, actualizamos la lista
+        if oldest_version_index != 0 {
+            println!(
+                "Updating to newer version from node {}",
+                oldest_version_index
+            );
+            data.swap(0, oldest_version_index); // Colocamos el nodo más reciente en la posición 0
+            data.remove(1); // Removemos el nodo más antiguo
             println!("{:?}", data);
+        } else {
+            println!("All nodes have the same or older version.");
         }
     }
 
@@ -393,7 +413,7 @@ impl Node {
             };
 
             println!(
-                "   Node {}: Digest: {}, Heartbeat: {}, Last updated: {:.2?} ago",
+                "   Node {}: State: {}, Heartbeat: {}, Last updated: {:.2?} ago",
                 node_id,
                 digest,
                 gossip_digest.heartbeat_state.version,
@@ -454,8 +474,15 @@ impl Node {
         let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
             self.gossip_digest.lock().unwrap();
         let gossip_digest: &GossipDigest = gossip_digest_map.get(&self.id.to_string()).unwrap();
-        let message: String = format!("{}:{}:{}", gossip_digest.endpoint, gossip_digest.heartbeat_state.generation, gossip_digest.heartbeat_state.version);
-        gossip_digest.heartbeat_state.version;
+        let message: String = format!(
+            "{}:{}:{}",
+            gossip_digest.endpoint,
+            gossip_digest.heartbeat_state.generation,
+            gossip_digest.heartbeat_state.version
+        );
+        let version = gossip_digest.heartbeat_state.version;
+        // version
+        println!("Version is: {}", version);
 
         self.data
             .lock()
