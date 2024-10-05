@@ -53,6 +53,7 @@ pub struct Node {
     message_sender: Sender<(String, String)>,
     message_receiver: Arc<Mutex<Receiver<(String, String)>>>,
     pub data: Arc<Mutex<Vec<String>>>,
+    pub db: Arc<Mutex<Vec<String>>>,
     gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>>,
 }
 
@@ -84,9 +85,11 @@ impl Node {
 
         // armo la data con la ip, gen y ver
         let data: Vec<String> = vec![format!(
-            "{}:{}:{}:{}",
-            ip_address, port, generation, version
+            "{}:{}:{}",
+            ip_address, generation, version
         )];
+
+        let db: Vec<String> = Vec::new();
 
         Ok(Node {
             id: Arc::new(id),
@@ -94,6 +97,7 @@ impl Node {
             message_sender,
             message_receiver: Arc::new(Mutex::new(receiver)),
             data: Arc::new(data.into()),
+            db: Arc::new(db.into()),
             gossip_digest: Arc::new(Mutex::new(node_information_for_gossip)),
         })
     }
@@ -222,7 +226,7 @@ impl Node {
                     let mut data: MutexGuard<Vec<String>> = data.lock().unwrap();
                     data.push(message.clone());
                     // logica adicional para procesar el mensaje
-                    println!("VECTOR RECIBIDO DE ING: {:?}", data);
+                    println!("Data Recibida: {:?}", data);
 
                     Self::compare_actual_with_newer_data(data);
                 } else {
@@ -243,10 +247,8 @@ impl Node {
         gossip_digest
             .entry(node_id.to_owned())
             .and_modify(|e| {
-                if version > e.heartbeat_state.version {
-                    e.heartbeat_state.version = version;
-                    e.last_updated = Instant::now();
-                }
+                e.heartbeat_state.version = version;
+                e.last_updated = Instant::now();
             })
             .or_insert(GossipDigest {
                 endpoint: socket_address.to_string(),
@@ -433,7 +435,13 @@ impl Node {
                 break;
             } else if input.to_lowercase().starts_with("gossip ") {
                 self.send_message_between_nodes();
-            } else {
+            } else if input.to_lowercase().starts_with("send ") {
+                let parts: Vec<&str> = input.splitn(2, ' ').collect(); 
+                let db = parts[1];
+                self.db.lock().unwrap().push(db.to_string());
+                self.send_data_between_nodes(&db.to_string());
+            
+            }else {
                 println!("Command not found. Use 'gossip <mensaje>' to send a message or 'exit' to finish the program.");
             }
 
@@ -478,12 +486,38 @@ impl Node {
             "{}:{}:{}",
             gossip_digest.endpoint,
             gossip_digest.heartbeat_state.generation,
-            gossip_digest.heartbeat_state.version
+            gossip_digest.heartbeat_state.version,
+            
         );
-        let version = gossip_digest.heartbeat_state.version;
-        // version
-        println!("Version is: {}", version);
+    
+        self.data
+            .lock()
+            .expect("Failed to lock the mutex")
+            .push(message.to_string());
 
+        Node::send_custom_message(message, &self.id, &id_receiver_node);
+    }
+
+
+    fn send_data_between_nodes(&self, data: &String) {
+        let mut range: ThreadRng = thread_rng();
+        let mut id_receiver_node: String = range.gen_range(1..=3).to_string();
+
+        while id_receiver_node == self.id.to_string() {
+            id_receiver_node = range.gen_range(1..=3).to_string();
+        }
+
+        let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
+            self.gossip_digest.lock().unwrap();
+        let gossip_digest: &GossipDigest = gossip_digest_map.get(&self.id.to_string()).unwrap();
+        let message: String = format!(
+            "{}:{}:{}",
+            data,
+            gossip_digest.heartbeat_state.generation,
+            gossip_digest.heartbeat_state.version,
+            
+        );
+    
         self.data
             .lock()
             .expect("Failed to lock the mutex")
