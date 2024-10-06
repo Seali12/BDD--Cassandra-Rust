@@ -53,6 +53,7 @@ pub struct Node {
     message_receiver: Arc<Mutex<Receiver<(String, String)>>>,
     pub data: Arc<Mutex<Vec<String>>>,
     gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>>,
+    is_seed_node:bool,
 }
 
 fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
@@ -66,7 +67,7 @@ fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
 impl Node {
     /// Creates new node from id. id must be positive and should not be the same as
     /// other node's ide.
-    pub fn new(id: String) -> Result<Self, io::Error> {
+    pub fn new(id: String,is_seed_node:bool) -> Result<Self, io::Error> {
         let port: usize = BASE_PORT + id.parse::<usize>().unwrap_or(0);
 
         let listener: TcpListener = TcpListener::bind(format!("{}:{}", BASE_IP_ADDRESS, port))?;
@@ -94,6 +95,7 @@ impl Node {
             message_receiver: Arc::new(Mutex::new(receiver)),
             data: Arc::new(data.into()),
             gossip_digest: Arc::new(Mutex::new(node_information_for_gossip)),
+            is_seed_node
         })
     }
 
@@ -170,10 +172,11 @@ impl Node {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::clone(&self.gossip_digest);
         let id: Arc<String> = Arc::clone(&self.id);
+        let is_seed_node = self.is_seed_node;
 
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(10));
-            Self::discover_nodes(&gossip_digest, &id);
+            Self::discover_nodes(&gossip_digest, &id,is_seed_node);
         });
     }
 
@@ -181,10 +184,11 @@ impl Node {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::clone(&self.gossip_digest);
         let id: Arc<String> = Arc::clone(&self.id);
+        let is_seed_node = self.is_seed_node;
 
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(5));
-            Self::print_state(&gossip_digest, &id);
+            Self::print_state(&gossip_digest, &id,is_seed_node);
         });
     }
 
@@ -484,8 +488,14 @@ impl Node {
         }    
     }
 
-    fn discover_nodes(gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>, id: &str) {
-        for i in 1..8 {
+    fn discover_nodes(gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>, id: &str,is_seed_node:bool) {
+        let mut nodes_to_discover = vec![1, 2, 3,6,7,8];
+        if !is_seed_node {
+            nodes_to_discover.remove(0);
+            nodes_to_discover.insert(0, 1);
+        }
+        
+        for i in nodes_to_discover {
             let node_id = i.to_string();
             if node_id != id {
                 if Self::attempt_connection(&node_id).is_ok() {
@@ -509,12 +519,12 @@ impl Node {
         Ok(())
     }
 
-    fn print_state(gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>, id: &str) {
-        println!("Node {} - Current cluster state:", id);
+    fn print_state(gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>, id: &str,is_seed_node:bool) {
+        println!("Node {}- is seed node? {is_seed_node} - Current cluster state:", id);
         let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
             gossip_digest.lock().unwrap();
         for (node_id, gossip_digest) in gossip_digest_map.iter() {
-            let digest: &str = if node_id == id || gossip_digest.last_updated.elapsed() < Duration::from_secs(10)
+            let digest: &str = if node_id == id || gossip_digest.last_updated.elapsed() < Duration::from_secs(15)
             {
                 "ALIVE"
             } else {
