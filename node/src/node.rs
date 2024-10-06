@@ -175,7 +175,7 @@ impl Node {
         let is_seed_node = self.is_seed_node;
 
         thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(10));
+            thread::sleep(Duration::from_secs(5));
             Self::discover_nodes(&gossip_digest, &id,is_seed_node);
         });
     }
