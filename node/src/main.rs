@@ -14,6 +14,6 @@ fn main() -> io::Result<()> {
     let node: Node = Node::new(node_id)?;
     node.run()?;
     node.manage_gossip()?;
-    
+
     Ok(())
 }

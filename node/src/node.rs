@@ -23,15 +23,16 @@ const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
 use std::{
+    borrow::Cow,
     collections::HashMap,
-    io::{self, Read, Write, Error, ErrorKind::InvalidData},
+    io::{self, Error, ErrorKind::InvalidData, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     sync::{
         mpsc::{channel, Receiver, Sender},
         Arc, Mutex, MutexGuard,
     },
     thread,
-    time::{Duration, Instant}, borrow::Cow,
+    time::{Duration, Instant},
 };
 
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng, Rng};
@@ -76,7 +77,11 @@ impl Node {
         let listener: TcpListener = TcpListener::bind(format!("{}:{}", BASE_IP_ADDRESS, port))?;
 
         let mut node_information_for_gossip: HashMap<String, GossipDigest> = HashMap::new();
-        let ip_address: String = take_ip_address_from_socket(&listener)?;
+        let mut ip_address: String = take_ip_address_from_socket(&listener)?;
+        ip_address.pop();
+        ip_address.push_str(id.as_str());
+
+    
 
         let generation: usize = 0;
         let version: usize = 0;
@@ -86,17 +91,9 @@ impl Node {
         let (message_sender, receiver) = channel();
 
         // armo la data con la ip, gen y ver
-        let data: Vec<String> = vec![format!(
-            "{}:{}:{}",
-            ip_address,generation, version
-        )];
+        let data: Vec<String> = vec![format!("{}:{}:{}", ip_address, generation, version)];
 
-        let is_seed_node: bool = if id == "1" {
-            true
-        } else {
-            false
-        };
-
+        let is_seed_node: bool = id == "1";
         Ok(Node {
             id: Arc::new(id),
             listener: Arc::new(listener),
@@ -104,13 +101,11 @@ impl Node {
             message_receiver: Arc::new(Mutex::new(receiver)),
             data: Arc::new(data.into()),
             gossip_digest: Arc::new(Mutex::new(node_information_for_gossip)),
-            is_seed_node
+            is_seed_node,
         })
     }
 
-    pub fn print_data(&self) {
-        println!("{:?}", self.data);
-    }
+    
 
     /// Starts node, exchanges information with nodes and prints the information
     /// about the node and the other nodes that it knows about
@@ -141,12 +136,7 @@ impl Node {
 
                 thread::spawn(move || {
                     if let Ok(mut stream) = stream {
-                        Self::handle_connection(
-                            &mut stream,
-                            &gossip_digest,
-                            &id,
-                            &sender,
-                        )
+                        Self::handle_connection(&mut stream, &gossip_digest, &id, &sender)
                     }
                 });
             }
@@ -156,17 +146,17 @@ impl Node {
     }
 
     fn start_heartbeat_increment(&self) {
-        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&self.gossip_digest);
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
+            Arc::clone(&self.gossip_digest);
         let id: Arc<String> = Arc::clone(&self.id);
 
-        thread::spawn(move || {
-            loop {
-                thread::sleep(Duration::from_secs(1));
-                let mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
-                if let Some(current_node_digest) = gossip_digest_guard.get_mut(&*id) {
-                    current_node_digest.heartbeat_state.version += 1;
-                    current_node_digest.last_updated = Instant::now();
-                }
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_secs(1));
+            let mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
+                gossip_digest.lock().unwrap();
+            if let Some(current_node_digest) = gossip_digest_guard.get_mut(&*id) {
+                current_node_digest.heartbeat_state.version += 1;
+                current_node_digest.last_updated = Instant::now();
             }
         });
     }
@@ -177,7 +167,7 @@ impl Node {
         let id: Arc<String> = Arc::clone(&self.id);
 
         thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(3));
+            thread::sleep(Duration::from_secs(1));
             Self::send_syn_to_random_node(&gossip_digest, &id);
         });
     }
@@ -189,8 +179,8 @@ impl Node {
         let is_seed_node = self.is_seed_node;
 
         thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(3));
-            Self::discover_nodes(&gossip_digest, &id,is_seed_node);
+            thread::sleep(Duration::from_secs(1));
+            Self::discover_nodes(&gossip_digest, &id, is_seed_node);
         });
     }
 
@@ -201,8 +191,8 @@ impl Node {
         let is_seed_node = self.is_seed_node;
 
         thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(5));
-            Self::print_state(&gossip_digest, &id,is_seed_node);
+            thread::sleep(Duration::from_secs(1));
+            Self::print_state(&gossip_digest, &id, is_seed_node);
         });
     }
 
@@ -246,18 +236,16 @@ impl Node {
             Arc::clone(&self.message_receiver);
         let data: Arc<Mutex<Vec<String>>> = Arc::clone(&self.data);
 
-        thread::spawn(move || {
-            loop {
-                if let Ok((_, message)) = message_receiver.lock().unwrap().try_recv() {
-                    let mut data: MutexGuard<Vec<String>> = data.lock().unwrap();
-                    data.push(message.clone());
+        thread::spawn(move || loop {
+            if let Ok((_, message)) = message_receiver.lock().unwrap().try_recv() {
+                let mut data: MutexGuard<Vec<String>> = data.lock().unwrap();
+                data.push(message.clone());
 
-                    println!("VECTOR RECIBIDO: {:?}", data);
+                println!("VECTOR RECIBIDO: {:?}", data);
 
-                    Self::compare_actual_with_newer_data(data);
-                } else {
-                    thread::sleep(Duration::from_millis(100));
-                }
+                Self::compare_actual_with_newer_data(data);
+            } else {
+                thread::sleep(Duration::from_millis(100));
             }
         });
     }
@@ -269,7 +257,7 @@ impl Node {
         sender: &Sender<(String, String)>,
     ) {
         let mut buffer: [u8; 1024] = [0; 1024];
-    
+
         if let Ok(size) = stream.read(&mut buffer) {
             if size > 0 {
                 let message: Cow<'_, str> = String::from_utf8_lossy(&buffer[..size]);
@@ -277,26 +265,39 @@ impl Node {
                 if parts.len() >= 4 {
                     let node_id: String = parts[0].to_string();
                     let message_type: &str = parts[2];
-    
-                    let mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
-    
+
+                    let mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
+                        gossip_digest.lock().unwrap();
+
                     match message_type {
                         "SYN" => {
                             //println!("Recibi SYN del nodo {}, mensaje: {}", node_id, message);
-                            let outdated_nodes: Vec<String> = Self::process_gossip(&mut gossip_digest_guard, parts[3], false);
-                            
+                            let outdated_nodes: Vec<String> =
+                                Self::process_gossip(&mut gossip_digest_guard, parts[3], false);
+
                             // ACK
-                            let ack_gossip: String = Self::serialize_gossip_digest(&gossip_digest_guard);
-                            let response: String = format!("{},{},ACK,{}", id, gossip_digest_guard[id].heartbeat_state.version, ack_gossip);
+                            let ack_gossip: String =
+                                Self::serialize_gossip_digest(&gossip_digest_guard);
+                            //println!("{:?}", gossip_digest_guard);
+                            let response: String = format!(
+                                "{},{},ACK,{}",
+                                id, gossip_digest_guard[id].heartbeat_state.version, ack_gossip
+                            );
                             stream.write_all(response.as_bytes()).unwrap();
                             //println!("Envie ACK al nodo {}, mensaje: {}", node_id, response);
 
                             // ACK2
-                            let gossip_digest_clone: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(gossip_digest);
+                            let gossip_digest_clone: Arc<Mutex<HashMap<String, GossipDigest>>> =
+                                Arc::clone(gossip_digest);
                             let id_clone: String = id.to_string();
                             let node_id_clone: String = node_id.clone();
                             thread::spawn(move || {
-                                Self::send_ack2(&gossip_digest_clone, &id_clone, &node_id_clone, outdated_nodes);
+                                Self::send_ack2(
+                                    &gossip_digest_clone,
+                                    &id_clone,
+                                    &node_id_clone,
+                                    outdated_nodes,
+                                );
                             });
                         }
                         "ACK2" => {
@@ -308,34 +309,35 @@ impl Node {
                                 let custom_message: String = parts[4..].join(",");
                                 sender.send((node_id.clone(), custom_message)).unwrap();
                             }
-                            let response = format!("{},{},ACK", id, gossip_digest_guard[id].heartbeat_state.version);
+                            let response = format!(
+                                "{},{},ACK",
+                                id, gossip_digest_guard[id].heartbeat_state.version
+                            );
                             stream.write_all(response.as_bytes()).unwrap();
                             println!("Recibi CUSTOM del nodo {}, mensaje: {}", node_id, message);
                         }
                         _ => {
-                            println!("Tipo de mensaje desconocido del nodo {}: {}", node_id, message_type);
+                            println!(
+                                "Tipo de mensaje desconocido del nodo {}: {}",
+                                node_id, message_type
+                            );
                         }
                     }
                 }
             }
         }
-
-       
     }
 
     fn serialize_gossip_digest(gossip_digest: &HashMap<String, GossipDigest>) -> String {
         gossip_digest
             .iter()
             .map(|(id, digest)| {
-
-                let mut endpoint = digest.endpoint.clone();
-                endpoint.pop();
-                endpoint.push_str(id);
                 
                 format!(
-                    "{}:{}:{}:{}:{}",
+                    "{}:{}:{}:{}:{}:{}",
                     id,
-                    endpoint,
+                    digest.endpoint,
+                    digest.load_information,
                     digest.heartbeat_state.generation,
                     digest.heartbeat_state.version,
                     digest.last_updated.elapsed().as_secs()
@@ -344,27 +346,30 @@ impl Node {
             .collect::<Vec<String>>()
             .join("|")
     }
-    
+
     fn process_gossip(
         gossip_digest: &mut HashMap<String, GossipDigest>,
         serialized_gossip: &str,
-        to_modify: bool
+        to_modify: bool,
     ) -> Vec<String> {
         let mut outdated_nodes: Vec<String> = Vec::new();
 
         for node_info in serialized_gossip.split('|') {
             let info_parts: Vec<&str> = node_info.split(':').collect();
 
-            if info_parts.len() == 5 {
+            if info_parts.len() == 6 {
                 let remote_id = info_parts[0].to_string();
                 let remote_endpoint = info_parts[1].to_string();
-                let remote_generation = info_parts[2].parse::<usize>().unwrap_or(0);
-                let remote_version = info_parts[3].parse::<usize>().unwrap_or(0);
-                let remote_last_updated = Instant::now() - Duration::from_secs(info_parts[4].parse::<u64>().unwrap_or(0));
+                let remote_information = info_parts[2].to_string();
+                let remote_generation = info_parts[3].parse::<usize>().unwrap_or(0);
+                let remote_version = info_parts[4].parse::<usize>().unwrap_or(0);
+                let remote_last_updated =
+                    Instant::now() - Duration::from_secs(info_parts[5].parse::<u64>().unwrap_or(0));
 
                 let should_update = if let Some(existing_digest) = gossip_digest.get(&remote_id) {
-                    remote_generation > existing_digest.heartbeat_state.generation || 
-                    (remote_generation == existing_digest.heartbeat_state.generation && remote_version > existing_digest.heartbeat_state.version)
+                    remote_generation > existing_digest.heartbeat_state.generation
+                        || (remote_generation == existing_digest.heartbeat_state.generation
+                            && remote_version > existing_digest.heartbeat_state.version)
                 } else {
                     true
                 };
@@ -378,6 +383,7 @@ impl Node {
                                 e.heartbeat_state.generation = remote_generation;
                                 e.heartbeat_state.version = remote_version;
                                 e.last_updated = remote_last_updated;
+                                e.load_information = remote_information.clone();
                             })
                             .or_insert(GossipDigest {
                                 endpoint: remote_endpoint,
@@ -386,12 +392,15 @@ impl Node {
                                     version: remote_version,
                                 },
                                 last_updated: remote_last_updated,
-                            });
+                                load_information: remote_information,
+                            });                       
+
                         //println!("Updated information for Node {}", remote_id);
                     }
                 } else {
                     outdated_nodes.push(remote_id.clone());
                 }
+
             }
         }
 
@@ -402,7 +411,7 @@ impl Node {
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &str,
         node_id: &str,
-        outdated_nodes: Vec<String>
+        outdated_nodes: Vec<String>,
     ) {
         if outdated_nodes.is_empty() {
             return;
@@ -426,9 +435,16 @@ impl Node {
 
         if !ack2_gossip.is_empty() {
             ack2_gossip.pop(); // elimino '|'
-            let message = format!("{},{},ACK2,{}", id, gossip_digest_guard[id].heartbeat_state.version, ack2_gossip);
+            let message = format!(
+                "{},{},ACK2,{}",
+                id, gossip_digest_guard[id].heartbeat_state.version, ack2_gossip
+            );
 
-            if let Ok(mut stream) = TcpStream::connect(format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + node_id.parse::<usize>().unwrap_or(0))) {
+            if let Ok(mut stream) = TcpStream::connect(format!(
+                "{}:{}",
+                BASE_IP_ADDRESS,
+                BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
+            )) {
                 if stream.write_all(message.as_bytes()).is_ok() {
                     //println!("Envie ACK2 al nodo {}, mensaje: {}", node_id, message);
                 } else {
@@ -440,8 +456,10 @@ impl Node {
         }
     }
 
-
-    fn send_syn_to_random_node(gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>, id: &str) {
+    fn send_syn_to_random_node(
+        gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
+        id: &str,
+    ) {
         let gossip_digest_guard = gossip_digest.lock().unwrap();
         let serialized_gossip = Self::serialize_gossip_digest(&gossip_digest_guard);
         let nodes: Vec<String> = gossip_digest_guard
@@ -456,7 +474,6 @@ impl Node {
         }
     }
 
-
     fn send_syn_to_node(
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &str,
@@ -468,54 +485,61 @@ impl Node {
             BASE_IP_ADDRESS,
             BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
         ))?;
-    
-        let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
-        let message: String = format!("{},{},SYN,{}", id, gossip_digest_guard[id].heartbeat_state.version, serialized_gossip);
+
+        let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
+            gossip_digest.lock().unwrap();
+        let message: String = format!(
+            "{},{},SYN,{}",
+            id, gossip_digest_guard[id].heartbeat_state.version, serialized_gossip
+        );
         drop(gossip_digest_guard);
 
         stream.write_all(message.as_bytes())?;
         println!("Envié SYN al nodo {}", node_id);
-        
+
         stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-        
+
         let mut response = [0; 1024];
         match stream.read(&mut response) {
             Ok(size) => {
                 let response_str = String::from_utf8_lossy(&response[..size]);
-                
+
                 let gossip_digest_clone = Arc::clone(gossip_digest);
                 let response_str_clone = response_str.to_string();
-                
+
                 thread::spawn(move || {
                     Self::handle_ack_message(&gossip_digest_clone, &response_str_clone);
                 });
-            },
+            }
             Err(e) => println!("No se recibió respuesta del nodo {}: {}", node_id, e),
         }
-        
+
         Ok(())
     }
-    
+
     fn handle_ack_message(
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         message: &str,
     ) {
         let parts: Vec<&str> = message.split(',').collect();
         if parts.len() >= 4 && parts[2] == "ACK" {
-            
             let mut gossip_digest_guard = gossip_digest.lock().unwrap();
-            
-            Self::process_gossip(&mut gossip_digest_guard, parts[3],true);
-        }    
+
+            Self::process_gossip(&mut gossip_digest_guard, parts[3], true);
+        }
     }
 
-    fn discover_nodes(gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>, id: &str,is_seed_node:bool) {
-        let mut nodes_to_discover: Vec<i32> = vec![1, 2, 3,6,7,8];
+    fn discover_nodes(
+        gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
+        id: &str,
+        is_seed_node: bool,
+    ) {
+        let mut nodes_to_discover: Vec<i32> = vec![1, 2, 3, 4, 5, 6, 7, 8];
         if !is_seed_node {
             nodes_to_discover.remove(0);
             nodes_to_discover.insert(0, 1);
         }
-        
+
         for i in nodes_to_discover {
             let node_id = i.to_string();
             if node_id != id {
@@ -523,8 +547,12 @@ impl Node {
                     let mut gossip_digest_guard = gossip_digest.lock().unwrap();
                     if !gossip_digest_guard.contains_key(&node_id) {
                         gossip_digest_guard.insert(
-                            node_id.clone(), 
-                            GossipDigest::new(format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + node_id.parse::<usize>().unwrap_or(0)))
+                            node_id.clone(),
+                            GossipDigest::new(format!(
+                                "{}:{}",
+                                BASE_IP_ADDRESS,
+                                BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
+                            )),
                         );
                     }
                 }
@@ -533,26 +561,36 @@ impl Node {
     }
 
     fn attempt_connection(node_id: &str) -> io::Result<()> {
-        let address: String = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + node_id.parse::<usize>().unwrap_or(0));
-        let stream: TcpStream = TcpStream::connect_timeout(&address.parse().unwrap(), Duration::from_secs(1))?;
+        let address: String = format!(
+            "{}:{}",
+            BASE_IP_ADDRESS,
+            BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
+        );
+        let stream: TcpStream =
+            TcpStream::connect_timeout(&address.parse().unwrap(), Duration::from_secs(1))?;
         stream.set_read_timeout(Some(Duration::from_millis(100)))?;
         stream.set_write_timeout(Some(Duration::from_millis(100)))?;
         Ok(())
     }
 
-    fn print_state(gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>, id: &str,is_seed_node:bool) {
+    fn print_state(
+        gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
+        id: &str,
+        is_seed_node: bool,
+    ) {
         println!("Node {}- Seed:{is_seed_node} - Current cluster state:", id);
         let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
             gossip_digest.lock().unwrap();
-            
+
         for (node_id, gossip_digest) in gossip_digest_map.iter() {
-            let digest: &str = if node_id == id || gossip_digest.last_updated.elapsed() < Duration::from_secs(15)
+            let digest: &str = if node_id == id
+                || gossip_digest.last_updated.elapsed() < Duration::from_secs(20)
             {
                 "ALIVE"
             } else {
                 "DEAD"
             };
-            println!("{:?}", gossip_digest);
+            
             println!(
                 "   Node {}: State: {}, Heartbeat: {}, Last updated: {:.2?} ago",
                 node_id,
@@ -574,8 +612,9 @@ impl Node {
                 break;
             } else if input.to_lowercase().starts_with("gossip ") {
                 self.send_message_between_nodes();
-            } else {
-                println!("Command not found. Use 'gossip <mensaje>' to send a message or 'exit' to finish the program.");
+            } else if input.to_lowercase().starts_with("send ") {
+                let parts: Vec<&str> = input.splitn(2, ' ').collect();
+                let _db = parts[1];
             }
 
             println!("{:?}", self.data);
@@ -631,13 +670,21 @@ impl Node {
 
         Node::send_custom_message(message, &self.id, &id_receiver_node);
     }
-}
 
+}
 
 #[cfg(test)]
 mod tests {
-    use std::{io::{Error, ErrorKind::InvalidData}, sync::MutexGuard, collections::HashMap};
-    use crate::{node::{Node, BASE_PORT}, gossip_digest::GossipDigest, heartbeat_state::HeartBeatState};
+    use crate::{
+        gossip_digest::GossipDigest,
+        heartbeat_state::HeartBeatState,
+        node::{Node, BASE_PORT},
+    };
+    use std::{
+        collections::HashMap,
+        io::{Error, ErrorKind::InvalidData},
+        sync::MutexGuard,
+    };
 
     #[test]
     fn assert_node_seed_created_successfully() {
@@ -648,14 +695,24 @@ mod tests {
         assert_eq!(*node.id, "1".to_string());
 
         let mutex_guard_data: MutexGuard<'_, Vec<String>> = node.data.lock().unwrap();
-        assert!(mutex_guard_data[0].contains(format!("127.0.0.1:{}:0:0", BASE_PORT + node.id.parse::<usize>().unwrap()).as_str()));
+        assert!(mutex_guard_data[0].contains(
+            format!(
+                "127.0.0.1:{}:0:0",
+                BASE_PORT + node.id.parse::<usize>().unwrap()
+            )
+            .as_str()
+        ));
 
         assert_eq!(node.is_seed_node, true);
 
-        let mutex_guard_gossip_digest: MutexGuard<'_, HashMap<String, GossipDigest>> = node.gossip_digest.lock().unwrap();
+        let mutex_guard_gossip_digest: MutexGuard<'_, HashMap<String, GossipDigest>> =
+            node.gossip_digest.lock().unwrap();
         assert!(mutex_guard_gossip_digest.contains_key("1"));
         assert_eq!(mutex_guard_gossip_digest["1"].endpoint, "127.0.0.1");
-        assert_eq!(mutex_guard_gossip_digest["1"].heartbeat_state, HeartBeatState::new())
+        assert_eq!(
+            mutex_guard_gossip_digest["1"].heartbeat_state,
+            HeartBeatState::new()
+        )
     }
 
     #[test]
@@ -667,14 +724,24 @@ mod tests {
         assert_eq!(*node.id, "3".to_string());
 
         let mutex_guard_data: MutexGuard<'_, Vec<String>> = node.data.lock().unwrap();
-        assert!(mutex_guard_data[0].contains(format!("127.0.0.1:{}:0:0", BASE_PORT + node.id.parse::<usize>().unwrap()).as_str()));
+        assert!(mutex_guard_data[0].contains(
+            format!(
+                "127.0.0.1:{}:0:0",
+                BASE_PORT + node.id.parse::<usize>().unwrap()
+            )
+            .as_str()
+        ));
 
         assert_eq!(node.is_seed_node, false);
 
-        let mutex_guard_gossip_digest: MutexGuard<'_, HashMap<String, GossipDigest>> = node.gossip_digest.lock().unwrap();
+        let mutex_guard_gossip_digest: MutexGuard<'_, HashMap<String, GossipDigest>> =
+            node.gossip_digest.lock().unwrap();
         assert!(mutex_guard_gossip_digest.contains_key("3"));
         assert_eq!(mutex_guard_gossip_digest["3"].endpoint, "127.0.0.1");
-        assert_eq!(mutex_guard_gossip_digest["3"].heartbeat_state, HeartBeatState::new())
+        assert_eq!(
+            mutex_guard_gossip_digest["3"].heartbeat_state,
+            HeartBeatState::new()
+        )
     }
 
     #[test]

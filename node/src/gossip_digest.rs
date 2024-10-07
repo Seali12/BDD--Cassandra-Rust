@@ -12,6 +12,7 @@ pub struct GossipDigest {
     pub endpoint: String,
     pub heartbeat_state: HeartBeatState,
     pub last_updated: Instant,
+    pub load_information: String,
 }
 
 impl GossipDigest {
@@ -20,6 +21,7 @@ impl GossipDigest {
             endpoint: ip_address,
             heartbeat_state: HeartBeatState::new(),
             last_updated: Instant::now(),
+            load_information: String::new(),
         }
     }
 }
