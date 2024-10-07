@@ -634,4 +634,16 @@ mod tests {
         assert_eq!(node.is_seed_node, true);
         assert!(node.gossip_digest.lock().unwrap().contains_key("1"));
     }
+
+    #[test]
+    fn assert_node_not_seed_created_successfully() {
+        let node: Result<Node, Error> = Node::new("3".to_string());
+        assert!(node.is_ok());
+
+        let node: Node = node.unwrap();
+        assert_eq!(*node.id, "3".to_string());
+        assert_eq!(node.data.lock().unwrap()[0].contains("127.0.0.1"), true);
+        assert_eq!(node.is_seed_node, false);
+        assert!(node.gossip_digest.lock().unwrap().contains_key("3"));
+    }
 }
