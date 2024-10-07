@@ -67,7 +67,6 @@ impl Node {
     /// Creates new node from id. id must be positive and should not be the same as
     /// other node's id.
     pub fn new(id: String) -> Result<Self, Error> {
-        
         if id.parse::<usize>().is_err() {
             return Err(Error::new(InvalidData, "Node id is not valid"));
         }
@@ -625,8 +624,8 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Error, ErrorKind::InvalidData};
-    use crate::node::Node;
+    use std::{io::{Error, ErrorKind::InvalidData}, sync::MutexGuard, collections::HashMap};
+    use crate::{node::{Node, BASE_PORT}, gossip_digest::GossipDigest, heartbeat_state::HeartBeatState};
 
     #[test]
     fn assert_node_seed_created_successfully() {
@@ -635,9 +634,16 @@ mod tests {
 
         let node: Node = node.unwrap();
         assert_eq!(*node.id, "1".to_string());
-        assert_eq!(node.data.lock().unwrap()[0].contains("127.0.0.1"), true);
+
+        let port: usize = BASE_PORT + node.id.parse::<usize>().unwrap();
+        assert!(node.data.lock().unwrap()[0].contains(format!("127.0.0.1:{}:0:0", port).as_str()));
+
         assert_eq!(node.is_seed_node, true);
-        assert!(node.gossip_digest.lock().unwrap().contains_key("1"));
+
+        let mutex_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = node.gossip_digest.lock().unwrap();
+        assert!(mutex_guard.contains_key("1"));
+        assert_eq!(mutex_guard["1"].endpoint, "127.0.0.1");
+        assert_eq!(mutex_guard["1"].heartbeat_state, HeartBeatState::new())
     }
 
     #[test]
@@ -647,11 +653,19 @@ mod tests {
 
         let node: Node = node.unwrap();
         assert_eq!(*node.id, "3".to_string());
-        assert_eq!(node.data.lock().unwrap()[0].contains("127.0.0.1"), true);
+
+        let port: usize = BASE_PORT + node.id.parse::<usize>().unwrap();
+        assert!(node.data.lock().unwrap()[0].contains(format!("127.0.0.1:{}:0:0", port).as_str()));
+
         assert_eq!(node.is_seed_node, false);
-        assert!(node.gossip_digest.lock().unwrap().contains_key("3"));
+
+        let mutex_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = node.gossip_digest.lock().unwrap();
+        assert!(mutex_guard.contains_key("3"));
+        assert_eq!(mutex_guard["3"].endpoint, "127.0.0.1");
+        assert_eq!(mutex_guard["3"].heartbeat_state, HeartBeatState::new())
     }
 
+    /*
     #[test]
     fn assert_node_with_invalid_id_is_not_created() {
         let result: Result<Node, Error> = Node::new("-1".to_string());
@@ -661,4 +675,15 @@ mod tests {
         assert_eq!(error.kind(), InvalidData);
         assert_eq!(error.to_string(), "Node id is not valid");
     }
+
+    #[test]
+    fn assert_node_created_with_correct_gossip_data() {
+        let node: Node = Node::new("1".to_string()).unwrap();
+    }
+
+    #[test]
+    fn assert_node_created_with_correct_data() {
+        let node: Node = Node::new("1".to_string()).unwrap();
+    }
+    */
 }

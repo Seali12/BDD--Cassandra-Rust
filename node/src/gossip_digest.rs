@@ -7,7 +7,7 @@ use std::time::Instant;
 /// to check last update.
 /// Should be implemented to handle list of Gossip Digest in SYN messages (So it
 /// communicates information about multiple nodes to another note via Gossip)
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct GossipDigest {
     pub endpoint: String,
     pub heartbeat_state: HeartBeatState,
