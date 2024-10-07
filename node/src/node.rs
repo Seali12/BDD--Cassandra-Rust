@@ -356,7 +356,7 @@ impl Node {
 
         for node_info in serialized_gossip.split('|') {
             let info_parts: Vec<&str> = node_info.split(':').collect();
-
+            
             if info_parts.len() == 6 {
                 let remote_id = info_parts[0].to_string();
                 let remote_endpoint = info_parts[1].to_string();
@@ -373,6 +373,10 @@ impl Node {
                 } else {
                     true
                 };
+
+                // *** HAY QUE VER COMO HACER QUE LA DATA SE COMPARTA EN EL GOSSIP DIGEST
+                // DE TODOS LOS NODOS Y NO DEL ID 1 ****
+                
 
                 if should_update {
                     if to_modify {
@@ -578,7 +582,7 @@ impl Node {
         id: &str,
         is_seed_node: bool,
     ) {
-        println!("Node {}- Seed:{is_seed_node} - Current cluster state:", id);
+        println!("Node {}- Seed: {is_seed_node} - Current cluster state:", id);
         let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
             gossip_digest.lock().unwrap();
 
@@ -614,8 +618,24 @@ impl Node {
                 self.send_message_between_nodes();
             } else if input.to_lowercase().starts_with("send ") {
                 let parts: Vec<&str> = input.splitn(2, ' ').collect();
-                let _db = parts[1];
+                let db = parts[1];
+                // Intentamos obtener el lock del HashMap
+                if let Ok(mut digest_guard) = self.gossip_digest.lock() {
+                    // Buscamos la entrada que necesitamos modificar
+                    if let Some(gossip_digest) = digest_guard.get_mut("1") {
+                        // Modificamos el campo `load_information`
+                        gossip_digest.load_information = db.to_string();
+                    } else {
+                        println!("No se encontró la clave '1' en el gossip digest.");
+                    }
+                } else {
+                    println!("Error al intentar bloquear el gossip digest.");
+                }
+            } else {
+                println!("Command not found. Use 'gossip <mensaje>' to send a message or 'exit' to finish the program.");
             }
+
+            
 
             println!("{:?}", self.data);
         }
