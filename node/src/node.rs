@@ -665,7 +665,6 @@ mod tests {
         assert_eq!(mutex_guard["3"].heartbeat_state, HeartBeatState::new())
     }
 
-    /*
     #[test]
     fn assert_node_with_invalid_id_is_not_created() {
         let result: Result<Node, Error> = Node::new("-1".to_string());
@@ -675,15 +674,4 @@ mod tests {
         assert_eq!(error.kind(), InvalidData);
         assert_eq!(error.to_string(), "Node id is not valid");
     }
-
-    #[test]
-    fn assert_node_created_with_correct_gossip_data() {
-        let node: Node = Node::new("1".to_string()).unwrap();
-    }
-
-    #[test]
-    fn assert_node_created_with_correct_data() {
-        let node: Node = Node::new("1".to_string()).unwrap();
-    }
-    */
 }
