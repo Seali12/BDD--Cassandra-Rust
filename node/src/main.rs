@@ -11,13 +11,7 @@ fn main() -> io::Result<()> {
 
     let node_id: String = args[1].to_string();
 
-    let is_seed_node: bool = if node_id == "1" {
-        true
-    } else {
-        false
-    };
-
-    let node: Node = Node::new(node_id, is_seed_node)?;
+    let node: Node = Node::new(node_id)?;
     node.run()?;
     node.manage_gossip()?;
     
