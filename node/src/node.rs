@@ -87,8 +87,8 @@ impl Node {
 
         // armo la data con la ip, gen y ver
         let data: Vec<String> = vec![format!(
-            "{}:{}:{}:{}",
-            ip_address, port, generation, version
+            "{}:{}:{}",
+            ip_address,generation, version
         )];
 
         let is_seed_node: bool = if id == "1" {
@@ -106,6 +106,10 @@ impl Node {
             gossip_digest: Arc::new(Mutex::new(node_information_for_gossip)),
             is_seed_node
         })
+    }
+
+    pub fn print_data(&self) {
+        println!("{:?}", self.data);
     }
 
     /// Starts node, exchanges information with nodes and prints the information
@@ -173,7 +177,7 @@ impl Node {
         let id: Arc<String> = Arc::clone(&self.id);
 
         thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(5));
+            thread::sleep(Duration::from_secs(3));
             Self::send_syn_to_random_node(&gossip_digest, &id);
         });
     }
@@ -185,7 +189,7 @@ impl Node {
         let is_seed_node = self.is_seed_node;
 
         thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(5));
+            thread::sleep(Duration::from_secs(3));
             Self::discover_nodes(&gossip_digest, &id,is_seed_node);
         });
     }
@@ -315,16 +319,23 @@ impl Node {
                 }
             }
         }
+
+       
     }
 
     fn serialize_gossip_digest(gossip_digest: &HashMap<String, GossipDigest>) -> String {
         gossip_digest
             .iter()
             .map(|(id, digest)| {
+
+                let mut endpoint = digest.endpoint.clone();
+                endpoint.pop();
+                endpoint.push_str(id);
+                
                 format!(
                     "{}:{}:{}:{}:{}",
                     id,
-                    digest.endpoint,
+                    endpoint,
                     digest.heartbeat_state.generation,
                     digest.heartbeat_state.version,
                     digest.last_updated.elapsed().as_secs()
@@ -530,9 +541,10 @@ impl Node {
     }
 
     fn print_state(gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>, id: &str,is_seed_node:bool) {
-        println!("Node {}- is seed node? {is_seed_node} - Current cluster state:", id);
+        println!("Node {}- Seed:{is_seed_node} - Current cluster state:", id);
         let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
             gossip_digest.lock().unwrap();
+            
         for (node_id, gossip_digest) in gossip_digest_map.iter() {
             let digest: &str = if node_id == id || gossip_digest.last_updated.elapsed() < Duration::from_secs(15)
             {
@@ -540,7 +552,7 @@ impl Node {
             } else {
                 "DEAD"
             };
-
+            println!("{:?}", gossip_digest);
             println!(
                 "   Node {}: State: {}, Heartbeat: {}, Last updated: {:.2?} ago",
                 node_id,
