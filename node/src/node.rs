@@ -24,7 +24,7 @@ static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
 use std::{
     collections::HashMap,
-    io::{self, Read, Write},
+    io::{self, Read, Write, Error, ErrorKind::InvalidData},
     net::{SocketAddr, TcpListener, TcpStream},
     sync::{
         mpsc::{channel, Receiver, Sender},
@@ -66,7 +66,12 @@ fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
 impl Node {
     /// Creates new node from id. id must be positive and should not be the same as
     /// other node's id.
-    pub fn new(id: String) -> Result<Self, io::Error> {
+    pub fn new(id: String) -> Result<Self, Error> {
+        
+        if id.parse::<usize>().is_err() {
+            return Err(Error::new(InvalidData, "Node id is not valid"));
+        }
+
         let port: usize = BASE_PORT + id.parse::<usize>().unwrap_or(0);
 
         let listener: TcpListener = TcpListener::bind(format!("{}:{}", BASE_IP_ADDRESS, port))?;
@@ -620,7 +625,7 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
-    use std::io::Error;
+    use std::io::{Error, ErrorKind::InvalidData};
     use crate::node::Node;
 
     #[test]
@@ -645,5 +650,15 @@ mod tests {
         assert_eq!(node.data.lock().unwrap()[0].contains("127.0.0.1"), true);
         assert_eq!(node.is_seed_node, false);
         assert!(node.gossip_digest.lock().unwrap().contains_key("3"));
+    }
+
+    #[test]
+    fn assert_node_with_invalid_id_is_not_created() {
+        let result: Result<Node, Error> = Node::new("-1".to_string());
+        assert!(result.is_err());
+
+        let error: Error = result.unwrap_err();
+        assert_eq!(error.kind(), InvalidData);
+        assert_eq!(error.to_string(), "Node id is not valid");
     }
 }
