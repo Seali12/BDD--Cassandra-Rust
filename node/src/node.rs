@@ -635,15 +635,15 @@ mod tests {
         let node: Node = node.unwrap();
         assert_eq!(*node.id, "1".to_string());
 
-        let port: usize = BASE_PORT + node.id.parse::<usize>().unwrap();
-        assert!(node.data.lock().unwrap()[0].contains(format!("127.0.0.1:{}:0:0", port).as_str()));
+        let mutex_guard_data: MutexGuard<'_, Vec<String>> = node.data.lock().unwrap();
+        assert!(mutex_guard_data[0].contains(format!("127.0.0.1:{}:0:0", BASE_PORT + node.id.parse::<usize>().unwrap()).as_str()));
 
         assert_eq!(node.is_seed_node, true);
 
-        let mutex_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = node.gossip_digest.lock().unwrap();
-        assert!(mutex_guard.contains_key("1"));
-        assert_eq!(mutex_guard["1"].endpoint, "127.0.0.1");
-        assert_eq!(mutex_guard["1"].heartbeat_state, HeartBeatState::new())
+        let mutex_guard_gossip_digest: MutexGuard<'_, HashMap<String, GossipDigest>> = node.gossip_digest.lock().unwrap();
+        assert!(mutex_guard_gossip_digest.contains_key("1"));
+        assert_eq!(mutex_guard_gossip_digest["1"].endpoint, "127.0.0.1");
+        assert_eq!(mutex_guard_gossip_digest["1"].heartbeat_state, HeartBeatState::new())
     }
 
     #[test]
@@ -654,15 +654,15 @@ mod tests {
         let node: Node = node.unwrap();
         assert_eq!(*node.id, "3".to_string());
 
-        let port: usize = BASE_PORT + node.id.parse::<usize>().unwrap();
-        assert!(node.data.lock().unwrap()[0].contains(format!("127.0.0.1:{}:0:0", port).as_str()));
+        let mutex_guard_data: MutexGuard<'_, Vec<String>> = node.data.lock().unwrap();
+        assert!(mutex_guard_data[0].contains(format!("127.0.0.1:{}:0:0", BASE_PORT + node.id.parse::<usize>().unwrap()).as_str()));
 
         assert_eq!(node.is_seed_node, false);
 
-        let mutex_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = node.gossip_digest.lock().unwrap();
-        assert!(mutex_guard.contains_key("3"));
-        assert_eq!(mutex_guard["3"].endpoint, "127.0.0.1");
-        assert_eq!(mutex_guard["3"].heartbeat_state, HeartBeatState::new())
+        let mutex_guard_gossip_digest: MutexGuard<'_, HashMap<String, GossipDigest>> = node.gossip_digest.lock().unwrap();
+        assert!(mutex_guard_gossip_digest.contains_key("3"));
+        assert_eq!(mutex_guard_gossip_digest["3"].endpoint, "127.0.0.1");
+        assert_eq!(mutex_guard_gossip_digest["3"].heartbeat_state, HeartBeatState::new())
     }
 
     #[test]
