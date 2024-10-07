@@ -21,6 +21,5 @@ fn main() -> io::Result<()> {
     node.run()?;
     node.manage_gossip()?;
     
-
     Ok(())
 }
