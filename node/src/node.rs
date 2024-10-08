@@ -2,18 +2,10 @@
 Correr el programa: cargo run --bin nodo-id
 
 Tareas pendientes:
--Crear un nodo (✔)
--Añadir y quitar nodos (✔)
--Añadir estados nodos basicos (✔)
--Desconectar un nodo y ver que los demás nodos puedan seguir comunicandose entre sí,
-y que se den cuenta de la desconexión de ese nodo. (✔)
--Lograr que la comunicación sea aleatoria. (✔)
 -Dar mas probabilidad de comunicación con nodos semilla (Que conocen la topología del cluster) (✗)
--Crear heartbeat state para nodos (✔)
 -Poner threadpools para la comunicación entre nodos (✗)
--Implementar SYN (✔)
 -Implementar primer ACK (✗)
--Implementar segundo ACK (✗)
+-Implementar segundo ACK (✗) ?
 -Tests (✗)
 */
 
@@ -37,12 +29,12 @@ use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng, Rng};
 
 use crate::{gossip_digest::GossipDigest, heartbeat_state::HeartBeatState};
 
-/// Node structure for a single element in the cluster.
-/// id identifies the node uniquely. listener contains the ip address of
-/// the node. message_sender and message receiver is to exchange messages
-/// between nodes. data is the one that a node receives from another one
-/// and stores. gossip_digest contains the information that is going to
-/// be shared in gossip.
+/// Estructura para un elemento en el cluster. 
+/// id identifica al nodo unicamente. listener contiene la direccion ip
+/// del nodo. message_sender y message_receiver permite intercambiar
+/// mensajes entre nodos. gossip_digest contiene la informacion que 
+/// se va a compartir en gossip. is_seed_node determina si el nodo es
+/// semilla o no
 #[derive(Debug)]
 pub struct Node {
     pub id: Arc<String>,
@@ -55,43 +47,37 @@ pub struct Node {
 }
 
 fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
-    let socket_address: SocketAddr = listener.local_addr()?;
-    let string_socket_address: String = socket_address.to_string();
+    let string_socket_address: String
+     = listener.local_addr()?.to_string();
     let vector_socket_address: Vec<&str> = string_socket_address.split(':').collect();
 
     Ok(vector_socket_address[0].to_string())
 }
 
 impl Node {
-    /// Creates new node from id. id must be positive and should not be the same as
-    /// other node's id.
+    /// Crea un nodo nuevo a partir de un id, que debe ser positivo y no igual 
+    /// al de otros nodos.
     pub fn new(id: String) -> Result<Self, Error> {
-        if id.parse::<usize>().is_err() {
-            return Err(Error::new(InvalidData, "Node id is not valid"));
-        }
+        let id_parsed: usize = id.parse::<usize>().map_err(|_| Error::new(InvalidData, "Node id is not valid"))?;
 
-        let port: usize = BASE_PORT + id.parse::<usize>().unwrap_or(0);
+        let port: usize = BASE_PORT + id_parsed;
 
         let listener: TcpListener = TcpListener::bind(format!("{}:{}", BASE_IP_ADDRESS, port))?;
-
-        let mut node_information_for_gossip: HashMap<String, GossipDigest> = HashMap::new();
-        let mut ip_address: String = take_ip_address_from_socket(&listener)?;
-        ip_address.pop();
-        ip_address.push_str(id.as_str());
-
-    
 
         let generation: usize = 0;
         let version: usize = 0;
 
+        let mut node_information_for_gossip: HashMap<String, GossipDigest> = HashMap::new();
+        let ip_address: String = take_ip_address_from_socket(&listener)?;
         node_information_for_gossip.insert(id.clone(), GossipDigest::new(ip_address.clone()));
 
         let (message_sender, receiver) = channel();
 
-        // armo la data con la ip, gen y ver
-        let data: Vec<String> = vec![format!("{}:{}:{}", ip_address, generation, version)];
+        // Armo la data con la ip, gen y ver
+        let data: Vec<String> = vec![format!("{}:{}:{}:{}", ip_address, port, generation, version)];
 
         let is_seed_node: bool = id == "1";
+
         Ok(Node {
             id: Arc::new(id),
             listener: Arc::new(listener),
@@ -102,8 +88,6 @@ impl Node {
             is_seed_node,
         })
     }
-
-    
 
     /// Starts node, exchanges information with nodes and prints the information
     /// about the node and the other nodes that it knows about
@@ -713,6 +697,7 @@ mod tests {
         assert_eq!(*node.id, "1".to_string());
 
         let mutex_guard_data: MutexGuard<'_, Vec<String>> = node.data.lock().unwrap();
+
         assert!(mutex_guard_data[0].contains(
             format!(
                 "127.0.0.1:{}:0:0",
