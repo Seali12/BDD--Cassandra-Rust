@@ -7,21 +7,18 @@ const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
 use std::{
-    borrow::Cow,
-    collections::HashMap,
-    io::{self, Error, ErrorKind::InvalidData, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
-    sync::{
+    borrow::Cow, collections::{HashMap, HashSet}, io::{self, Error, ErrorKind::InvalidData, Read, Write}, net::{SocketAddr, TcpListener, TcpStream}, sync::{
         mpsc::{channel, Receiver, Sender},
         Arc, Mutex, MutexGuard,
-    },
-    thread,
-    time::{Duration, Instant},
+    }, thread, time::{Duration, Instant}
+    
 };
 
-use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng, Rng};
+use rand::{seq::SliceRandom, Rng};
 
 use crate::{gossip_digest::GossipDigest, heartbeat_state::HeartBeatState};
+
+
 
 /// Node structure for a single element in the cluster.
 /// id identifies the node uniquely. listener contains the ip address of
@@ -35,10 +32,10 @@ pub struct Node {
     pub listener: Arc<TcpListener>,
     message_sender: Sender<(String, String)>,
     message_receiver: Arc<Mutex<Receiver<(String, String)>>>,
-    pub data: Arc<Mutex<Vec<String>>>,
     gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>>,
     is_seed_node: bool,
     neighbors: Arc<Mutex<Vec<String>>>,
+    node_connections: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
 fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
@@ -58,7 +55,6 @@ impl Node {
         }
 
         let port: usize = BASE_PORT + id.parse::<usize>().unwrap_or(0);
-
         let listener: TcpListener = TcpListener::bind(format!("{}:{}", BASE_IP_ADDRESS, port))?;
 
         let mut node_information_for_gossip: HashMap<String, GossipDigest> = HashMap::new();
@@ -66,49 +62,52 @@ impl Node {
         ip_address.pop();
         ip_address.push_str(id.as_str());
 
-    
-
-        let generation: usize = 0;
-        let version: usize = 0;
-
         node_information_for_gossip.insert(id.clone(), GossipDigest::new(ip_address.clone()));
 
         let (message_sender, receiver) = channel();
 
-        // armo la data con la ip, gen y ver
-        let data: Vec<String> = vec![format!("{}:{}:{}", ip_address, generation, version)];
-
         let mut initial_neighbors = Vec::new();
         let is_seed_node: bool = id == "1";
         
-        if is_seed_node{
+        let mut node_connections = HashMap::new();
+        for i in 1..=8 {
+            node_connections.insert(i.to_string(), Vec::new());
+        }
+
+        if is_seed_node {
             for i in 1..=8 {
                 initial_neighbors.push(i.to_string());
             }
-        }else{
+        } else {
             initial_neighbors.push("1".to_string()); // seed
             initial_neighbors.push(id.clone()); // el mismo
             let mut rng = rand::thread_rng();
             while initial_neighbors.len() < 4 {
                 let rand = rng.gen_range(2..=8).to_string();
-                if !initial_neighbors.contains(&rand) {
-                    initial_neighbors.push(rand);
+                if !initial_neighbors.contains(&rand) && Self::can_add_connection(&node_connections, &rand) {
+                    initial_neighbors.push(rand.clone());
+                    node_connections.get_mut(&id).unwrap().push(rand.clone());
+                    node_connections.get_mut(&rand).unwrap().push(id.clone());
                 }
             }
         }
-
 
         Ok(Node {
             id: Arc::new(id),
             listener: Arc::new(listener),
             message_sender,
             message_receiver: Arc::new(Mutex::new(receiver)),
-            data: Arc::new(data.into()),
             gossip_digest: Arc::new(Mutex::new(node_information_for_gossip)),
             is_seed_node,
             neighbors: Arc::new(Mutex::new(initial_neighbors)),
+            node_connections: Arc::new(Mutex::new(node_connections)),
         })
     }
+
+    fn can_add_connection(node_connections: &HashMap<String, Vec<String>>, node_id: &str) -> bool {
+        node_connections.get(node_id).map_or(true, |connections| connections.len() < 2)
+    }
+
 
     
 
@@ -120,7 +119,7 @@ impl Node {
         self.start_gossip();
         self.start_discovery();
         self.start_periodic_print();
-        self.start_message_processing();
+        self.start_sampling();
 
         Ok(())
     }
@@ -167,13 +166,12 @@ impl Node {
     }
 
     fn start_gossip(&self) {
-        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
-            Arc::clone(&self.gossip_digest);
-        let id: Arc<String> = Arc::clone(&self.id);
-
+        let gossip_digest = Arc::clone(&self.gossip_digest);
+        let id = Arc::clone(&self.id);
+        let neighbors = Arc::clone(&self.neighbors);
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
-            Self::send_syn_to_random_node(&gossip_digest, &id);
+            Self::send_syn_to_random_node(&gossip_digest, &id, &neighbors);
         });
     }
 
@@ -182,79 +180,90 @@ impl Node {
             Arc::clone(&self.gossip_digest);
         let id: Arc<String> = Arc::clone(&self.id);
         let is_seed_node = self.is_seed_node;
-        let neighbors = self.neighbors.clone();
+        let neighbors = Arc::clone(&self.neighbors);
+        let node_connections = Arc::clone(&self.node_connections);
 
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
-            Self::discover_nodes(&neighbors, &gossip_digest, &id, is_seed_node);
+            Self::discover_nodes(&neighbors, &gossip_digest, &id, is_seed_node, &node_connections);
         });
     }
 
     fn start_periodic_print(&self) {
-        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
-            Arc::clone(&self.gossip_digest);
-        let id: Arc<String> = Arc::clone(&self.id);
+        let gossip_digest = Arc::clone(&self.gossip_digest);
+        let id = Arc::clone(&self.id);
+        let is_seed_node = self.is_seed_node;
+        let neighbors = Arc::clone(&self.neighbors);
+
+        thread::spawn(move || loop {
+            thread::sleep(Duration::from_secs(3));
+            Self::print_state(&gossip_digest, &id, is_seed_node, &neighbors);
+        });
+    }
+
+    fn start_sampling(&self) {
+        let neighbors = Arc::clone(&self.neighbors);
+        let id = Arc::clone(&self.id);
+        let node_connections = Arc::clone(&self.node_connections);
         let is_seed_node = self.is_seed_node;
 
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(1));
-            Self::print_state(&gossip_digest, &id, is_seed_node);
-        });
-    }
+        thread::spawn(move || {
+            let mut rng = rand::thread_rng();
+            loop {
+                thread::sleep(Duration::from_secs(20));
+                
+                if is_seed_node {
+                    // El nodo semilla (1) no actualiza sus vecinos
+                    continue;
+                }
 
-    fn compare_actual_with_newer_data(mut data: MutexGuard<Vec<String>>) {
-        if data.len() < 2 {
-            println!("Not enough data to compare.");
-            return;
-        }
-
-        let mut oldest_version_index: usize = 0;
-        let parts_first_gossip_digest: Vec<&str> = data[0].split(":").collect();
-        let mut oldest_version: &str = parts_first_gossip_digest[2];
-
-        for i in 1..data.len() {
-            let parts_gossip_digest: Vec<&str> = data[i].split(":").collect();
-            let version: &str = parts_gossip_digest[2];
-
-            // Si encontramos un nodo con una versión más nueva, actualizamos la referencia
-            if version > oldest_version {
-                oldest_version_index = i;
-                oldest_version = version;
-            }
-        }
-
-        // si la versión más reciente no es la primera, actualizamos la lista
-        if oldest_version_index != 0 {
-            println!(
-                "Updating to newer version from node {}",
-                oldest_version_index
-            );
-            data.swap(0, oldest_version_index); // Colocamos el nodo más reciente en la posición 0
-            data.remove(1); // Removemos el nodo más antiguo
-            println!("{:?}", data);
-        } else {
-            println!("All nodes have the same or older version.");
-        }
-    }
-
-    fn start_message_processing(&self) {
-        let message_receiver: Arc<Mutex<Receiver<(String, String)>>> =
-            Arc::clone(&self.message_receiver);
-        let data: Arc<Mutex<Vec<String>>> = Arc::clone(&self.data);
-
-        thread::spawn(move || loop {
-            if let Ok((_, message)) = message_receiver.lock().unwrap().try_recv() {
-                let mut data: MutexGuard<Vec<String>> = data.lock().unwrap();
-                data.push(message.clone());
-
-                println!("VECTOR RECIBIDO: {:?}", data);
-
-                Self::compare_actual_with_newer_data(data);
-            } else {
-                thread::sleep(Duration::from_millis(100));
+                let mut neighbors_guard = neighbors.lock().unwrap();
+                let mut node_connections_guard = node_connections.lock().unwrap();
+                
+                // Get the current set of neighbors
+                let current_neighbors: HashSet<String> = neighbors_guard.iter().cloned().collect();
+                
+                // Generate two new random neighbors
+                let mut new_neighbors = Vec::new();
+                while new_neighbors.len() < 2 {
+                    let rand_neighbor = rng.gen_range(2..=8).to_string();
+                    if rand_neighbor != *id && !current_neighbors.contains(&rand_neighbor) && !new_neighbors.contains(&rand_neighbor) {
+                        new_neighbors.push(rand_neighbor);
+                    }
+                }
+                
+                // Find neighbors to replace (not including self and node 1)
+                let replaceable_neighbors: Vec<String> = neighbors_guard.iter()
+                    .filter(|&n| *n != *id && *n != "1")
+                    .cloned()
+                    .collect();
+                
+                // Replace old neighbors with new ones
+                for (old, new) in replaceable_neighbors.iter().zip(new_neighbors.iter()) {
+                    if let Some(index) = neighbors_guard.iter().position(|x| x == old) {
+                        neighbors_guard[index] = new.clone();
+                    }
+                    
+                    // Update node_connections
+                    if let Some(connections) = node_connections_guard.get_mut(&*id) {
+                        if let Some(pos) = connections.iter().position(|x| x == old) {
+                            connections[pos] = new.clone();
+                        }
+                    }
+                    if let Some(old_connections) = node_connections_guard.get_mut(old) {
+                        old_connections.retain(|x| x != &*id);
+                    }
+                    node_connections_guard.entry(new.clone())
+                        .or_insert_with(Vec::new)
+                        .push(id.to_string());
+                }
+                
+                println!("Node {} updated neighbors: {:?}", *id, *neighbors_guard);
             }
         });
     }
+
+    
 
     fn handle_connection(
         stream: &mut TcpStream,
@@ -385,8 +394,6 @@ impl Node {
                     true
                 };
 
-                // *** HAY QUE VER COMO HACER QUE LA DATA SE COMPARTA EN EL GOSSIP DIGEST
-                // DE TODOS LOS NODOS Y NO DEL ID 1 ****
                 
 
                 if should_update {
@@ -474,18 +481,19 @@ impl Node {
     fn send_syn_to_random_node(
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &str,
+        neighbors: &Arc<Mutex<Vec<String>>>,
     ) {
         let gossip_digest_guard = gossip_digest.lock().unwrap();
         let serialized_gossip = Self::serialize_gossip_digest(&gossip_digest_guard);
-        let nodes: Vec<String> = gossip_digest_guard
-            .keys()
-            .filter(|&node_id| node_id != id)
-            .cloned()
-            .collect();
+        let neighbors = neighbors.lock().unwrap().clone();
         drop(gossip_digest_guard);
 
-        if let Some(random_node) = nodes.choose(&mut rand::thread_rng()) {
-            let _ = Self::send_syn_to_node(gossip_digest, id, random_node, &serialized_gossip);
+        let available_neighbors: Vec<String> = neighbors.into_iter().filter(|node_id| node_id != id).collect();
+
+        if let Some(random_node) = available_neighbors.choose(&mut rand::thread_rng()) {
+            if let Err(e) = Self::send_syn_to_node(gossip_digest, id, random_node, &serialized_gossip) {
+                println!("Error al enviar SYN al nodo {}: {}", random_node, e);
+            }
         }
     }
 
@@ -495,11 +503,10 @@ impl Node {
         node_id: &str,
         serialized_gossip: &str,
     ) -> io::Result<()> {
-        let mut stream = TcpStream::connect(format!(
-            "{}:{}",
-            BASE_IP_ADDRESS,
-            BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-        ))?;
+        let mut stream = TcpStream::connect_timeout(
+            &format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + node_id.parse::<usize>().unwrap_or(0)).parse().unwrap(),
+            Duration::from_secs(5)
+        )?;
 
         let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
             gossip_digest.lock().unwrap();
@@ -528,7 +535,7 @@ impl Node {
             }
             Err(e) => println!("No se recibió respuesta del nodo {}: {}", node_id, e),
         }
-
+        
         Ok(())
     }
 
@@ -559,147 +566,25 @@ impl Node {
     }
 
 
-    fn request_nodes_from_neighbor(
-        neighbor_id: &str,
-        requester_id: &str,
-        exclude_nodes: &[String],
-    ) -> io::Result<Vec<String>> {
-        let mut stream = TcpStream::connect(format!(
-            "{}:{}",
-            BASE_IP_ADDRESS,
-            BASE_PORT + neighbor_id.parse::<usize>().unwrap_or(0)
-        ))?;
-
-        let message = format!("{},SAMPLING_REQUEST", requester_id);
-        stream.write_all(message.as_bytes())?;
-
-        let mut response = String::new();
-        stream.read_to_string(&mut response)?;
-
-        let new_nodes: Vec<String> = response
-            .split(',')
-            .filter(|&node_id| node_id != requester_id && !exclude_nodes.contains(&node_id.to_string()))
-            .map(String::from)
-            .collect();
-
-        Ok(new_nodes)
-    }
-
-
-
-    fn perform_sampling(
-        gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        id: &str,
-        is_seed_node: bool,
-        mut connected_nodes: Vec<String>,
-    ) -> Vec<String> {
-        let mut rng = rand::thread_rng();
-        let seed_node_id = "1".to_string();
-
-        
-        if !is_seed_node {
-            connected_nodes.retain(|node_id| *node_id == seed_node_id || *node_id != id);
-        } else {
-            connected_nodes.retain(|node_id| *node_id != id);
-        }
-
-        
-        if let Some(neighbor) = connected_nodes.choose(&mut rng) {
-            if let Ok(new_nodes) = Self::request_nodes_from_neighbor(neighbor, id, &connected_nodes) {
-                
-                for new_node in new_nodes.iter().take(2) {
-                    if !connected_nodes.contains(new_node) && Self::attempt_connection(new_node).is_ok() {
-                        if connected_nodes.len() >= 3 {
-                            connected_nodes.pop();
-                        }
-                        connected_nodes.push(new_node.clone());
-                    }
-                }
-            }
-        }
-
-       
-        while connected_nodes.len() < 3 {
-            let random_node = (1..=8).filter(|&n| n.to_string() != *id && !connected_nodes.contains(&n.to_string()))
-                                     .collect::<Vec<_>>()
-                                     .choose(&mut rng)
-                                     .map(|&n| n.to_string());
-            
-            if let Some(node_id) = random_node {
-                if Self::attempt_connection(&node_id).is_ok() {
-                    connected_nodes.push(node_id);
-                }
-            }
-        }
-
-        
-        let mut gossip_digest_guard = gossip_digest.lock().unwrap();
-        for node_id in &connected_nodes {
-            gossip_digest_guard.entry(node_id.clone()).or_insert_with(|| {
-                GossipDigest::new(format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + node_id.parse::<usize>().unwrap_or(0)))
-            });
-        }
-
-        connected_nodes
-    }
-
-
-
-    fn start_sampling_process(
-        gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        id: &str,
-        is_seed_node: bool,
-        mut connected_nodes: Vec<String>,
-    ) {
-        let gossip_digest_clone = Arc::clone(gossip_digest);
-        let id_clone = id.to_string();
-
-        std::thread::spawn(move || {
-            let mut last_sampling = Instant::now();
-
-            loop {
-                if last_sampling.elapsed() >= Duration::from_secs(15) {
-                    connected_nodes = Self::perform_sampling(
-                        &gossip_digest_clone,
-                        &id_clone,
-                        is_seed_node,
-                        connected_nodes,
-                    );
-                    last_sampling = Instant::now();
-                }
-
-                // gossip?
-                for node_id in &connected_nodes {
-                    if let Err(e) = Self::send_syn_to_node(&gossip_digest_clone, &id_clone, node_id, &Self::serialize_gossip_digest(&gossip_digest_clone.lock().unwrap())) {
-                        println!("Error sending SYN to node {}: {:?}", node_id, e);
-                    }
-                }
-
-                std::thread::sleep(Duration::from_secs(1));
-            }
-        });
-    }
+   
 
     fn discover_nodes(
-        neighbors:  &Arc<Mutex<Vec<String>>>,
+        neighbors: &Arc<Mutex<Vec<String>>>,
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &str,
         is_seed_node: bool,
+        node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) {
-        let mut nodes_to_discover: Vec<i32> = vec![1, 2, 3, 4, 5, 6, 7, 8];
-        if !is_seed_node {
-            nodes_to_discover.remove(0);
-            nodes_to_discover.insert(0, 1);
-        }
-
         let neighbors = neighbors.lock().unwrap().clone();
+        let mut node_connections = node_connections.lock().unwrap();
+
+        println!("Node {} neighbors: {:?}", id, neighbors);
         
-        for i in neighbors{
-            let node_id = i.to_string();
+        for node_id in neighbors.iter() {
             if node_id != id {
-                if Self::attempt_connection(&node_id).is_ok() {
+                if Self::attempt_connection(node_id).is_ok() {
                     let mut gossip_digest_guard = gossip_digest.lock().unwrap();
-                    if !gossip_digest_guard.contains_key(&node_id) {
+                    if !gossip_digest_guard.contains_key(node_id) {
                         gossip_digest_guard.insert(
                             node_id.clone(),
                             GossipDigest::new(format!(
@@ -709,49 +594,22 @@ impl Node {
                             )),
                         );
                     }
-                }
-            }
-        }
-    }
 
-
-
-    fn discover_nodes_sampling(
-        gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        id: &str,
-        is_seed_node: bool,
-    ) {
-        let mut rng = rand::thread_rng();
-        let mut connected_nodes = Vec::new();
-        let seed_node_id = "1".to_string();
-
-        //conectarse al nodo semilla si no es el nodo semilla, siempre?
-        if !is_seed_node {
-            connected_nodes.push(seed_node_id.clone());
-        }
-
-        // Conectarse inicialmente a otros dos nodos aleatorios, era aleatorio?
-        while connected_nodes.len() < 3 {
-            let random_node = (1..=8).filter(|&n| n.to_string() != *id && n.to_string() != seed_node_id)
-                                     .collect::<Vec<_>>()
-                                     .choose(&mut rng)
-                                     .map(|&n| n.to_string());
-            
-            if let Some(node_id) = random_node {
-                if !connected_nodes.contains(&node_id) && Self::attempt_connection(&node_id).is_ok() {
-                    connected_nodes.push(node_id.clone());
-                    let mut gossip_digest_guard = gossip_digest.lock().unwrap();
-                    gossip_digest_guard.entry(node_id.clone()).or_insert_with(|| {
-                        GossipDigest::new(format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + node_id.parse::<usize>().unwrap_or(0)))
-                    });
+                    // Asegurar conexión bidireccional
+                    node_connections.entry(id.to_string())
+                        .or_insert_with(Vec::new)
+                        .push(node_id.clone());
+                    node_connections.entry(node_id.clone())
+                        .or_insert_with(Vec::new)
+                        .push(id.to_string());
                 }
             }
         }
 
-        // Iniciar el proceso de sampling
-        Self::start_sampling_process(gossip_digest, id, is_seed_node, connected_nodes);
     }
 
+
+   
     fn attempt_connection(node_id: &str) -> io::Result<()> {
         let address: String = format!(
             "{}:{}",
@@ -769,27 +627,32 @@ impl Node {
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &str,
         is_seed_node: bool,
+        neighbors: &Arc<Mutex<Vec<String>>>,
     ) {
-        println!("Node {}- Seed: {is_seed_node} - Current cluster state:", id);
-        let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
-            gossip_digest.lock().unwrap();
-
+        println!("Node {} - Seed: {} - Current cluster state:", id, is_seed_node);
+        let gossip_digest_map = gossip_digest.lock().unwrap();
+        let neighbors = neighbors.lock().unwrap();
+        let neighbor_set: HashSet<String> = neighbors.iter().cloned().collect();
+        
         for (node_id, gossip_digest) in gossip_digest_map.iter() {
-            let digest: &str = if node_id == id
-                || gossip_digest.last_updated.elapsed() < Duration::from_secs(20)
-            {
-                "ALIVE"
-            } else {
-                "DEAD"
-            };
-            
-            println!(
-                "   Node {}: State: {}, Heartbeat: {}, Last updated: {:.2?} ago",
-                node_id,
-                digest,
-                gossip_digest.heartbeat_state.version,
-                gossip_digest.last_updated.elapsed()
-            );
+            if neighbor_set.contains(node_id) || node_id == id {
+                let digest = if node_id == id
+                    || gossip_digest.last_updated.elapsed() < Duration::from_secs(15)
+                {
+                    "ALIVE"
+                } else {
+                    "DEAD"
+                };
+                
+                println!(
+                    "   Node {}: State: {}, Heartbeat: {}, Last updated: {:.2?} ago",
+                    node_id,
+                    digest,
+                    gossip_digest.heartbeat_state.version,
+                    gossip_digest.last_updated.elapsed()
+                );
+                
+            }
         }
         println!("\n");
     }
@@ -802,30 +665,7 @@ impl Node {
 
             if input.to_lowercase() == "exit" {
                 break;
-            } else if input.to_lowercase().starts_with("gossip ") {
-                self.send_message_between_nodes();
-            } else if input.to_lowercase().starts_with("send ") {
-                let parts: Vec<&str> = input.splitn(2, ' ').collect();
-                let db = parts[1];
-                // Intentamos obtener el lock del HashMap
-                if let Ok(mut digest_guard) = self.gossip_digest.lock() {
-                    // Buscamos la entrada que necesitamos modificar
-                    if let Some(gossip_digest) = digest_guard.get_mut("1") {
-                        // Modificamos el campo `load_information`
-                        gossip_digest.load_information = db.to_string();
-                    } else {
-                        println!("No se encontró la clave '1' en el gossip digest.");
-                    }
-                } else {
-                    println!("Error al intentar bloquear el gossip digest.");
-                }
-            } else {
-                println!("Command not found. Use 'gossip <mensaje>' to send a message or 'exit' to finish the program.");
             }
-
-            
-
-            println!("{:?}", self.data);
         }
 
         Ok(())
@@ -850,107 +690,14 @@ impl Node {
         }
     }
 
-    fn send_message_between_nodes(&self) {
-        let mut range: ThreadRng = thread_rng();
-        let mut id_receiver_node: String = range.gen_range(1..=3).to_string();
-
-        while id_receiver_node == self.id.to_string() {
-            id_receiver_node = range.gen_range(1..=3).to_string();
-        }
-
-        let gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
-            self.gossip_digest.lock().unwrap();
-        let gossip_digest: &GossipDigest = gossip_digest_map.get(&self.id.to_string()).unwrap();
-        let message: String = format!(
-            "{}:{}:{}",
-            gossip_digest.endpoint,
-            gossip_digest.heartbeat_state.generation,
-            gossip_digest.heartbeat_state.version
-        );
-        let version = gossip_digest.heartbeat_state.version;
-        // version
-        println!("Version is: {}", version);
-
-        self.data
-            .lock()
-            .expect("Failed to lock the mutex")
-            .push(message.to_string());
-
-        Node::send_custom_message(message, &self.id, &id_receiver_node);
-    }
+   
 
 }
 
 #[cfg(test)]
 mod tests {
-    use crate::{
-        gossip_digest::GossipDigest,
-        heartbeat_state::HeartBeatState,
-        node::{Node, BASE_PORT},
-    };
-    use std::{
-        collections::HashMap,
-        io::{Error, ErrorKind::InvalidData},
-        sync::MutexGuard,
-    };
-
-    #[test]
-    fn assert_node_seed_created_successfully() {
-        let node: Result<Node, Error> = Node::new("1".to_string());
-        assert!(node.is_ok());
-
-        let node: Node = node.unwrap();
-        assert_eq!(*node.id, "1".to_string());
-
-        let mutex_guard_data: MutexGuard<'_, Vec<String>> = node.data.lock().unwrap();
-        assert!(mutex_guard_data[0].contains(
-            format!(
-                "127.0.0.1:{}:0:0",
-                BASE_PORT + node.id.parse::<usize>().unwrap()
-            )
-            .as_str()
-        ));
-
-        assert_eq!(node.is_seed_node, true);
-
-        let mutex_guard_gossip_digest: MutexGuard<'_, HashMap<String, GossipDigest>> =
-            node.gossip_digest.lock().unwrap();
-        assert!(mutex_guard_gossip_digest.contains_key("1"));
-        assert_eq!(mutex_guard_gossip_digest["1"].endpoint, "127.0.0.1");
-        assert_eq!(
-            mutex_guard_gossip_digest["1"].heartbeat_state,
-            HeartBeatState::new()
-        )
-    }
-
-    #[test]
-    fn assert_node_not_seed_created_successfully() {
-        let node: Result<Node, Error> = Node::new("3".to_string());
-        assert!(node.is_ok());
-
-        let node: Node = node.unwrap();
-        assert_eq!(*node.id, "3".to_string());
-
-        let mutex_guard_data: MutexGuard<'_, Vec<String>> = node.data.lock().unwrap();
-        assert!(mutex_guard_data[0].contains(
-            format!(
-                "127.0.0.1:{}:0:0",
-                BASE_PORT + node.id.parse::<usize>().unwrap()
-            )
-            .as_str()
-        ));
-
-        assert_eq!(node.is_seed_node, false);
-
-        let mutex_guard_gossip_digest: MutexGuard<'_, HashMap<String, GossipDigest>> =
-            node.gossip_digest.lock().unwrap();
-        assert!(mutex_guard_gossip_digest.contains_key("3"));
-        assert_eq!(mutex_guard_gossip_digest["3"].endpoint, "127.0.0.1");
-        assert_eq!(
-            mutex_guard_gossip_digest["3"].heartbeat_state,
-            HeartBeatState::new()
-        )
-    }
+    use crate::node::Node;
+    use std::io::{Error, ErrorKind::InvalidData};
 
     #[test]
     fn assert_node_with_invalid_id_is_not_created() {
