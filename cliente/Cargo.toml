@@ -1,0 +1,9 @@
+[package]
+name = "cliente"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+[[bin]]
+name = "client"
+path = "src/client.rs"

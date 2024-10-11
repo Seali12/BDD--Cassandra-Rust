@@ -4,18 +4,14 @@ Correr el programa: cargo run --bin nodo-id
 
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
+const VERSION: u8 = 0x03;
+const HEADER_SIZE: usize = 9;
 
 use std::{
-    borrow::Cow,
-    collections::{HashMap, HashSet},
-    io::{self, Error, ErrorKind::InvalidData, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
-    sync::{
+    borrow::Cow, collections::{HashMap, HashSet}, io::{self, Error, ErrorKind::InvalidData, Read, Write}, net::{SocketAddr, TcpListener, TcpStream}, sync::{
         mpsc::{channel, Sender},
         Arc, Mutex, MutexGuard,
-    },
-    thread,
-    time::{Duration, Instant},
+    }, thread, time::{Duration, Instant}
 };
 
 use crate::{gossip_digest::GossipDigest, heartbeat_state::HeartBeatState};
@@ -23,6 +19,97 @@ use rand::{seq::SliceRandom, Rng};
 use crate::cql::parser::parser;
 use crate::cql::execute::execute_query;
 
+
+#[derive(Debug, Clone, Copy)]
+pub enum OpCode {
+    Error = 0x00,
+    Startup = 0x01,
+    Ready = 0x02,
+    Authenticate = 0x03,
+    Options = 0x05,
+    Supported = 0x06,
+    Query = 0x07,
+    Result = 0x08,
+    Prepare = 0x09,
+    Execute = 0x0A,
+}
+
+impl TryFrom<u8> for OpCode {
+    type Error = io::Error;
+
+    fn try_from(value: u8) -> Result<Self, <Self as TryFrom<u8>>::Error> {
+        match value {
+            0x00 => Ok(OpCode::Error),
+            0x01 => Ok(OpCode::Startup),
+            0x02 => Ok(OpCode::Ready),
+            0x03 => Ok(OpCode::Authenticate),
+            0x05 => Ok(OpCode::Options),
+            0x06 => Ok(OpCode::Supported),
+            0x07 => Ok(OpCode::Query),
+            0x08 => Ok(OpCode::Result),
+            0x09 => Ok(OpCode::Prepare),
+            0x0A => Ok(OpCode::Execute),
+            _ => Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid OpCode")),
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct Frame {
+    version: u8,
+    flags: u8,
+    stream: i16,
+    pub opcode: OpCode,
+    length: i32,
+    pub body: Vec<u8>,
+}
+
+impl Frame {
+    pub fn new(opcode: OpCode, body: Vec<u8>) -> Self {
+        Frame {
+            version: VERSION,
+            flags: 0,
+            stream: 0,
+            opcode,
+            length: body.len() as i32,
+            body,
+        }
+    }
+
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut bytes = Vec::with_capacity(HEADER_SIZE + self.body.len());
+        bytes.push(self.version);
+        bytes.push(self.flags);
+        bytes.extend_from_slice(&self.stream.to_be_bytes());
+        bytes.push(self.opcode as u8);
+        bytes.extend_from_slice(&self.length.to_be_bytes());
+        bytes.extend_from_slice(&self.body);
+        bytes
+    }
+
+    pub fn from_reader<R: Read>(reader: &mut R) -> io::Result<Self> {
+        let mut header = [0u8; HEADER_SIZE];
+        reader.read_exact(&mut header)?;
+
+        let version = header[0];
+        let flags = header[1];
+        let stream = i16::from_be_bytes([header[2], header[3]]);
+        let opcode = OpCode::try_from(header[4])?;
+        let length = i32::from_be_bytes([header[5], header[6], header[7], header[8]]);
+
+        let mut body = vec![0u8; length as usize];
+        reader.read_exact(&mut body)?;
+
+        Ok(Frame {
+            version,
+            flags,
+            stream,
+            opcode,
+            length,
+            body,
+        })
+    }
+}
 
 /// Node structure for a single element in the cluster.
 /// id identifies the node uniquely. listener contains the ip address of
@@ -142,9 +229,60 @@ impl Node {
         self.start_discovery();
         self.start_periodic_print();
         self.start_sampling();
+        self.start_client_handler()?;  
+        Ok(())
+    }
+
+    
+    fn start_client_handler(&self) -> io::Result<()>  {
+        let listener = Arc::clone(&self.listener);
+        let id = Arc::clone(&self.id);
+        
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let id: Arc<String> = Arc::clone(&id);
+                match stream {
+                    Ok(stream) => {
+                        thread::spawn(move || {
+                            Self::handle_client(stream, &id);
+                        });
+                    }
+                    Err(_) => println!("error")
+                }
+                  
+            }
+        });
 
         Ok(())
     }
+    
+
+    // fn start_listener(&self) -> io::Result<()> {
+    //     let id: Arc<String> = Arc::clone(&self.id);
+    //     let listener: Arc<TcpListener> = Arc::clone(&self.listener);
+    //     let sender: Sender<(String, String)> = self.message_sender.clone();
+    //     let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
+    //         Arc::clone(&self.gossip_digest);
+
+    //     thread::spawn(move || {
+    //         for stream in listener.incoming() {
+    //             let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
+    //                 Arc::clone(&gossip_digest);
+    //             let id: Arc<String> = Arc::clone(&id);
+    //             let sender: Sender<(String, String)> = sender.clone();
+
+    //             thread::spawn(move || {
+    //                 if let Ok(mut stream) = stream   {
+    //                     Self::handle_connection(&mut stream, &gossip_digest, &id, &sender);
+    //                     Self::handle_client(stream, &id);
+    //                 } 
+                    
+    //             });
+    //         }
+    //     });
+
+    //     Ok(())
+    // }
 
     fn start_listener(&self) -> io::Result<()> {
         let id: Arc<String> = Arc::clone(&self.id);
@@ -162,7 +300,12 @@ impl Node {
 
                 thread::spawn(move || {
                     if let Ok(mut stream) = stream {
-                        Self::handle_connection(&mut stream, &gossip_digest, &id, &sender)
+                        Self::handle_connection(
+                            &mut stream,
+                            &gossip_digest,
+                            &id,
+                            &sender,
+                        )
                     }
                 });
             }
@@ -294,6 +437,140 @@ impl Node {
             }
         });
     }
+
+    fn handle_client(
+        mut stream: TcpStream,
+        id: &String,
+    ) {
+        let mut buffer = [0u8; 1024];
+        
+        loop {
+            let size = stream.read(&mut buffer).unwrap();
+            if size == 0 { break; }  // Client disconnected
+    
+            if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
+                println!("Received client frame: {:?}", frame);
+                let response = match frame.opcode {
+                    OpCode::Startup => Self::handle_startup(),
+                    OpCode::Query => Self::handle_client_query(&frame.body, &id),
+                    _ => {
+                        println!("Unexpected OpCode from client: {:?}", frame.opcode);
+                        Self::handle_error("Unexpected OpCode")
+                    }
+                };
+                
+                stream.write_all(&response.to_bytes()).unwrap();
+            } else {
+                eprintln!("Error parsing client frame");
+                stream.write_all(&Self::handle_error("Invalid frame").to_bytes()).unwrap();
+            }
+        }
+        
+    }
+    
+    fn handle_client_query(body: &[u8], id: &String) -> Frame {
+        let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
+        if body.len() < 4 + query_length {
+            return Frame::new(OpCode::Error, b"Query incomplete".to_vec());
+        }
+        let query = String::from_utf8_lossy(&body[4..4+query_length]).to_string();
+        
+        if query.contains("SELECT") {
+            let mut result_body = Vec::new();
+            result_body.extend_from_slice(&(2i32).to_be_bytes()); // kind = 2 (Rows)
+            println!("Query received: {}", query);
+
+            let modified_query = Self::add_id_to_table_name(&query, &id);
+            // Preparar y ejecutar la consulta
+            let mut query_parts = Self::prepare_query_for_parser(&modified_query);
+            let query = parser(&mut query_parts);
+            let mut output_buffer = std::io::stdout();
+            
+            match query {
+                Ok(query) => {
+                    match execute_query(query, &mut output_buffer) {
+                        Ok(result) => {
+                            let (cols, rows) = Self::parse_data(&result);
+                            let flags: i32 = 0;
+                            
+                            result_body.extend_from_slice(&flags.to_be_bytes());
+                            result_body.extend_from_slice(&cols.len().to_be_bytes());
+                            
+                            
+                            for col in cols {
+                                result_body.extend_from_slice(&(col.len() as u16).to_be_bytes());
+                                result_body.extend_from_slice(col.as_bytes());
+                            
+                                let type_str = "text";
+                                result_body.extend_from_slice(&(type_str.len() as u16).to_be_bytes());
+                                result_body.extend_from_slice(type_str.as_bytes());
+                            }
+                            result_body.extend_from_slice(&rows.len().to_be_bytes());
+                            for row in rows {
+                                for value in row {
+                                    result_body.extend_from_slice(&(value.len() as i32).to_be_bytes());
+                                    result_body.extend_from_slice(value.as_bytes());
+                                }
+                            }
+                            println!("{:?}", result_body);
+                            return Frame::new(OpCode::Result, result_body);
+                        }
+                        Err(e) => {
+                            eprintln!("Error ejecutando la consulta: {}", e);
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Error parseando la consulta: {}", e);
+                }
+            }
+            return Frame::new(OpCode::Result, result_body);
+        } else if query.starts_with("insert ") || query.starts_with("update ") || query.starts_with("delete ") {
+            let mut result_body: Vec<u8> = Vec::new();
+            result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
+            return Frame::new(OpCode::Result, result_body);
+        } else if query.starts_with("create ") || query.starts_with("alter ") || query.starts_with("drop ") {
+            let mut result_body = Vec::new();
+            result_body.extend_from_slice(&(5i32).to_be_bytes()); // kind = 5 
+            result_body.extend_from_slice(b"SCHEMA_CHANGE");
+            return Frame::new(OpCode::Result, result_body);
+        } else {
+            return Self::handle_error("Consulta no soportada");
+        }
+    }
+
+    fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
+        // Dividir los datos en líneas
+        let lines: Vec<&str> = data.split('\n').collect();
+    
+        // La primera línea contiene los headers (nombres de las columnas)
+        let headers: Vec<&str> = lines[0].split(',').collect();
+    
+        // Las líneas restantes son las filas con los datos
+        let mut rows: Vec<Vec<&str>> = lines[1..]
+            .iter()
+            .map(|line| line.split(',').collect())
+            .collect();
+        
+        rows.pop();
+        (headers, rows)
+    }
+
+
+
+    fn handle_error(message: &str) -> Frame {
+        let mut body = Vec::new();
+        body.extend_from_slice(&(0x0000i16).to_be_bytes()); // error code
+        body.extend_from_slice(&(message.len() as i16).to_be_bytes());
+        body.extend_from_slice(message.as_bytes());
+        Frame::new(OpCode::Error, body)
+    }
+
+    fn handle_startup() -> Frame {
+        println!("A client has connected!");
+        Frame::new(OpCode::Ready, Vec::new())
+    }
+
 
     fn handle_connection(
         stream: &mut TcpStream,
@@ -709,35 +986,12 @@ impl Node {
 
             if input.to_lowercase() == "exit" {
                 break;
-            } else if input.to_lowercase().starts_with("select") {
-
-            let modified_query = self.add_id_to_table_name(input);
-            // Preparar y ejecutar la consulta
-            let mut query_parts = self.prepare_query_for_parser(&modified_query);
-            let query = parser(&mut query_parts);
-            let mut output_buffer = std::io::stdout();
-            
-            match query {
-                Ok(query) => {
-                    match execute_query(query, &mut output_buffer) {
-                        Ok(result) => {
-                            println!("{}", result);  //imprimimos el resultado
-                        }
-                        Err(e) => {
-                            eprintln!("Error ejecutando la consulta: {}", e);
-                        }
-                    }
-                }
-                Err(e) => {
-                    eprintln!("Error parseando la consulta: {}", e);
-                }
-            }
-        }
+            } 
     }
     Ok(())
 }
 
-    fn add_id_to_table_name(&self, query: &str) -> String {
+    fn add_id_to_table_name(query: &str, id: &String) -> String {
     if let Some(from_pos) = query.to_lowercase().find("from") {
         let before_from = &query[..from_pos + 4]; 
         let after_from = &query[from_pos + 4..].trim(); 
@@ -746,12 +1000,12 @@ impl Node {
             let table_name = &after_from[..space_pos]; 
             let rest_of_query = &after_from[space_pos..]; 
 
-            let modified_table_name = format!("{}{}", table_name, self.id);
+            let modified_table_name = format!("{}{}", table_name, id);
 
             return format!("{} {}{}", before_from, modified_table_name, rest_of_query);
         } else {
             let table_name = after_from;
-            let modified_table_name = format!("{}{}", table_name, self.id);
+            let modified_table_name = format!("{}{}", table_name, id);
             return format!("{} {}", before_from, modified_table_name);
         }
     }
@@ -759,7 +1013,7 @@ impl Node {
     query.to_string()
 }
 
-    fn prepare_query_for_parser(&self, input: &str) -> Vec<String> {
+    fn prepare_query_for_parser(input: &str) -> Vec<String> {
         vec![
             "cargo run".to_string(),
             "tablas".to_string(),
