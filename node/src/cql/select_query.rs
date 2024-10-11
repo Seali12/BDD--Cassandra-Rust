@@ -40,7 +40,7 @@ fn print_headers(indices: &mut [usize], headers: &[&str], result: &mut String) {
         .filter_map(|&i| headers.get(i))
         .copied()
         .collect();
-    writeln!(result, "{}", selected_headers.join(","));
+    let _ = writeln!(result, "{}", selected_headers.join(","));
 }
 
 fn print_data(

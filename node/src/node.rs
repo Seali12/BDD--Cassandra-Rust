@@ -11,13 +11,11 @@ use std::{
     io::{self, Error, ErrorKind::InvalidData, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     sync::{
-        mpsc::{channel, Receiver, Sender},
+        mpsc::{channel, Sender},
         Arc, Mutex, MutexGuard,
     },
     thread,
     time::{Duration, Instant},
-    fs::File,
-    io::{BufReader, BufRead},
 };
 
 use crate::{gossip_digest::GossipDigest, heartbeat_state::HeartBeatState};
