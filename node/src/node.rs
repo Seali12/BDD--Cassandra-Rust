@@ -155,7 +155,7 @@ impl Node {
 
         node_information_for_gossip.insert(id.clone(), GossipDigest::new(ip_address.clone()));
 
-        let (message_sender, receiver) = channel();
+        let (message_sender, _) = channel();
 
         let mut initial_neighbors = Vec::new();
         let is_seed_node: bool = id == "1";
@@ -257,33 +257,6 @@ impl Node {
     }
     
 
-    // fn start_listener(&self) -> io::Result<()> {
-    //     let id: Arc<String> = Arc::clone(&self.id);
-    //     let listener: Arc<TcpListener> = Arc::clone(&self.listener);
-    //     let sender: Sender<(String, String)> = self.message_sender.clone();
-    //     let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
-    //         Arc::clone(&self.gossip_digest);
-
-    //     thread::spawn(move || {
-    //         for stream in listener.incoming() {
-    //             let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
-    //                 Arc::clone(&gossip_digest);
-    //             let id: Arc<String> = Arc::clone(&id);
-    //             let sender: Sender<(String, String)> = sender.clone();
-
-    //             thread::spawn(move || {
-    //                 if let Ok(mut stream) = stream   {
-    //                     Self::handle_connection(&mut stream, &gossip_digest, &id, &sender);
-    //                     Self::handle_client(stream, &id);
-    //                 } 
-                    
-    //             });
-    //         }
-    //     });
-
-    //     Ok(())
-    // }
-
     fn start_listener(&self) -> io::Result<()> {
         let id: Arc<String> = Arc::clone(&self.id);
         let listener: Arc<TcpListener> = Arc::clone(&self.listener);
@@ -344,7 +317,6 @@ impl Node {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::clone(&self.gossip_digest);
         let id: Arc<String> = Arc::clone(&self.id);
-        let is_seed_node = self.is_seed_node;
         let neighbors = Arc::clone(&self.neighbors);
         let node_connections = Arc::clone(&self.node_connections);
 
@@ -496,14 +468,9 @@ impl Node {
                             result_body.extend_from_slice(&flags.to_be_bytes());
                             result_body.extend_from_slice(&cols.len().to_be_bytes());
                             
-                            
                             for col in cols {
                                 result_body.extend_from_slice(&(col.len() as u16).to_be_bytes());
                                 result_body.extend_from_slice(col.as_bytes());
-                            
-                                let type_str = "text";
-                                result_body.extend_from_slice(&(type_str.len() as u16).to_be_bytes());
-                                result_body.extend_from_slice(type_str.as_bytes());
                             }
                             result_body.extend_from_slice(&rows.len().to_be_bytes());
                             for row in rows {
@@ -512,7 +479,6 @@ impl Node {
                                     result_body.extend_from_slice(value.as_bytes());
                                 }
                             }
-                            println!("{:?}", result_body);
                             return Frame::new(OpCode::Result, result_body);
                         }
                         Err(e) => {
@@ -555,8 +521,6 @@ impl Node {
         rows.pop();
         (headers, rows)
     }
-
-
 
     fn handle_error(message: &str) -> Frame {
         let mut body = Vec::new();

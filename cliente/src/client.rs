@@ -183,9 +183,6 @@ fn client_run(address: &str) -> io::Result<()> {
 }
 
 
-
-
-
 // envi el startup arbitrariamente cando se inicia una conexion
 fn send_startup(stream: &mut TcpStream) -> io::Result<()> {
     let mut body = Vec::new();
@@ -225,7 +222,7 @@ fn handle_response(frame: Frame) {
         OpCode::Error => println!("Error: {}", String::from_utf8_lossy(&frame.body[4..])),
         OpCode::Ready => println!("Ready"),
         OpCode::Result => {
-            println!("{:?}", frame);
+           // println!("{:?}", frame);
             handle_result(&frame.body);
         },
         _ => println!("Received response with opcode: {:?}", frame.opcode),
@@ -233,60 +230,51 @@ fn handle_response(frame: Frame) {
 }
 
 fn handle_result(body: &[u8]) {
-    let kind = i32::from_be_bytes([body[0], body[1], body[2], body[3]]);
-    println!("KIND Q RECIBE {}",kind);
+    let kind = i32::from_be_bytes(body[0..4].try_into().unwrap());
+    println!("KIND recibido: {}", kind);
     match kind {
-        1 => println!("Void result"),
+        1 => println!("Resultado vacío"),
         2 => parse_rows_result(&body[4..]),
         3 => println!("Set keyspace: {}", String::from_utf8_lossy(&body[4..])),
         4 => println!("Prepared"),
         5 => println!("Schema change"),
-        _ => println!("Unknown result kind: {}", kind),
+        _ => println!("Tipo de resultado desconocido: {}", kind),
     }
 }
 
-
-
-
 use std::convert::TryInto;
-
 fn parse_rows_result(body: &[u8]) {
-    let kind = i32::from_be_bytes(body[0..4].try_into().unwrap());
-    let flags = i32::from_be_bytes(body[4..8].try_into().unwrap());
-    let columns_count = i32::from_be_bytes(body[8..12].try_into().unwrap());
-    let mut offset = 12;
+    let mut offset = 4;
+    offset += 4;
 
-    println!("Kind: {}, Flags: {}, Columns count: {}", kind, flags, columns_count);
+    // Parse column count
+    let columns_count = i32::from_be_bytes(body[offset..offset + 4].try_into().unwrap());
+    offset += 4;
 
     // Parse column specifications
-    let mut column_specs = Vec::new();
+    let mut column_specs: Vec<String> = Vec::new();
     for _ in 0..columns_count {
         let (col_name, col_name_len) = parse_string(&body[offset..]);
         offset += col_name_len;
-        let (col_type, col_type_len) = parse_string(&body[offset..]);
-        offset += col_type_len;
-        column_specs.push((col_name, col_type));
+        column_specs.push(col_name);
     }
-    println!("Column specs: {:?}", column_specs);
-
-    // Print column headers
-    for (col_name, _) in &column_specs {
-        print!("{} | ", col_name);
-    }
-    println!();
-
-    // Parse and print rows
-    let rows_count = i32::from_be_bytes(body[offset..offset+4].try_into().unwrap());
+    println!("{}", column_specs.join(", "));
+   
+   // Sumamos 4 mas al offset antes para compensar por que ahora parse_string lo aumenta una vez
     offset += 4;
-    println!("Rows count: {}", rows_count);
+    // Parse and print rows
+    let rows_count = i32::from_be_bytes(body[offset..offset + 4].try_into().unwrap());
+    offset += 4;
+    
 
     for _ in 0..rows_count {
-        for (_, col_type) in &column_specs {
-            let (value, value_len) = parse_value(&body[offset..], col_type);
-            print!("{} | ", value);
+        let mut row_values = Vec::new();
+        for _ in &column_specs {
+            let (value, value_len) = parse_value(&body[offset..]);
+            row_values.push(value);
             offset += value_len;
         }
-        println!();
+        println!("{}", row_values.join(", "));
     }
 
     println!("Rows result: {} columns, {} rows", columns_count, rows_count);
@@ -298,50 +286,12 @@ fn parse_string(data: &[u8]) -> (String, usize) {
     (string, 2 + len)
 }
 
-fn parse_value(data: &[u8], col_type: &str) -> (String, usize) {
+fn parse_value(data: &[u8]) -> (String, usize) {
     let len = i32::from_be_bytes(data[0..4].try_into().unwrap()) as usize;
     if len == 0xFFFFFFFF {
         return ("NULL".to_string(), 4);
     }
-    let value = &data[4..4 + len];
-    let result = match col_type {
-        "ascii" | "text" | "varchar" => String::from_utf8_lossy(value).to_string(),
-        "bigint" | "counter" | "timestamp" => {
-            if len == 8 {
-                i64::from_be_bytes(value.try_into().unwrap()).to_string()
-            } else {
-                format!("Invalid bigint: {:?}", value)
-            }
-        },
-        "boolean" => {
-            if len == 1 {
-                if value[0] == 0 { "false" } else { "true" }.to_string()
-            } else {
-                format!("Invalid boolean: {:?}", value)
-            }
-        },
-        "double" => {
-            if len == 8 {
-                f64::from_be_bytes(value.try_into().unwrap()).to_string()
-            } else {
-                format!("Invalid double: {:?}", value)
-            }
-        },
-        "float" => {
-            if len == 4 {
-                f32::from_be_bytes(value.try_into().unwrap()).to_string()
-            } else {
-                format!("Invalid float: {:?}", value)
-            }
-        },
-        "int" => {
-            if len == 4 {
-                i32::from_be_bytes(value.try_into().unwrap()).to_string()
-            } else {
-                format!("Invalid int: {:?}", value)
-            }
-        },
-        _ => format!("{:?}", value),
-    };
-    (result, 4 + len)
+    let value = String::from_utf8_lossy(&data[4..4 + len]).to_string();
+    (value, 4 + len)
 }
+
