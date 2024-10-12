@@ -240,7 +240,8 @@ impl Node {
         let id = Arc::clone(&self.id);
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let sender = self.message_sender.clone();
-
+        let replicator_nodes = Arc::clone(&self.replicator_nodes);
+    
         thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
@@ -248,8 +249,9 @@ impl Node {
                         let id = Arc::clone(&id);
                         let gossip_digest = Arc::clone(&gossip_digest);
                         let sender = sender.clone();
+                        let replicator_nodes = Arc::clone(&replicator_nodes);
                         thread::spawn(move || {
-                            if let Err(e) = Self::handle_connection(stream, &gossip_digest, &id, &sender) {
+                            if let Err(e) = Self::handle_connection(stream, &gossip_digest, &id, &sender, &replicator_nodes) {
                                 eprintln!("Error handling connection: {}", e);
                             }
                         });
@@ -258,7 +260,7 @@ impl Node {
                 }
             }
         });
-
+    
         Ok(())
     }
 
@@ -380,7 +382,7 @@ impl Node {
         });
     }
 
-    fn handle_client_query(body: &[u8], id: &String) -> Frame {
+    fn handle_client_query(body: &[u8], id: &String, stream: &mut TcpStream, replicator_nodes: Arc<Mutex<Vec<String>>>) -> Frame {
         let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
         if body.len() < 4 + query_length {
             return Frame::new(OpCode::Error, b"Query incomplete".to_vec());
@@ -429,13 +431,42 @@ impl Node {
                 }
             }
             return Frame::new(OpCode::Result, result_body);
-        } else if query.starts_with("insert ")
-            || query.starts_with("update ")
-            || query.starts_with("delete ")
-        {
-            let mut result_body: Vec<u8> = Vec::new();
+        } else if query.contains("INSERT") {
+            let mut result_body = Vec::new();
             result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
-            return Frame::new(OpCode::Result, result_body);
+            println!("Query received: {}", query);
+            
+            let modified_query = Self::add_id_to_table_name(&query, id);
+            let mut query_parts = Self::prepare_query_for_parser(&modified_query);
+            let query_parsed = parser(&mut query_parts);
+            let mut output_buffer = std::io::stdout();
+            
+            match query_parsed {
+                Ok(query_parsed) => match execute_query(query_parsed, &mut output_buffer) {
+                    Ok(result) => {
+                        println!("{}", result);
+                        if result == "Insert executed successfully" {
+                            let query_clone = query.to_string();
+                            let id_clone = id.to_string();
+                            let replicator_nodes_clone = Arc::clone(&replicator_nodes);
+                            thread::spawn(move || {
+                                let nodes = replicator_nodes_clone.lock().unwrap().clone();
+                                if let Err(e) = Self::replicate_insert(&query_clone, &nodes, &id_clone) {
+                                    eprintln!("Error replicating INSERT: {}", e);
+                                }
+                            });
+                        }
+                        return Frame::new(OpCode::Result, result_body);
+                    }
+                    Err(e) => {
+                        eprintln!("Error ejecutando la consulta: {}", e);
+                    }
+                },
+                Err(e) => {
+                    eprintln!("Error parseando la consulta: {}", e);
+                }
+            }
+            return Frame::new(OpCode::Result, result_body)
         } else if query.starts_with("create ")
             || query.starts_with("alter ")
             || query.starts_with("drop ")
@@ -447,6 +478,24 @@ impl Node {
         } else {
             return Self::handle_error("Consulta no soportada");
         }
+    }
+
+    fn replicate_insert(query: &str, replicator_nodes: &[String], id: &str) -> io::Result<()> {
+        for node_id in replicator_nodes {
+            if node_id != id {
+                let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + node_id.parse::<usize>().unwrap_or(0));
+                match TcpStream::connect(address) {
+                    Ok(mut stream) => {
+                        let message = format!("{},{},REPLICATE,{}", id, 0, query);
+                        stream.write_all(message.as_bytes())?;
+                    },
+                    Err(e) => {
+                        println!("Failed to connect to replicator Node {}: {}", node_id, e);
+                    }
+                }
+            }
+        }
+        Ok(())
     }
 
     fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
@@ -484,16 +533,17 @@ impl Node {
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &Arc<String>,
         sender: &Sender<(String, String)>,
+        replicator_nodes: &Arc<Mutex<Vec<String>>>,
     ) -> io::Result<()> {
         let mut buffer = [0; 1024];
         let size = stream.read(&mut buffer)?;
         if size == 0 {
             return Ok(());
         }
-
+    
         // Es una conexión de cliente
         if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
-            Self::handle_client_connection(&mut stream, id, frame)
+            Self::handle_client_connection(&mut stream, id, Arc::clone(replicator_nodes), frame)
         } else {
             // Es una conexión de nodo
             let message = String::from_utf8_lossy(&buffer[..size]);
@@ -501,18 +551,18 @@ impl Node {
         }
     }
 
-    fn handle_client_connection(stream: &mut TcpStream, id: &Arc<String>, initial_frame: Frame) -> io::Result<()> {
+    fn handle_client_connection(stream: &mut TcpStream, id: &Arc<String>, replicator_nodes: Arc<Mutex<Vec<String>>>, initial_frame: Frame) -> io::Result<()> {
         let response = match initial_frame.opcode {
             OpCode::Startup => Self::handle_startup(),
-            OpCode::Query => Self::handle_client_query(&initial_frame.body, id),
+            OpCode::Query => Self::handle_client_query(&initial_frame.body, id, stream, Arc::clone(&replicator_nodes)),
             _ => Self::handle_error("Unexpected OpCode")
         };
         stream.write_all(&response.to_bytes())?;
-
+    
         loop {
             let frame = Frame::from_reader(stream)?;
             let response = match frame.opcode {
-                OpCode::Query => Self::handle_client_query(&frame.body, id),
+                OpCode::Query => Self::handle_client_query(&frame.body, id, stream, Arc::clone(&replicator_nodes)),
                 _ => Self::handle_error("Unexpected OpCode")
             };
             stream.write_all(&response.to_bytes())?;
@@ -553,13 +603,28 @@ impl Node {
             let message_type = parts[2];
 
             let mut gossip_digest_guard = gossip_digest.lock().unwrap();
-
+            println!("{}", message_type);
             match message_type {
-                "SAMPLING_REQUEST" => {
-                    if let Ok(response) = Self::handle_sampling_request(id, gossip_digest_guard, &node_id) {
-                        stream.write_all(response.as_bytes())?;
+                "REPLICATE" => {
+                    if parts.len() >= 4 {
+                        let query = parts[3..].join(",");
+                        let modified_query = Self::add_id_to_table_name(&query, &id.to_string());
+                        let mut query_parts = Self::prepare_query_for_parser(&modified_query);
+                        match parser(&mut query_parts) {
+                            Ok(parsed_query) => {
+                                let mut output_buffer = std::io::stdout();
+                                match execute_query(parsed_query, &mut output_buffer) {
+                                    Ok(result) => println!("Replicated query result: {}", result),
+                                    Err(e) => eprintln!("Error executing replicated query: {}", e),
+                                }
+                            },
+                            Err(e) => eprintln!("Error parsing replicated query: {}", e),
+                        }
+                    } else {
+                        eprintln!("Invalid REPLICATE message format");
                     }
                 }
+                
                 "SYN" => {
                     let outdated_nodes = Self::process_gossip(&mut gossip_digest_guard, parts[3], false);
                     
@@ -929,25 +994,40 @@ impl Node {
     }
 
     fn add_id_to_table_name(query: &str, id: &String) -> String {
-        if let Some(from_pos) = query.to_lowercase().find("from") {
-            let before_from = &query[..from_pos + 4];
-            let after_from = &query[from_pos + 4..].trim();
-
-            if let Some(space_pos) = after_from.find(' ') {
-                let table_name = &after_from[..space_pos];
-                let rest_of_query = &after_from[space_pos..];
-
+        let query_lower = query.to_lowercase();
+        let (keyword, keyword_pos) = Self::find_keyword(&query_lower);
+    
+        if let Some(pos) = keyword_pos {
+            let before_keyword = &query[..pos + keyword.len()];
+            let after_keyword = &query[pos + keyword.len()..].trim();
+    
+            if let Some(space_pos) = after_keyword.find(' ') {
+                let table_name = &after_keyword[..space_pos];
+                let rest_of_query = &after_keyword[space_pos..];
+    
                 let modified_table_name = format!("{}{}", table_name, id);
-
-                return format!("{} {}{}", before_from, modified_table_name, rest_of_query);
+    
+                format!("{} {}{}", before_keyword, modified_table_name, rest_of_query)
             } else {
-                let table_name = after_from;
+                let table_name = after_keyword;
                 let modified_table_name = format!("{}{}", table_name, id);
-                return format!("{} {}", before_from, modified_table_name);
+                format!("{} {}", before_keyword, modified_table_name)
+            }
+        } else {
+            query.to_string()
+        }
+    }
+    
+    fn find_keyword(query: &str) -> (&str, Option<usize>) {
+        let keywords = ["from", "into", "update"];
+        
+        for &keyword in &keywords {
+            if let Some(pos) = query.find(keyword) {
+                return (keyword, Some(pos));
             }
         }
-
-        query.to_string()
+        
+        ("", None)
     }
 
     fn prepare_query_for_parser(input: &str) -> Vec<String> {
