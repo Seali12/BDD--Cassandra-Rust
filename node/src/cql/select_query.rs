@@ -10,13 +10,11 @@ use crate::cql::errors::{ErrorCql, GenericResult};
 use crate::cql::file_handler::{check_columns, reader};
 use std::cmp::Ordering;
 use std::error::Error;
-use std::fs::File;
 use std::fmt::Write as FmtWrite;
+use std::fs::File;
 use std::io::Write as IoWrite;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
-
-
 
 #[derive(Debug, PartialEq)]
 /// Data type representing an SQL Select statement.
@@ -43,12 +41,7 @@ fn print_headers(indices: &mut [usize], headers: &[&str], result: &mut String) {
     let _ = writeln!(result, "{}", selected_headers.join(","));
 }
 
-fn print_data(
-    record: Vec<&str>,
-    selected_columns: bool,
-    indices: &[usize],
-    result: &mut String,
-){
+fn print_data(record: Vec<&str>, selected_columns: bool, indices: &[usize], result: &mut String) {
     if selected_columns {
         let selected_fields: Vec<&str> = indices
             .iter()
@@ -59,9 +52,8 @@ fn print_data(
     } else {
         // Guardar en el string `result`
         let _ = write!(result, "{}\n", record.join(","));
-    } 
+    }
 }
-
 
 fn evaluate_where_condition<W: IoWrite>(
     line: Result<String, std::io::Error>,
@@ -136,7 +128,16 @@ pub fn execute_select_query<W: IoWrite>(sel: SelectCql, output: &mut W) -> Gener
         let condition = where_condition(&sel.where_condition, &headers)?; // si hay where condition la evaluo y me quedo con lo que cumple
         validate_condition_columns(&condition, &headers)?; //valido columnas en la condición WHERE
         choose_columns(sel_cols, &sel, &headers, &mut indices, &mut result)?;
-        read_where(&sel, lines, &headers, sel_cols, &indices, is_order, output, &mut result)?
+        read_where(
+            &sel,
+            lines,
+            &headers,
+            sel_cols,
+            &indices,
+            is_order,
+            output,
+            &mut result,
+        )?
     } else {
         if let Some(value) = validate_order_columns(&sel, &headers) {
             return value;
@@ -151,7 +152,7 @@ pub fn execute_select_query<W: IoWrite>(sel: SelectCql, output: &mut W) -> Gener
     order(sel, headers, &mut records)?; // ordeno los registros
     for record in records.iter() {
         let record_refs: Vec<&str> = record.iter().map(AsRef::as_ref).collect();
-         print_data(record_refs, sel_cols, &indices, &mut result);
+        print_data(record_refs, sel_cols, &indices, &mut result);
     }
     Ok(result)
 }
@@ -187,9 +188,8 @@ fn print_all<W: IoWrite>(
         for line in lines {
             let record = line?;
             writeln!(result, "{}", record)?;
-
-    }
-    Ok(())
+        }
+        Ok(())
     }
 }
 
@@ -370,7 +370,16 @@ mod test {
         let mut records = Vec::new();
         let mut result = String::new();
         let _ = choose_columns(true, &sel, &headers, &mut indices, &mut result);
-        let _ = read_where(&sel, lines, &headers, false, &indices, false, &mut records, &mut result)?;
+        let _ = read_where(
+            &sel,
+            lines,
+            &headers,
+            false,
+            &indices,
+            false,
+            &mut records,
+            &mut result,
+        )?;
 
         let output_contents =
             String::from_utf8(records).expect("Failed to convert buffer to string");
@@ -399,7 +408,16 @@ mod test {
         let mut records = Vec::new();
         let mut result = String::new();
         let _ = choose_columns(true, &sel, &headers, &mut indices, &mut result);
-        let mut records = read_where(&sel, lines, &headers, false, &indices, true, &mut records,&mut result)?;
+        let mut records = read_where(
+            &sel,
+            lines,
+            &headers,
+            false,
+            &indices,
+            true,
+            &mut records,
+            &mut result,
+        )?;
         order(sel, headers, &mut records)?;
 
         let expected_records = vec![

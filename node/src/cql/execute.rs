@@ -22,18 +22,18 @@ pub fn execute_query<W: Write>(query: QueryCql, output_buffer: &mut W) -> Generi
         QueryCql::Select(select_query) => {
             let result = execute_select_query(select_query, output_buffer)?;
             Ok(result)
-        },
+        }
         QueryCql::Update(update_query) => {
             execute_update_query(update_query)?;
             Ok("Update executed successfully".to_string())
-        },
+        }
         QueryCql::Insert(insert_query) => {
             execute_insert_query(insert_query)?;
             Ok("Insert executed successfully".to_string())
-        },
+        }
         QueryCql::Delete(delete_query) => {
             execute_delete_query(delete_query)?;
             Ok("Delete executed successfully".to_string())
-        },
+        }
     }
 }

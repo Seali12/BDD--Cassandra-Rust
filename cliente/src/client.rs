@@ -1,9 +1,8 @@
+use std::convert::TryFrom;
 use std::env::args;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::thread;
-use std::convert::TryFrom;
-
 
 const CLIENT_ARGS: usize = 3;
 const HEADER_SIZE: usize = 9;
@@ -72,7 +71,7 @@ impl Frame {
     fn new(opcode: OpCode, body: Vec<u8>) -> Self {
         Frame {
             version: VERSION,
-            flags: 1, // o 2
+            flags: 1,  // o 2
             stream: 2, // harcodeado (preguntar??)
             opcode,
             length: body.len() as i32,
@@ -90,7 +89,7 @@ impl Frame {
         bytes.extend_from_slice(&self.body);
         bytes
     }
-    // aca leemos e interpretamos 
+    // aca leemos e interpretamos
     fn from_reader<R: Read>(reader: &mut R) -> io::Result<Self> {
         let mut header = [0u8; HEADER_SIZE];
         reader.read_exact(&mut header)?;
@@ -115,7 +114,6 @@ impl Frame {
     }
 }
 
-
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argv: Vec<String> = args().collect();
     if argv.len() != CLIENT_ARGS {
@@ -127,12 +125,12 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let address = format!("{}:{}", argv[1], argv[2]);
     client_run(&address)?;
     Ok(())
- }
+}
 
 fn client_run(address: &str) -> io::Result<()> {
     let mut stream = TcpStream::connect(address)?;
     println!("Connected to server at {}", address);
-    
+
     let mut reader = BufReader::new(stream.try_clone()?);
 
     // envia STARTUP inicialmente cuando se conecta
@@ -150,13 +148,12 @@ fn client_run(address: &str) -> io::Result<()> {
         Ok(())
     });
 
-
     // envio de mensaje por parte del cliente, esto esta igual que ante
     let send_handle = thread::spawn(move || -> io::Result<()> {
         let stdin = io::stdin();
         let mut stdin_reader = stdin.lock();
         let mut input = String::new();
-        
+
         loop {
             input.clear();
             if stdin_reader.read_line(&mut input)? == 0 {
@@ -170,7 +167,7 @@ fn client_run(address: &str) -> io::Result<()> {
         }
         Ok(())
     });
-    
+
     if let Err(e) = recv_handle.join().unwrap() {
         eprintln!("Error in receive thread: {}", e);
     }
@@ -181,7 +178,6 @@ fn client_run(address: &str) -> io::Result<()> {
     println!("Connection closed");
     Ok(())
 }
-
 
 // envi el startup arbitrariamente cando se inicia una conexion
 fn send_startup(stream: &mut TcpStream) -> io::Result<()> {
@@ -197,7 +193,7 @@ fn send_startup(stream: &mut TcpStream) -> io::Result<()> {
     let frame = Frame::new(OpCode::Startup, body);
     stream.write_all(&frame.to_bytes())?;
     stream.flush()?;
-    
+
     println!("Sent STARTUP message");
     Ok(())
 }
@@ -212,7 +208,7 @@ fn send_query(stream: &mut TcpStream, query: &str) -> io::Result<()> {
     let frame = Frame::new(OpCode::Query, body);
     stream.write_all(&frame.to_bytes())?;
     stream.flush()?;
-    
+
     println!("Sent QUERY: {}", query);
     Ok(())
 }
@@ -222,16 +218,15 @@ fn handle_response(frame: Frame) {
         OpCode::Error => println!("Error: {}", String::from_utf8_lossy(&frame.body[4..])),
         OpCode::Ready => println!("Ready"),
         OpCode::Result => {
-           // println!("{:?}", frame);
+            // println!("{:?}", frame);
             handle_result(&frame.body);
-        },
+        }
         _ => println!("Received response with opcode: {:?}", frame.opcode),
     }
 }
 
 fn handle_result(body: &[u8]) {
     let kind = i32::from_be_bytes(body[0..4].try_into().unwrap());
-    println!("KIND recibido: {}", kind);
     match kind {
         1 => println!("Resultado vacío"),
         2 => parse_rows_result(&body[4..]),
@@ -259,13 +254,12 @@ fn parse_rows_result(body: &[u8]) {
         column_specs.push(col_name);
     }
     println!("{}", column_specs.join(", "));
-   
-   // Sumamos 4 mas al offset antes para compensar por que ahora parse_string lo aumenta una vez
+
+    // Sumamos 4 mas al offset antes para compensar por que ahora parse_string lo aumenta una vez
     offset += 4;
     // Parse and print rows
     let rows_count = i32::from_be_bytes(body[offset..offset + 4].try_into().unwrap());
     offset += 4;
-    
 
     for _ in 0..rows_count {
         let mut row_values = Vec::new();
@@ -277,7 +271,10 @@ fn parse_rows_result(body: &[u8]) {
         println!("{}", row_values.join(", "));
     }
 
-    println!("Rows result: {} columns, {} rows", columns_count, rows_count);
+    println!(
+        "Rows result: {} columns, {} rows",
+        columns_count, rows_count
+    );
 }
 
 fn parse_string(data: &[u8]) -> (String, usize) {
@@ -294,4 +291,3 @@ fn parse_value(data: &[u8]) -> (String, usize) {
     let value = String::from_utf8_lossy(&data[4..4 + len]).to_string();
     (value, 4 + len)
 }
-

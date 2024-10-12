@@ -8,17 +8,22 @@ const VERSION: u8 = 0x03;
 const HEADER_SIZE: usize = 9;
 
 use std::{
-    borrow::Cow, collections::{HashMap, HashSet}, io::{self, Error, ErrorKind::InvalidData, Read, Write}, net::{SocketAddr, TcpListener, TcpStream}, sync::{
+    borrow::Cow,
+    collections::{HashMap, HashSet},
+    io::{self, Error, ErrorKind::InvalidData, Read, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    sync::{
         mpsc::{channel, Sender},
         Arc, Mutex, MutexGuard,
-    }, thread, time::{Duration, Instant}
+    },
+    thread,
+    time::{Duration, Instant},
 };
 
+use crate::cql::execute::execute_query;
+use crate::cql::parser::parser;
 use crate::{gossip_digest::GossipDigest, heartbeat_state::HeartBeatState};
 use rand::{seq::SliceRandom, Rng};
-use crate::cql::parser::parser;
-use crate::cql::execute::execute_query;
-
 
 #[derive(Debug, Clone, Copy)]
 pub enum OpCode {
@@ -186,7 +191,7 @@ impl Node {
         }
 
         let replicators;
-        if Self::is_keyspace_1(&id){
+        if Self::is_keyspace_1(&id) {
             replicators = vec![
                 "1".to_string(),
                 "2".to_string(),
@@ -229,15 +234,14 @@ impl Node {
         self.start_discovery();
         self.start_periodic_print();
         self.start_sampling();
-        self.start_client_handler()?;  
+        self.start_client_handler()?;
         Ok(())
     }
 
-    
-    fn start_client_handler(&self) -> io::Result<()>  {
+    fn start_client_handler(&self) -> io::Result<()> {
         let listener = Arc::clone(&self.listener);
         let id = Arc::clone(&self.id);
-        
+
         thread::spawn(move || {
             for stream in listener.incoming() {
                 let id: Arc<String> = Arc::clone(&id);
@@ -247,15 +251,13 @@ impl Node {
                             Self::handle_client(stream, &id);
                         });
                     }
-                    Err(_) => println!("error")
+                    Err(_) => println!("error"),
                 }
-                  
             }
         });
 
         Ok(())
     }
-    
 
     fn start_listener(&self) -> io::Result<()> {
         let id: Arc<String> = Arc::clone(&self.id);
@@ -273,12 +275,7 @@ impl Node {
 
                 thread::spawn(move || {
                     if let Ok(mut stream) = stream {
-                        Self::handle_connection(
-                            &mut stream,
-                            &gossip_digest,
-                            &id,
-                            &sender,
-                        )
+                        Self::handle_connection(&mut stream, &gossip_digest, &id, &sender)
                     }
                 });
             }
@@ -322,12 +319,7 @@ impl Node {
 
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
-            Self::discover_nodes(
-                &neighbors,
-                &gossip_digest,
-                &id,
-                &node_connections,
-            );
+            Self::discover_nodes(&neighbors, &gossip_digest, &id, &node_connections);
         });
     }
 
@@ -410,16 +402,15 @@ impl Node {
         });
     }
 
-    fn handle_client(
-        mut stream: TcpStream,
-        id: &String,
-    ) {
+    fn handle_client(mut stream: TcpStream, id: &String) {
         let mut buffer = [0u8; 1024];
-        
+
         loop {
             let size = stream.read(&mut buffer).unwrap();
-            if size == 0 { break; }  // Client disconnected
-    
+            if size == 0 {
+                break;
+            } // Client disconnected
+
             if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
                 println!("Received client frame: {:?}", frame);
                 let response = match frame.opcode {
@@ -430,23 +421,24 @@ impl Node {
                         Self::handle_error("Unexpected OpCode")
                     }
                 };
-                
+
                 stream.write_all(&response.to_bytes()).unwrap();
             } else {
                 eprintln!("Error parsing client frame");
-                stream.write_all(&Self::handle_error("Invalid frame").to_bytes()).unwrap();
+                stream
+                    .write_all(&Self::handle_error("Invalid frame").to_bytes())
+                    .unwrap();
             }
         }
-        
     }
-    
+
     fn handle_client_query(body: &[u8], id: &String) -> Frame {
         let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
         if body.len() < 4 + query_length {
             return Frame::new(OpCode::Error, b"Query incomplete".to_vec());
         }
-        let query = String::from_utf8_lossy(&body[4..4+query_length]).to_string();
-        
+        let query = String::from_utf8_lossy(&body[4..4 + query_length]).to_string();
+
         if query.contains("SELECT") {
             let mut result_body = Vec::new();
             result_body.extend_from_slice(&(2i32).to_be_bytes()); // kind = 2 (Rows)
@@ -457,47 +449,51 @@ impl Node {
             let mut query_parts = Self::prepare_query_for_parser(&modified_query);
             let query = parser(&mut query_parts);
             let mut output_buffer = std::io::stdout();
-            
+
             match query {
-                Ok(query) => {
-                    match execute_query(query, &mut output_buffer) {
-                        Ok(result) => {
-                            let (cols, rows) = Self::parse_data(&result);
-                            let flags: i32 = 0;
-                            
-                            result_body.extend_from_slice(&flags.to_be_bytes());
-                            result_body.extend_from_slice(&cols.len().to_be_bytes());
-                            
-                            for col in cols {
-                                result_body.extend_from_slice(&(col.len() as u16).to_be_bytes());
-                                result_body.extend_from_slice(col.as_bytes());
-                            }
-                            result_body.extend_from_slice(&rows.len().to_be_bytes());
-                            for row in rows {
-                                for value in row {
-                                    result_body.extend_from_slice(&(value.len() as i32).to_be_bytes());
-                                    result_body.extend_from_slice(value.as_bytes());
-                                }
-                            }
-                            return Frame::new(OpCode::Result, result_body);
+                Ok(query) => match execute_query(query, &mut output_buffer) {
+                    Ok(result) => {
+                        let (cols, rows) = Self::parse_data(&result);
+                        let flags: i32 = 0;
+
+                        result_body.extend_from_slice(&flags.to_be_bytes());
+                        result_body.extend_from_slice(&cols.len().to_be_bytes());
+
+                        for col in cols {
+                            result_body.extend_from_slice(&(col.len() as u16).to_be_bytes());
+                            result_body.extend_from_slice(col.as_bytes());
                         }
-                        Err(e) => {
-                            eprintln!("Error ejecutando la consulta: {}", e);
+                        result_body.extend_from_slice(&rows.len().to_be_bytes());
+                        for row in rows {
+                            for value in row {
+                                result_body.extend_from_slice(&(value.len() as i32).to_be_bytes());
+                                result_body.extend_from_slice(value.as_bytes());
+                            }
                         }
+                        return Frame::new(OpCode::Result, result_body);
                     }
-                }
+                    Err(e) => {
+                        eprintln!("Error ejecutando la consulta: {}", e);
+                    }
+                },
                 Err(e) => {
                     eprintln!("Error parseando la consulta: {}", e);
                 }
             }
             return Frame::new(OpCode::Result, result_body);
-        } else if query.starts_with("insert ") || query.starts_with("update ") || query.starts_with("delete ") {
+        } else if query.starts_with("insert ")
+            || query.starts_with("update ")
+            || query.starts_with("delete ")
+        {
             let mut result_body: Vec<u8> = Vec::new();
             result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
             return Frame::new(OpCode::Result, result_body);
-        } else if query.starts_with("create ") || query.starts_with("alter ") || query.starts_with("drop ") {
+        } else if query.starts_with("create ")
+            || query.starts_with("alter ")
+            || query.starts_with("drop ")
+        {
             let mut result_body = Vec::new();
-            result_body.extend_from_slice(&(5i32).to_be_bytes()); // kind = 5 
+            result_body.extend_from_slice(&(5i32).to_be_bytes()); // kind = 5
             result_body.extend_from_slice(b"SCHEMA_CHANGE");
             return Frame::new(OpCode::Result, result_body);
         } else {
@@ -508,16 +504,16 @@ impl Node {
     fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
         // Dividir los datos en líneas
         let lines: Vec<&str> = data.split('\n').collect();
-    
+
         // La primera línea contiene los headers (nombres de las columnas)
         let headers: Vec<&str> = lines[0].split(',').collect();
-    
+
         // Las líneas restantes son las filas con los datos
         let mut rows: Vec<Vec<&str>> = lines[1..]
             .iter()
             .map(|line| line.split(',').collect())
             .collect();
-        
+
         rows.pop();
         (headers, rows)
     }
@@ -534,7 +530,6 @@ impl Node {
         println!("A client has connected!");
         Frame::new(OpCode::Ready, Vec::new())
     }
-
 
     fn handle_connection(
         stream: &mut TcpStream,
@@ -950,32 +945,32 @@ impl Node {
 
             if input.to_lowercase() == "exit" {
                 break;
-            } 
+            }
+        }
+        Ok(())
     }
-    Ok(())
-}
 
     fn add_id_to_table_name(query: &str, id: &String) -> String {
-    if let Some(from_pos) = query.to_lowercase().find("from") {
-        let before_from = &query[..from_pos + 4]; 
-        let after_from = &query[from_pos + 4..].trim(); 
+        if let Some(from_pos) = query.to_lowercase().find("from") {
+            let before_from = &query[..from_pos + 4];
+            let after_from = &query[from_pos + 4..].trim();
 
-        if let Some(space_pos) = after_from.find(' ') {
-            let table_name = &after_from[..space_pos]; 
-            let rest_of_query = &after_from[space_pos..]; 
+            if let Some(space_pos) = after_from.find(' ') {
+                let table_name = &after_from[..space_pos];
+                let rest_of_query = &after_from[space_pos..];
 
-            let modified_table_name = format!("{}{}", table_name, id);
+                let modified_table_name = format!("{}{}", table_name, id);
 
-            return format!("{} {}{}", before_from, modified_table_name, rest_of_query);
-        } else {
-            let table_name = after_from;
-            let modified_table_name = format!("{}{}", table_name, id);
-            return format!("{} {}", before_from, modified_table_name);
+                return format!("{} {}{}", before_from, modified_table_name, rest_of_query);
+            } else {
+                let table_name = after_from;
+                let modified_table_name = format!("{}{}", table_name, id);
+                return format!("{} {}", before_from, modified_table_name);
+            }
         }
-    }
 
-    query.to_string()
-}
+        query.to_string()
+    }
 
     fn prepare_query_for_parser(input: &str) -> Vec<String> {
         vec![
@@ -1006,12 +1001,9 @@ impl Node {
 
     // *** FUNCIONES READ REPAIR Y PASAJE DE DATOS ***
 
-    fn is_keyspace_1(id:&String) -> bool{
+    fn is_keyspace_1(id: &String) -> bool {
         return id == "1" || id == "2" || id == "3" || id == "4";
     }
-    
-    
-
 }
 
 #[cfg(test)]
