@@ -1,12 +1,17 @@
 use std::convert::TryFrom;
 use std::env::args;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpStream, SocketAddr};
+use std::sync::{Arc, Mutex};
 use std::thread;
+use std::time::Duration;
+use rand::seq::SliceRandom;
 
 const CLIENT_ARGS: usize = 3;
 const HEADER_SIZE: usize = 9;
 const VERSION: u8 = 0x03;
+const BASE_PORT: u16 = 8000;
+const LOCALHOST: &str = "127.0.0.1";
 
 // opcodes del proto
 #[derive(Debug, Clone, Copy)]
@@ -114,6 +119,73 @@ impl Frame {
     }
 }
 
+struct Client {
+    stream: Mutex<TcpStream>,
+    reader: Mutex<BufReader<TcpStream>>,
+    current_node: Mutex<u16>,
+    available_nodes: Vec<u16>,
+}
+
+impl Client {
+    fn new(port: u16) -> io::Result<Arc<Self>> {
+        let address = format!("{}:{}", LOCALHOST, port);
+        let stream = TcpStream::connect(&address)?;
+        let reader = BufReader::new(stream.try_clone()?);
+        let current_node = port - BASE_PORT;
+        let available_nodes = vec![1, 2, 3, 4];
+        
+        Ok(Arc::new(Client {
+            stream: Mutex::new(stream),
+            reader: Mutex::new(reader),
+            current_node: Mutex::new(current_node),
+            available_nodes,
+        }))
+    }
+
+    fn reconnect(&self) -> io::Result<()> {
+        let mut rng = rand::thread_rng();
+        let mut reconnected = false;
+
+        while !reconnected {
+            let mut nodes = self.available_nodes.clone();
+            nodes.shuffle(&mut rng);
+
+            for &node in &nodes {
+                if node != *self.current_node.lock().unwrap() {
+                    let port = BASE_PORT + node;
+                    let address = format!("{}:{}", LOCALHOST, port);
+                    match TcpStream::connect_timeout(&address.parse().unwrap(), Duration::from_secs(5)) {
+                        Ok(new_stream) => {
+                            println!("Reconnected to node: {} (port {})", node, port);
+                            let mut stream = self.stream.lock().unwrap();
+                            *stream = new_stream;
+                            let mut reader = self.reader.lock().unwrap();
+                            *reader = BufReader::new(stream.try_clone()?);
+                            *self.current_node.lock().unwrap() = node;
+                            reconnected = true;
+                            break;
+                        }
+                        Err(_) => continue,
+                    }
+                }
+            }
+
+            if !reconnected {
+                println!("No available nodes. Retrying in 2 seconds...");
+                thread::sleep(Duration::from_secs(2));
+            }
+        }
+
+        send_startup(&mut *self.stream.lock().unwrap())
+    }
+
+    fn handle_connection_error(&self) -> io::Result<()> {
+        println!("Connection lost. Attempting to reconnect...");
+        self.reconnect()
+    }
+}
+
+
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argv: Vec<String> = args().collect();
     if argv.len() != CLIENT_ARGS {
@@ -122,33 +194,44 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         return Err("Invalid arguments".into());
     }
 
-    let address = format!("{}:{}", argv[1], argv[2]);
-    client_run(&address)?;
+    let port = argv[2].parse::<u16>().map_err(|_| "Invalid port")?;
+    client_run(port)?;
     Ok(())
 }
 
-fn client_run(address: &str) -> io::Result<()> {
-    let mut stream = TcpStream::connect(address)?;
-    println!("Connected to server at {}", address);
+fn client_run(port: u16) -> io::Result<()> {
+    let client = Client::new(port)?;
+    println!("Connected to server at {}:{}", LOCALHOST, port);
 
-    let mut reader = BufReader::new(stream.try_clone()?);
+    send_startup(&mut *client.stream.lock().unwrap())?;
 
-    // envia STARTUP inicialmente cuando se conecta
-    send_startup(&mut stream)?;
+    let (tx, rx) = std::sync::mpsc::channel();
 
-    // receive handle, maneja la respuesta a partir del frame
+    let recv_client = Arc::clone(&client);
     let recv_handle = thread::spawn(move || -> io::Result<()> {
         loop {
-            match Frame::from_reader(&mut reader) {
+            let mut reader = recv_client.reader.lock().unwrap();
+            match Frame::from_reader(&mut *reader) {
                 Ok(frame) => handle_response(frame),
-                Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => break,
-                Err(e) => eprintln!("Error reading frame: {}", e),
+                Err(e) => {
+                    if e.kind() == io::ErrorKind::UnexpectedEof || e.kind() == io::ErrorKind::ConnectionReset {
+                        drop(reader);
+                        if let Err(reconnect_err) = recv_client.handle_connection_error() {
+                            eprintln!("Failed to reconnect: {}", reconnect_err);
+                            break;
+                        }
+                    } else {
+                        eprintln!("Error reading frame: {}", e);
+                        break;
+                    }
+                }
             }
         }
+        tx.send(()).unwrap();
         Ok(())
     });
 
-    // envio de mensaje por parte del cliente, esto esta igual que ante
+    let send_client = Arc::clone(&client);
     let send_handle = thread::spawn(move || -> io::Result<()> {
         let stdin = io::stdin();
         let mut stdin_reader = stdin.lock();
@@ -163,10 +246,24 @@ fn client_run(address: &str) -> io::Result<()> {
             if input == "x" {
                 break;
             }
-            send_query(&mut stream, input)?;
+            let mut stream = send_client.stream.lock().unwrap();
+            if let Err(e) = send_query(&mut *stream, input) {
+                if e.kind() == io::ErrorKind::BrokenPipe || e.kind() == io::ErrorKind::ConnectionReset {
+                    drop(stream);  // Release the lock before calling handle_connection_error
+                    if let Err(reconnect_err) = send_client.handle_connection_error() {
+                        eprintln!("Failed to reconnect: {}", reconnect_err);
+                        break;
+                    }
+                } else {
+                    eprintln!("Error sending query: {}", e);
+                    break;
+                }
+            }
         }
         Ok(())
     });
+
+    rx.recv().unwrap();
 
     if let Err(e) = recv_handle.join().unwrap() {
         eprintln!("Error in receive thread: {}", e);
