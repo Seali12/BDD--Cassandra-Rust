@@ -1,3 +1,4 @@
+use rand::seq::SliceRandom;
 use std::convert::TryFrom;
 use std::env::args;
 use std::io::{self, BufRead, BufReader, Read, Write};
@@ -5,7 +6,6 @@ use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use rand::seq::SliceRandom;
 
 const CLIENT_ARGS: usize = 3;
 const HEADER_SIZE: usize = 9;
@@ -129,11 +129,11 @@ struct Client {
 impl Client {
     fn new(port: u16) -> io::Result<Arc<Self>> {
         let address = format!("{}:{}", LOCALHOST, port);
-        let stream = TcpStream::connect(&address)?;
+        let stream = TcpStream::connect(address)?;
         let reader = BufReader::new(stream.try_clone()?);
         let current_node = port - BASE_PORT;
         let available_nodes = vec![1, 2, 3, 4];
-        
+
         Ok(Arc::new(Client {
             stream: Mutex::new(stream),
             reader: Mutex::new(reader),
@@ -154,7 +154,10 @@ impl Client {
                 if node != *self.current_node.lock().unwrap() {
                     let port = BASE_PORT + node;
                     let address = format!("{}:{}", LOCALHOST, port);
-                    match TcpStream::connect_timeout(&address.parse().unwrap(), Duration::from_secs(5)) {
+                    match TcpStream::connect_timeout(
+                        &address.parse().unwrap(),
+                        Duration::from_secs(5),
+                    ) {
                         Ok(new_stream) => {
                             println!("Reconnected to node: {} (port {})", node, port);
                             let mut stream = self.stream.lock().unwrap();
@@ -176,7 +179,7 @@ impl Client {
             }
         }
 
-        send_startup(&mut *self.stream.lock().unwrap())
+        send_startup(&mut self.stream.lock().unwrap())
     }
 
     fn handle_connection_error(&self) -> io::Result<()> {
@@ -184,7 +187,6 @@ impl Client {
         self.reconnect()
     }
 }
-
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argv: Vec<String> = args().collect();
@@ -203,7 +205,7 @@ fn client_run(port: u16) -> io::Result<()> {
     let client = Client::new(port)?;
     println!("Connected to server at {}:{}", LOCALHOST, port);
 
-    send_startup(&mut *client.stream.lock().unwrap())?;
+    send_startup(&mut client.stream.lock().unwrap())?;
 
     let (tx, rx) = std::sync::mpsc::channel();
 
@@ -214,7 +216,9 @@ fn client_run(port: u16) -> io::Result<()> {
             match Frame::from_reader(&mut *reader) {
                 Ok(frame) => handle_response(frame),
                 Err(e) => {
-                    if e.kind() == io::ErrorKind::UnexpectedEof || e.kind() == io::ErrorKind::ConnectionReset {
+                    if e.kind() == io::ErrorKind::UnexpectedEof
+                        || e.kind() == io::ErrorKind::ConnectionReset
+                    {
                         drop(reader);
                         if let Err(reconnect_err) = recv_client.handle_connection_error() {
                             eprintln!("Failed to reconnect: {}", reconnect_err);
@@ -247,9 +251,11 @@ fn client_run(port: u16) -> io::Result<()> {
                 break;
             }
             let mut stream = send_client.stream.lock().unwrap();
-            if let Err(e) = send_query(&mut *stream, input) {
-                if e.kind() == io::ErrorKind::BrokenPipe || e.kind() == io::ErrorKind::ConnectionReset {
-                    drop(stream);  // Release the lock before calling handle_connection_error
+            if let Err(e) = send_query(&mut stream, input) {
+                if e.kind() == io::ErrorKind::BrokenPipe
+                    || e.kind() == io::ErrorKind::ConnectionReset
+                {
+                    drop(stream); // Release the lock before calling handle_connection_error
                     if let Err(reconnect_err) = send_client.handle_connection_error() {
                         eprintln!("Failed to reconnect: {}", reconnect_err);
                         break;

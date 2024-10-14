@@ -3,7 +3,6 @@ const HEADER_SIZE: usize = 9;
 
 use std::io::{self, Read};
 
-
 #[derive(Debug, Clone, Copy)]
 pub enum OpCode {
     Error = 0x00,
@@ -94,7 +93,6 @@ impl Frame {
         })
     }
 }
-
 
 pub fn handle_error(message: &str) -> Frame {
     let mut body = Vec::new();

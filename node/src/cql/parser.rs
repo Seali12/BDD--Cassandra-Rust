@@ -68,8 +68,8 @@ fn parse_where(right: &mut [String]) -> GenericResult<String> {
     } else {
         "".to_string()
     };
-    where_condition = where_condition.replace("\n", " ");
-    where_condition = where_condition.replace(";", "");
+    where_condition = where_condition.replace('\n', " ");
+    where_condition = where_condition.replace(';', "");
 
     where_condition = add_spaces_around_operators(&where_condition)?;
     Ok(where_condition)
@@ -80,7 +80,7 @@ fn parse_order_by(query_parts: &mut [String]) -> GenericResult<Option<Vec<(Strin
     if query.contains("ORDER BY") {
         let split: Vec<&str> = query.split("ORDER BY").collect(); // separo por "ORDER BY"
         if split.len() > 1 {
-            let order_by_part = split[1].replace(";", ""); // quitamos el ";" final
+            let order_by_part = split[1].replace(';', ""); // quitamos el ";" final
             let columns: Vec<&str> = order_by_part.split(',').collect(); // divido por comas
             let mut orderings = Vec::new();
             let quantity: Vec<&str> = order_by_part.split_whitespace().collect();
@@ -122,7 +122,7 @@ fn parse_path(path: &mut String, right: &mut [String], type_q: &str) {
             .trim(); // primero el from para saber de donde leer, trim es para sacar espacios extra al inicio o fin
         path.push_str(from_clause);
     } else if type_q == "insert" {
-        let file_name = right[0].split("(").collect::<Vec<&str>>()[0]
+        let file_name = right[0].split('(').collect::<Vec<&str>>()[0]
             .split("INTO")
             .collect::<Vec<&str>>()[1]
             .trim(); // primero el from para saber de donde leer, trim es para sacar espacios extra al inicio o fin
@@ -171,7 +171,7 @@ fn parse_update(query: &mut [String]) -> GenericResult<UpdateCql> {
         .split("WHERE") // hago un split en SET y en WHERE y con collect me quedo lo que esta entre SET y WHERE
         .collect::<Vec<&str>>()[0]
         .trim()
-        .replace("'", "");
+        .replace('\'', "");
 
     let set_assignments: Vec<String> = set_clause
         .split(',')
@@ -253,7 +253,7 @@ fn parse_insert(query: &mut [String]) -> GenericResult<InsertCql> {
         columns = parse_columns(columns_str);
     }
 
-    right[0] = right[0].replace(";", "");
+    right[0] = right[0].replace(';', "");
     let values = parse_values(&right[0]);
 
     if values[0].contains(&"".to_string()) && values.len() == 1 {
@@ -361,7 +361,10 @@ pub fn add_id_to_table_name(query: &str, id: &String) -> String {
 
             let modified_table_name = format!("{}{}", table_name, id);
 
-            format!("{} {}{}", before_keyword, modified_table_name, rest_of_query)
+            format!(
+                "{} {}{}",
+                before_keyword, modified_table_name, rest_of_query
+            )
         } else {
             let table_name = after_keyword;
             let modified_table_name = format!("{}{}", table_name, id);
@@ -374,13 +377,13 @@ pub fn add_id_to_table_name(query: &str, id: &String) -> String {
 
 fn find_keyword(query: &str) -> (&str, Option<usize>) {
     let keywords = ["from", "into", "update"];
-    
+
     for &keyword in &keywords {
         if let Some(pos) = query.find(keyword) {
             return (keyword, Some(pos));
         }
     }
-    
+
     ("", None)
 }
 
@@ -408,7 +411,6 @@ pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     rows.pop();
     (headers, rows)
 }
-
 
 // UNIT TESTS
 #[cfg(test)]

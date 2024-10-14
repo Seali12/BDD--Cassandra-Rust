@@ -1,10 +1,15 @@
-use std::{collections::HashMap, io::Read, net::TcpStream, sync::{Arc, Mutex}, time::{Duration, Instant}};
 use rand::seq::SliceRandom;
+use std::{
+    collections::HashMap,
+    io::Read,
+    net::TcpStream,
+    sync::{Arc, Mutex},
+    time::{Duration, Instant},
+};
 
 use crate::{gossip_digest::GossipDigest, heartbeat_state::HeartBeatState};
-use std::io::Write;
 use std::io;
-
+use std::io::Write;
 
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
@@ -26,7 +31,6 @@ pub fn serialize_gossip_digest(gossip_digest: &HashMap<String, GossipDigest>) ->
         .collect::<Vec<String>>()
         .join("|")
 }
-
 
 pub fn process_gossip(
     gossip_digest: &mut HashMap<String, GossipDigest>,
@@ -86,7 +90,6 @@ pub fn process_gossip(
 
     outdated_nodes
 }
-
 
 pub fn handle_ack_message(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
@@ -172,7 +175,6 @@ pub fn send_syn_to_random_nodes(
 
     for node_id in selected_nodes {
         let _ = send_syn_to_node(gossip_digest, id, &node_id, &serialized_gossip);
-
     }
 }
 

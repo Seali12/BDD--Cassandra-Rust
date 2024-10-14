@@ -47,10 +47,10 @@ fn print_data(record: Vec<&str>, selected_columns: bool, indices: &[usize], resu
             .filter_map(|&i| record.get(i).copied())
             .collect();
         // Guardar en el string `result`
-        let _ = write!(result, "{}\n", selected_fields.join(","));
+        let _ = writeln!(result, "{}", selected_fields.join(","));
     } else {
         // Guardar en el string `result`
-        let _ = write!(result, "{}\n", record.join(","));
+        let _ = writeln!(result, "{}", record.join(","));
     }
 }
 
@@ -60,7 +60,7 @@ fn evaluate_where_condition(
     headers: &[&str],
     selected_columns: bool,
     indices: &[usize],
-    output: &mut OutputHandler<>,
+    output: &mut OutputHandler,
     result: &mut String,
 ) -> GenericResult<()> {
     let line = line.map_err(|_| ErrorCql::Error)?;
@@ -307,7 +307,7 @@ mod test {
             order_by: None,
         };
         let output = execute_select_query(select).unwrap();
-    
+
         assert_eq!(
             output,
             "id,nombre,apellido,email\n4,María,Rodríguez,maria.rodriguez@email.com\n"
@@ -324,7 +324,7 @@ mod test {
             where_condition: "id = 4".to_string(),
             order_by: None,
         };
-        
+
         let file_path = Path::new(&select.path);
         let reader = reader(file_path)?;
         let mut lines = reader.lines();
@@ -358,15 +358,7 @@ mod test {
         let mut indices = Vec::new();
         let mut result = String::new();
         let _ = choose_columns(true, &sel, &headers, &mut indices, &mut result);
-        let _ = read_where(
-            &sel,
-            lines,
-            &headers,
-            false,
-            &indices,
-            false,
-            &mut result,
-        )?;
+        let _ = read_where(&sel, lines, &headers, false, &indices, false, &mut result)?;
 
         assert_eq!(result, "1,Toyota,Corolla,2018,Negro,15000\n4,Toyota,Camry,2019,Azul,22000\n7,Toyota,Corolla,2018,Rojo,15000
 10,Toyota,Corolla,2019,Negro,16000\n");
@@ -391,15 +383,7 @@ mod test {
         let mut indices = Vec::new();
         let mut result = String::new();
         let _ = choose_columns(true, &sel, &headers, &mut indices, &mut result);
-        let mut records = read_where(
-            &sel,
-            lines,
-            &headers,
-            false,
-            &indices,
-            true,
-            &mut result,
-        )?;
+        let mut records = read_where(&sel, lines, &headers, false, &indices, true, &mut result)?;
         order(sel, headers, &mut records)?;
 
         let expected_records = vec![
