@@ -10,17 +10,16 @@ use crate::cql::insert_query::execute_insert_query;
 use crate::cql::parser::QueryCql;
 use crate::cql::select_query::execute_select_query;
 use crate::cql::update_query::execute_update_query;
-use std::io::Write;
 
 /// Returns a GenericResult after execute a query.
 ///
 /// Match the kind of query received and execute it
 /// Then it returns the result of execute that query or an ErrorSql
 ///
-pub fn execute_query<W: Write>(query: QueryCql, output_buffer: &mut W) -> GenericResult<String> {
+pub fn execute_query(query: QueryCql) -> GenericResult<String> {
     match query {
         QueryCql::Select(select_query) => {
-            let result = execute_select_query(select_query, output_buffer)?;
+            let result = execute_select_query(select_query)?;
             Ok(result)
         }
         QueryCql::Update(update_query) => {

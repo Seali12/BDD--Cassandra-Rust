@@ -12,7 +12,6 @@ use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt::Write as FmtWrite;
 use std::fs::File;
-use std::io::Write as IoWrite;
 use std::io::{BufRead, BufReader};
 use std::path::Path;
 
@@ -55,13 +54,13 @@ fn print_data(record: Vec<&str>, selected_columns: bool, indices: &[usize], resu
     }
 }
 
-fn evaluate_where_condition<W: IoWrite>(
+fn evaluate_where_condition(
     line: Result<String, std::io::Error>,
     condition: &Condition,
     headers: &[&str],
     selected_columns: bool,
     indices: &[usize],
-    output: &mut OutputHandler<W>,
+    output: &mut OutputHandler<>,
     result: &mut String,
 ) -> GenericResult<()> {
     let line = line.map_err(|_| ErrorCql::Error)?;
@@ -113,7 +112,7 @@ fn order(select: SelectCql, headers: Vec<&str>, records: &mut [Vec<String>]) -> 
 /// Checks that all columns from input exist in the table.
 /// If there is order by or where condition it applies them.
 /// Separate the selected records and the print them.
-pub fn execute_select_query<W: IoWrite>(sel: SelectCql, output: &mut W) -> GenericResult<String> {
+pub fn execute_select_query(sel: SelectCql) -> GenericResult<String> {
     let file_path = Path::new(&sel.path);
     let reader = reader(file_path)?;
     let mut lines = reader.lines();
@@ -135,7 +134,6 @@ pub fn execute_select_query<W: IoWrite>(sel: SelectCql, output: &mut W) -> Gener
             sel_cols,
             &indices,
             is_order,
-            output,
             &mut result,
         )?
     } else {
@@ -145,7 +143,7 @@ pub fn execute_select_query<W: IoWrite>(sel: SelectCql, output: &mut W) -> Gener
         choose_columns(sel_cols, &sel, &headers, &mut indices, &mut result)?; // elijo las columnas pedidas
         let records = check_order(is_order, &mut lines)?; // me fijo si hay order by
         if records.is_empty() {
-            print_all(sel_cols, &mut lines, &indices, output, &mut result)?; // si no hay order by muestro directamente lo que me piden
+            print_all(sel_cols, &mut lines, &indices, &mut result)?; // si no hay order by muestro directamente lo que me piden
         }
         records
     };
@@ -171,11 +169,10 @@ fn validate_order_columns(
     None
 }
 
-fn print_all<W: IoWrite>(
+fn print_all(
     selected_columns: bool,
     lines: &mut std::io::Lines<BufReader<File>>,
     indices: &[usize],
-    writer: &mut W,
     result: &mut String,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
     if selected_columns {
@@ -217,14 +214,13 @@ fn choose_columns(
     Ok(())
 }
 
-fn read_where<W: IoWrite>(
+fn read_where(
     select: &SelectCql,
     lines: std::io::Lines<BufReader<File>>,
     headers: &[&str],
     selected_columns: bool,
     indices: &[usize],
     is_order_by: bool,
-    output_buffer: &mut W,
     result: &mut String,
 ) -> Result<Vec<Vec<String>>, Box<dyn Error + Send + Sync>> {
     let condition = where_condition(&select.where_condition, headers)?;
@@ -232,7 +228,6 @@ fn read_where<W: IoWrite>(
     let mut output_handler = OutputHandler {
         records: &mut records,
         is_order_by,
-        writer: output_buffer,
     };
     for line in lines {
         evaluate_where_condition(
@@ -292,10 +287,9 @@ fn process_line(
 
 // Esto lo agregue solo para poder pasarle por parametro el write a la funcion que printea el select
 // sino da warning por muchos parametros en la funcion que printea
-struct OutputHandler<'a, W: IoWrite> {
+struct OutputHandler<'a> {
     records: &'a mut Vec<Vec<String>>,
     is_order_by: bool,
-    writer: &'a mut W,
 }
 
 #[cfg(test)]
@@ -313,7 +307,7 @@ mod test {
             order_by: None,
         };
         let mut output = Vec::new();
-        let _ = execute_select_query(select, &mut output);
+        let _ = execute_select_query(select);
         let output_contents =
             String::from_utf8(output).expect("Failed to convert buffer to string");
 
@@ -377,7 +371,6 @@ mod test {
             false,
             &indices,
             false,
-            &mut records,
             &mut result,
         )?;
 
@@ -405,7 +398,6 @@ mod test {
 
         let headers: Vec<&str> = header_line.split(',').collect();
         let mut indices = Vec::new();
-        let mut records = Vec::new();
         let mut result = String::new();
         let _ = choose_columns(true, &sel, &headers, &mut indices, &mut result);
         let mut records = read_where(
@@ -415,7 +407,6 @@ mod test {
             false,
             &indices,
             true,
-            &mut records,
             &mut result,
         )?;
         order(sel, headers, &mut records)?;

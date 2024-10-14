@@ -1,7 +1,7 @@
 use std::convert::TryFrom;
 use std::env::args;
 use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{TcpStream, SocketAddr};
+use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;

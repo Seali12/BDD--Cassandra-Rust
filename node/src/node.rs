@@ -382,7 +382,7 @@ impl Node {
         });
     }
 
-    fn handle_client_query(body: &[u8], id: &String, stream: &mut TcpStream, replicator_nodes: Arc<Mutex<Vec<String>>>) -> Frame {
+    fn handle_client_query(body: &[u8], id: &String, replicator_nodes: Arc<Mutex<Vec<String>>>) -> Frame {
         let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
         if body.len() < 4 + query_length {
             return Frame::new(OpCode::Error, b"Query incomplete".to_vec());
@@ -398,10 +398,9 @@ impl Node {
             // Preparar y ejecutar la consulta
             let mut query_parts = Self::prepare_query_for_parser(&modified_query);
             let query = parser(&mut query_parts);
-            let mut output_buffer = std::io::stdout();
 
             match query {
-                Ok(query) => match execute_query(query, &mut output_buffer) {
+                Ok(query) => match execute_query(query) {
                     Ok(result) => {
                         let (cols, rows) = Self::parse_data(&result);
                         let flags: i32 = 0;
@@ -433,16 +432,15 @@ impl Node {
             return Frame::new(OpCode::Result, result_body);
         } else if query.contains("INSERT") {
             let mut result_body = Vec::new();
-            result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
+            result_body.extend_from_slice(&(5i32).to_be_bytes()); // kind = 1 (Void)
             println!("Query received: {}", query);
             
             let modified_query = Self::add_id_to_table_name(&query, id);
             let mut query_parts = Self::prepare_query_for_parser(&modified_query);
             let query_parsed = parser(&mut query_parts);
-            let mut output_buffer = std::io::stdout();
             
             match query_parsed {
-                Ok(query_parsed) => match execute_query(query_parsed, &mut output_buffer) {
+                Ok(query_parsed) => match execute_query(query_parsed) {
                     Ok(result) => {
                         println!("{}", result);
                         if result == "Insert executed successfully" {
@@ -554,7 +552,7 @@ impl Node {
     fn handle_client_connection(stream: &mut TcpStream, id: &Arc<String>, replicator_nodes: Arc<Mutex<Vec<String>>>, initial_frame: Frame) -> io::Result<()> {
         let response = match initial_frame.opcode {
             OpCode::Startup => Self::handle_startup(),
-            OpCode::Query => Self::handle_client_query(&initial_frame.body, id, stream, Arc::clone(&replicator_nodes)),
+            OpCode::Query => Self::handle_client_query(&initial_frame.body, id, Arc::clone(&replicator_nodes)),
             _ => Self::handle_error("Unexpected OpCode")
         };
         stream.write_all(&response.to_bytes())?;
@@ -562,7 +560,7 @@ impl Node {
         loop {
             let frame = Frame::from_reader(stream)?;
             let response = match frame.opcode {
-                OpCode::Query => Self::handle_client_query(&frame.body, id, stream, Arc::clone(&replicator_nodes)),
+                OpCode::Query => Self::handle_client_query(&frame.body, id, Arc::clone(&replicator_nodes)),
                 _ => Self::handle_error("Unexpected OpCode")
             };
             stream.write_all(&response.to_bytes())?;
@@ -612,8 +610,7 @@ impl Node {
                         let mut query_parts = Self::prepare_query_for_parser(&modified_query);
                         match parser(&mut query_parts) {
                             Ok(parsed_query) => {
-                                let mut output_buffer = std::io::stdout();
-                                match execute_query(parsed_query, &mut output_buffer) {
+                                match execute_query(parsed_query) {
                                     Ok(result) => println!("Replicated query result: {}", result),
                                     Err(e) => eprintln!("Error executing replicated query: {}", e),
                                 }
@@ -867,28 +864,6 @@ impl Node {
             let mut gossip_digest_guard = gossip_digest.lock().unwrap();
             Self::process_gossip(&mut gossip_digest_guard, parts[3], true);
         }
-    }
-
-    fn handle_sampling_request(
-        id: &str,
-        gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>,
-        requester_id: &str,
-    ) -> io::Result<String> {
-        let mut available_nodes: Vec<String> = gossip_digest_guard
-            .keys()
-            .filter(|&node_id| node_id != requester_id && node_id != id)
-            .cloned()
-            .collect();
-
-        available_nodes.shuffle(&mut rand::thread_rng());
-        let response = available_nodes
-            .iter()
-            .take(2)
-            .cloned()
-            .collect::<Vec<String>>()
-            .join(",");
-
-        Ok(response)
     }
 
     fn discover_nodes(
