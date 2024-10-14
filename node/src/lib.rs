@@ -2,6 +2,8 @@ pub mod gossip_digest;
 pub mod heartbeat_state;
 pub mod node;
 pub mod threadpool;
+pub mod native_protocol;
+pub mod gossip_protocol;
 pub mod cql {
     pub mod conditions;
     pub mod delete_query;

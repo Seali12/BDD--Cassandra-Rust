@@ -347,6 +347,69 @@ pub fn parse_set_clause(set: &[String]) -> GenericResult<Vec<(String, String)>> 
         .collect::<Result<Vec<_>, Box<dyn std::error::Error + Send + Sync>>>()
 }
 
+pub fn add_id_to_table_name(query: &str, id: &String) -> String {
+    let query_lower = query.to_lowercase();
+    let (keyword, keyword_pos) = find_keyword(&query_lower);
+
+    if let Some(pos) = keyword_pos {
+        let before_keyword = &query[..pos + keyword.len()];
+        let after_keyword = &query[pos + keyword.len()..].trim();
+
+        if let Some(space_pos) = after_keyword.find(' ') {
+            let table_name = &after_keyword[..space_pos];
+            let rest_of_query = &after_keyword[space_pos..];
+
+            let modified_table_name = format!("{}{}", table_name, id);
+
+            format!("{} {}{}", before_keyword, modified_table_name, rest_of_query)
+        } else {
+            let table_name = after_keyword;
+            let modified_table_name = format!("{}{}", table_name, id);
+            format!("{} {}", before_keyword, modified_table_name)
+        }
+    } else {
+        query.to_string()
+    }
+}
+
+fn find_keyword(query: &str) -> (&str, Option<usize>) {
+    let keywords = ["from", "into", "update"];
+    
+    for &keyword in &keywords {
+        if let Some(pos) = query.find(keyword) {
+            return (keyword, Some(pos));
+        }
+    }
+    
+    ("", None)
+}
+
+pub fn prepare_query_for_parser(input: &str) -> Vec<String> {
+    vec![
+        "cargo run".to_string(),
+        "tablas".to_string(),
+        input.to_string(),
+    ]
+}
+
+pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
+    // Dividir los datos en líneas
+    let lines: Vec<&str> = data.split('\n').collect();
+
+    // La primera línea contiene los headers (nombres de las columnas)
+    let headers: Vec<&str> = lines[0].split(',').collect();
+
+    // Las líneas restantes son las filas con los datos
+    let mut rows: Vec<Vec<&str>> = lines[1..]
+        .iter()
+        .map(|line| line.split(',').collect())
+        .collect();
+
+    rows.pop();
+    (headers, rows)
+}
+
+
 // UNIT TESTS
 #[cfg(test)]
 mod test {

@@ -306,13 +306,10 @@ mod test {
             where_condition: "id = 4".to_string(),
             order_by: None,
         };
-        let mut output = Vec::new();
-        let _ = execute_select_query(select);
-        let output_contents =
-            String::from_utf8(output).expect("Failed to convert buffer to string");
-
+        let output = execute_select_query(select).unwrap();
+    
         assert_eq!(
-            output_contents,
+            output,
             "id,nombre,apellido,email\n4,María,Rodríguez,maria.rodriguez@email.com\n"
         );
         Ok(())
@@ -327,7 +324,7 @@ mod test {
             where_condition: "id = 4".to_string(),
             order_by: None,
         };
-        let mut output = Vec::new();
+        
         let file_path = Path::new(&select.path);
         let reader = reader(file_path)?;
         let mut lines = reader.lines();
@@ -338,10 +335,8 @@ mod test {
         let mut result = String::new();
 
         let _ = choose_columns(true, &select, &headers, &mut indices, &mut result);
-        let output_contents =
-            String::from_utf8(output).expect("Failed to convert buffer to string");
 
-        assert_eq!(output_contents, "departamento,nombre\n");
+        assert_eq!(result, "departamento,nombre\n");
         Ok(())
     }
 
@@ -361,7 +356,6 @@ mod test {
 
         let headers: Vec<&str> = header_line.split(',').collect();
         let mut indices = Vec::new();
-        let mut records = Vec::new();
         let mut result = String::new();
         let _ = choose_columns(true, &sel, &headers, &mut indices, &mut result);
         let _ = read_where(
@@ -374,10 +368,7 @@ mod test {
             &mut result,
         )?;
 
-        let output_contents =
-            String::from_utf8(records).expect("Failed to convert buffer to string");
-
-        assert_eq!(output_contents, "1,Toyota,Corolla,2018,Negro,15000\n4,Toyota,Camry,2019,Azul,22000\n7,Toyota,Corolla,2018,Rojo,15000
+        assert_eq!(result, "1,Toyota,Corolla,2018,Negro,15000\n4,Toyota,Camry,2019,Azul,22000\n7,Toyota,Corolla,2018,Rojo,15000
 10,Toyota,Corolla,2019,Negro,16000\n");
         Ok(())
     }

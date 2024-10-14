@@ -1,4 +1,4 @@
-flight_number,status,BANANA
+flight_number,status,hola
 BO745,delayed,2
 AA123,flying,2
 BA789,delayed,2
@@ -9,3 +9,5 @@ UA555,flying,2
 FR100,delayed,2
 LH200,delayed,2
 AF300,flying,2
+XY987,flying,2
+RIBER,delayed,7
