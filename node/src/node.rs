@@ -494,32 +494,49 @@ impl Node {
     fn verify_data_in_token_range(query: String, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>, id: &str) {
         let parts: Vec<&str> = query.split(' ').collect();
 
-        if Self::data_is_in_token_ranges(token_ranges, parts[1], id) {
-            println!("Value is in node");
+        let hashed_value: String = consistency::hash_key(parts[1]);
+        println!("{:?}", hashed_value);
+        //se hace dos veces por que no podemos determinar la cantidad de nodos conectados
+        //sino se haria el for aca iterando la cantidad  de nodos
+        
+        if Self::data_is_in_token_ranges(token_ranges, hashed_value.clone(), id) {
+            println!("Value is in node {}",id);
         } else {
             println!("Value is not within this node");
-            Self::send_data_to_correct_node();
+            Self::verify_data_in_other_nodes(token_ranges, hashed_value, id);
         };
+        
     }
 
-    pub fn data_is_in_token_ranges(token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>, key: &str, id: &str) -> bool {
-        let hashed_value: String = consistency::hash_key(key);
-        println!("{:?}", hashed_value);
-
+    pub fn data_is_in_token_ranges(token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>, hashed_value: String, id: &str) -> bool {
         let hashmap_token_ranges_guard = token_ranges.lock().unwrap();
-    
         let token_ranges = &hashmap_token_ranges_guard[id];
         for token_range in token_ranges {
-            if hashed_value.to_string() >= token_range.0 && hashed_value.to_string() <= token_range.1 {
+            if hashed_value.to_string() >= token_range.0 && hashed_value.to_string() < token_range.1 {
                 return true;
             }
         }
 
-        return false;
+        false
     }
 
-    pub fn send_data_to_correct_node() {
+    pub fn verify_data_in_other_nodes(token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>, hashed_value: String,id: &str)->bool {        
+        let token_ranges_guard = token_ranges.lock().unwrap();
+        for node_id in token_ranges_guard.keys() {
+            if id == node_id {
+                println!("entro aca");
+                continue;
+            }
+            
+            for token_range in token_ranges_guard[node_id].clone() {
+                if hashed_value.to_string() >= token_range.0 && hashed_value.to_string() < token_range.1 {
+                    println!("Data is in node {:?}", node_id);
+                    break;
+                }
+            }
+        }
 
+        false
     }
 
     fn process_node_message(
@@ -643,19 +660,6 @@ impl Node {
 
         *token_range_guard =  Self::assign_ranges_to_nodes(connected_nodes, id);
 
-        /*
-        let new_token_range: Vec<(String, String)> = Self::assign_ranges_to_nodes(connected_nodes, id);
-
-        let mut token_range_guard: MutexGuard<'_, HashMap<String, Vec<(String, String)>>> = token_ranges.lock().unwrap();
-
-        token_range_guard
-            .entry(id.to_string())
-            .and_modify(|token_range| {
-                *token_range = new_token_range.clone();
-            })
-            .or_insert(new_token_range);
-        */
-
         println!("NEW TOKEN RANGES: {:?}", token_range_guard);
     }
 
@@ -668,12 +672,11 @@ impl Node {
         while index_node < connected_nodes * portions {
             let node_index: usize = index_node % connected_nodes + 1;
             let range: (String, String) = new_partition[index_node].clone();
-            
+
             new_token_ranges
                 .entry(node_index.to_string())
-                .or_insert(vec![range.clone()]) 
+                .or_insert(vec![]) 
                 .push(range); 
-
             index_node += 1;
         }
 
