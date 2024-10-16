@@ -496,38 +496,10 @@ impl Node {
 
         let hashed_value: String = consistency::hash_key(parts[1]);
         println!("{:?}", hashed_value);
-        //se hace dos veces por que no podemos determinar la cantidad de nodos conectados
-        //sino se haria el for aca iterando la cantidad  de nodos
-        
-        if Self::data_is_in_token_ranges(token_ranges, hashed_value.clone(), id) {
-            println!("Value is in node {}",id);
-        } else {
-            println!("Value is not within this node");
-            Self::verify_data_in_other_nodes(token_ranges, hashed_value, id);
-        };
-        
-    }
 
-    pub fn data_is_in_token_ranges(token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>, hashed_value: String, id: &str) -> bool {
-        let hashmap_token_ranges_guard = token_ranges.lock().unwrap();
-        let token_ranges = &hashmap_token_ranges_guard[id];
-        for token_range in token_ranges {
-            if hashed_value.to_string() >= token_range.0 && hashed_value.to_string() < token_range.1 {
-                return true;
-            }
-        }
-
-        false
-    }
-
-    pub fn verify_data_in_other_nodes(token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>, hashed_value: String,id: &str)->bool {        
         let token_ranges_guard = token_ranges.lock().unwrap();
+
         for node_id in token_ranges_guard.keys() {
-            if id == node_id {
-                println!("entro aca");
-                continue;
-            }
-            
             for token_range in token_ranges_guard[node_id].clone() {
                 if hashed_value.to_string() >= token_range.0 && hashed_value.to_string() < token_range.1 {
                     println!("Data is in node {:?}", node_id);
@@ -535,8 +507,6 @@ impl Node {
                 }
             }
         }
-
-        false
     }
 
     fn process_node_message(
