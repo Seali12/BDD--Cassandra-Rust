@@ -1,4 +1,5 @@
-use crypto::blake2b::Blake2b;use crypto::digest::Digest;
+use crypto::blake2b::Blake2b;
+use crypto::digest::Digest;
 
 use crate::consistency;
 

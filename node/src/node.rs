@@ -43,7 +43,7 @@ pub struct Node {
     neighbors: Arc<Mutex<Vec<String>>>,
     node_connections: Arc<Mutex<HashMap<String, Vec<String>>>>,
     replicator_nodes: Arc<Mutex<Vec<String>>>,
-    token_ranges: Arc<Mutex<Vec<(String, String)>>>,
+    token_ranges: Arc<Mutex<HashMap<String, Vec<(String, String)>>>>,
 }
 
 fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
@@ -130,7 +130,7 @@ impl Node {
             neighbors: Arc::new(Mutex::new(initial_neighbors)),
             node_connections: Arc::new(Mutex::new(node_connections)),
             replicator_nodes: Arc::new(Mutex::new(replicators)),
-            token_ranges: Arc::new(Mutex::new(token_ranges)),
+            token_ranges: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -157,7 +157,7 @@ impl Node {
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let sender = self.message_sender.clone();
         let replicator_nodes = Arc::clone(&self.replicator_nodes);
-        let token_range = Arc::new(self.token_ranges.clone());
+        let token_range = self.token_ranges.clone();
 
         thread::spawn(move || {
             for stream in listener.incoming() {
@@ -315,7 +315,7 @@ impl Node {
         id: &Arc<String>,
         sender: &Sender<(String, String)>,
         replicator_nodes: &Arc<Mutex<Vec<String>>>,
-        token_range: &Arc<Mutex<Vec<(String, String)>>>,
+        token_range: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>,
     ) -> io::Result<()> {
         let mut buffer = [0; 1024];
         let size = stream.read(&mut buffer)?;
@@ -338,7 +338,7 @@ impl Node {
         id: &Arc<String>,
         replicator_nodes: Arc<Mutex<Vec<String>>>,
         initial_frame: Frame,
-        token_ranges: &Arc<Mutex<Vec<(String, String)>>>
+        token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>
     ) -> io::Result<()> {
         let response = match initial_frame.opcode {
             OpCode::Startup => handle_startup(),
@@ -386,7 +386,7 @@ impl Node {
         body: &[u8],
         id: &String,
         replicator_nodes: Arc<Mutex<Vec<String>>>,
-        token_ranges: &Arc<Mutex<Vec<(String, String)>>>,
+        token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>,
     ) -> Frame {
         let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
         if body.len() < 4 + query_length {
@@ -481,7 +481,7 @@ impl Node {
             result_body.extend_from_slice(b"SCHEMA_CHANGE");
             return Frame::new(OpCode::Result, result_body);
         } else if query.starts_with("hashing ") {
-            Self::verify_data_in_token_range(query, token_ranges);
+            Self::verify_data_in_token_range(query, token_ranges, id);
 
             let mut result_body: Vec<u8> = Vec::new();
             result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
@@ -491,10 +491,10 @@ impl Node {
         }
     }
 
-    fn verify_data_in_token_range(query: String, token_ranges: &Arc<Mutex<Vec<(String, String)>>>) {
+    fn verify_data_in_token_range(query: String, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>, id: &str) {
         let parts: Vec<&str> = query.split(' ').collect();
 
-        if Self::data_is_in_token_ranges(token_ranges, parts[1]) {
+        if Self::data_is_in_token_ranges(token_ranges, parts[1], id) {
             println!("Value is in node");
         } else {
             println!("Value is not within this node");
@@ -502,13 +502,14 @@ impl Node {
         };
     }
 
-    pub fn data_is_in_token_ranges(token_ranges: &Arc<Mutex<Vec<(String, String)>>>, key: &str) -> bool {
+    pub fn data_is_in_token_ranges(token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>, key: &str, id: &str) -> bool {
         let hashed_value: String = consistency::hash_key(key);
         println!("{:?}", hashed_value);
 
-        let token_ranges_guard = token_ranges.lock().unwrap();
+        let hashmap_token_ranges_guard = token_ranges.lock().unwrap();
     
-        for token_range in token_ranges_guard.iter() {
+        let token_ranges = &hashmap_token_ranges_guard[id];
+        for token_range in token_ranges {
             if hashed_value.to_string() >= token_range.0 && hashed_value.to_string() <= token_range.1 {
                 return true;
             }
@@ -599,7 +600,7 @@ impl Node {
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &str,
         node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        token_ranges: &Arc<Mutex<Vec<(String, String)>>>,
+        token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>,
     ) {
         let neighbors = neighbors.lock().unwrap().clone();
         let mut node_connections = node_connections.lock().unwrap();
@@ -635,7 +636,7 @@ impl Node {
         }
     }
 
-    fn create_new_token_range_from_connected_nodes(gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>, id: &str, token_ranges: &Arc<Mutex<Vec<(String, String)>>>) {
+    fn create_new_token_range_from_connected_nodes(gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>, id: &str, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>) {
         let portions: usize = 5;
         let connected_nodes: usize = gossip_digest_guard.len();
 
@@ -651,10 +652,16 @@ impl Node {
             index += connected_nodes;
         }
 
-        let mut token_range_guard: MutexGuard<'_, Vec<(String, String)>> = token_ranges.lock().unwrap();
-        *token_range_guard = new_token_range;
+        let mut token_range_guard: MutexGuard<'_, HashMap<String, Vec<(String, String)>>> = token_ranges.lock().unwrap();
 
-        println!("NEW TOKEN RANGE: {:?}", token_range_guard);
+        token_range_guard
+            .entry(id.to_string())
+            .and_modify(|token_range| {
+                *token_range = new_token_range.clone();
+            })
+            .or_insert(new_token_range);
+
+        println!("{:?}", token_range_guard);
     }
 
     fn attempt_connection(node_id: &str) -> io::Result<()> {
