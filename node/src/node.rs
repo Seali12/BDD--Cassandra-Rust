@@ -25,7 +25,7 @@ use crate::gossip_protocol::{
     serialize_gossip_digest,
 };
 use crate::native_protocol::{handle_error, handle_startup, Frame, OpCode};
-use rand::Rng;
+use rand::{Rng, seq::index};
 
 /// Node structure for a single element in the cluster.
 /// id identifies the node uniquely. listener contains the ip address of
@@ -637,20 +637,14 @@ impl Node {
     }
 
     fn create_new_token_range_from_connected_nodes(gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>, id: &str, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>) {
-        let portions: usize = 5;
         let connected_nodes: usize = gossip_digest_guard.len();
 
-        let new_partition: Vec<(String, String)> = consistency::partition_range(connected_nodes * portions);
-                    
-        let mut index: usize = 0;
-        let mut new_token_range: Vec<(String, String)> = vec![];
+        let mut token_range_guard: MutexGuard<'_, HashMap<String, Vec<(String, String)>>> = token_ranges.lock().unwrap();
 
-        // Acá ocurre un bug, al conectar 3 nodos, en el que hay que correr ese 3er nodo mas de 
-        // 1 vez porque tira error (El error viene porque no se detectan 3 nodos conectados hasta despues)
-        while index < connected_nodes * portions {
-            new_token_range.push(new_partition[id.parse::<usize>().unwrap_or(0) + index - 1].clone());
-            index += connected_nodes;
-        }
+        *token_range_guard =  Self::assign_ranges_to_nodes(connected_nodes, id);
+
+        /*
+        let new_token_range: Vec<(String, String)> = Self::assign_ranges_to_nodes(connected_nodes, id);
 
         let mut token_range_guard: MutexGuard<'_, HashMap<String, Vec<(String, String)>>> = token_ranges.lock().unwrap();
 
@@ -660,8 +654,30 @@ impl Node {
                 *token_range = new_token_range.clone();
             })
             .or_insert(new_token_range);
+        */
 
-        println!("{:?}", token_range_guard);
+        println!("NEW TOKEN RANGES: {:?}", token_range_guard);
+    }
+
+    fn assign_ranges_to_nodes(connected_nodes: usize, id: &str) -> HashMap<String, Vec<(String, String)>> {
+        let portions: usize = 5;
+        let mut index_node: usize = 0;
+        let mut new_token_ranges: HashMap<String, Vec<(String, String)>> = HashMap::new();
+        let new_partition: Vec<(String, String)> = consistency::partition_range(connected_nodes * portions);
+
+        while index_node < connected_nodes * portions {
+            let node_index: usize = index_node % connected_nodes + 1;
+            let range: (String, String) = new_partition[index_node].clone();
+            
+            new_token_ranges
+                .entry(node_index.to_string())
+                .or_insert(vec![range.clone()]) 
+                .push(range); 
+
+            index_node += 1;
+        }
+
+        new_token_ranges
     }
 
     fn attempt_connection(node_id: &str) -> io::Result<()> {
