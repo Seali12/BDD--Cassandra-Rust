@@ -414,7 +414,7 @@ impl Node {
                     let id_with_data = Self::hashing(value);
                     
                         println!("llego al retorno");
-                        return Self::send_query_to_node_4(id_with_data, &query);
+                        return Self::send_query_to_node(id_with_data, &query);
                     
                 }
             }
@@ -460,7 +460,7 @@ impl Node {
             Frame::new(OpCode::Result, result_body)
         } else if query.contains("INSERT") {
             let mut result_body = Vec::new();
-            result_body.extend_from_slice(&(5i32).to_be_bytes()); // kind = 1 (Void)
+            result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
             println!("Query received: {}", query);
 
             // PROBAMOS INSERT CON HASH 
@@ -472,49 +472,18 @@ impl Node {
             
                     println!("LLEGO al value: {:?}",value);
                     let id_with_data = Self::hashing(value);
+
                     println!("{}", id_with_data);
         
                     println!("llego al retorno");
-                    return Self::send_query_to_node_4(id_with_data, &query);
+                    return Self::send_query_to_node(id_with_data, &query);
                     
             
             
                 },
                 None => println!("No se encontró el valor para 'origin'."),
             }
-
-
-            let modified_query = add_id_to_table_name(&query, id);
-            let mut query_parts = prepare_query_for_parser(&modified_query);
-            let query_parsed = parser(&mut query_parts);
-
-            match query_parsed {
-                Ok(query_parsed) => match execute_query(query_parsed) {
-                    Ok(result) => {
-                        println!("{}", result);
-                        if result == "Insert executed successfully" {
-                            let query_clone = query.to_string();
-                            let id_clone = id.to_string();
-                            let replicator_nodes_clone = Arc::clone(&replicator_nodes);
-                            thread::spawn(move || {
-                                let nodes = replicator_nodes_clone.lock().unwrap().clone();
-                                if let Err(e) =
-                                    Self::replicate_insert(&query_clone, &nodes, &id_clone)
-                                {
-                                    eprintln!("Error replicating INSERT: {}", e);
-                                }
-                            });
-                        }
-                        return Frame::new(OpCode::Result, result_body);
-                    }
-                    Err(e) => {
-                        eprintln!("Error ejecutando la consulta: {}", e);
-                    }
-                },
-                Err(e) => {
-                    eprintln!("Error parseando la consulta: {}", e);
-                }
-            }
+            
             return Frame::new(OpCode::Result, result_body);
         } else if query.starts_with("create ")
             || query.starts_with("alter ")
@@ -529,7 +498,7 @@ impl Node {
         }
     }
 
-
+    // para sacar el valor que va a ir a origin osea el aeropuerto del insert
     fn extract_origin_value(query: &str) -> Option<String> {
         // Buscar la sección después de 'VALUES'
         if let Some(values_pos) = query.to_uppercase().find("VALUES") {
@@ -550,38 +519,9 @@ impl Node {
         
         None
     }
+   
 
-    pub fn hashing(value: String) -> /*Frame*/ usize {
-        let id_data: usize = Self::return_id_with_data(value/*, token_ranges*/);
-        println!("Data is in node {:?}", id_data);
-
-        id_data
-        
-        /*
-        let mut result_body: Vec<u8> = Vec::new();
-        result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
-        return Frame::new(OpCode::Result, result_body);
-        */
-    } 
-
-    fn return_id_with_data(value: String/*, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>*/) -> usize {
-        let hashed_value: usize = Self::hash_key(&value);
-        println!("{:?}", hashed_value);
-
-        (hashed_value % CANTIDAD_NODOS) + 1
-    }
-
-    pub fn hash_key(key: &str) -> usize {
-        let mut buffer = Cursor::new(key.as_bytes());
-        
-        let hash = murmur3_32(&mut buffer, 0).unwrap();
-        println!("VALOR DEL HASH {}",hash);
-        println!("El valor va a caer en el nodo: {:?}", (hash % 8) + 1);
-
-        hash.try_into().unwrap()
-    }
-
-    fn send_query_to_node_4(id: usize, query: &str) -> Frame {
+    fn send_query_to_node(id: usize, query: &str) -> Frame {
         let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
         match TcpStream::connect(address) {
             Ok(mut stream) => {
@@ -595,14 +535,15 @@ impl Node {
                 match stream.read(&mut buffer) {
                     Ok(size) => {
                         if size == 0 {
-                            return handle_error("No response from Node 4");
+                            return handle_error("No response from Node {id}");
                         }
                         
                         let response = String::from_utf8_lossy(&buffer[..size]);
                         let parts: Vec<&str> = response.split(',').collect();
+                        let mut result_body = Vec::new();
+                        result_body.extend_from_slice(&(5i32).to_be_bytes());
                         if parts.len() >= 4 && parts[2] == "QUERY_RESULT" {
                             let result = parts[3..].join(",");
-                            let mut result_body = Vec::new();
                             result_body.extend_from_slice(&(2i32).to_be_bytes()); // kind = 2 (Rows)
     
                             let (cols, rows) = parse_data(&result);
@@ -870,6 +811,35 @@ impl Node {
             }
         }
         Ok(())
+    }
+
+
+
+    // *** FUNCIONES HASHING ***
+
+    fn hashing(value: String) -> /*Frame*/ usize {
+        let id_data: usize = Self::return_id_with_data(value/*, token_ranges*/);
+        println!("Data is in node {:?}", id_data);
+
+        id_data
+        
+    } 
+
+    fn return_id_with_data(value: String/*, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>*/) -> usize {
+        let hashed_value: usize = Self::hash_key(&value);
+        println!("{:?}", hashed_value);
+
+        (hashed_value % CANTIDAD_NODOS) + 1
+    }
+
+     fn hash_key(key: &str) -> usize {
+        let mut buffer = Cursor::new(key.as_bytes());
+        
+        let hash = murmur3_32(&mut buffer, 0).unwrap();
+        println!("VALOR DEL HASH {}",hash);
+        println!("El valor va a caer en el nodo: {:?}", (hash % 8) + 1);
+
+        hash.try_into().unwrap()
     }
 }
 
