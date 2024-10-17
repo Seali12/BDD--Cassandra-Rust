@@ -1,17 +1,46 @@
 use crypto::blake2b::Blake2b;
 use crypto::digest::Digest;
+use std::io::Cursor;
 
+use murmur3::murmur3_32;
 use crate::consistency;
+//use std::io::Cursor;
 
 const DIGITS_HASH: usize = 4;
 const CANTIDAD_NODOS: usize = 4;
 const BASE: u32 = 36;
 
+/*
 pub fn hash_key(key: &str) -> String {
+    let mut hasher = Cursor::new(key.as_bytes());
     let mut hasher: Blake2b = Blake2b::new(DIGITS_HASH / 2);
     hasher.input_str(key);
     hasher.result_str()
 }
+*/
+
+
+
+pub fn hash_key(key: &str) -> String {
+    
+    let mut buffer = Cursor::new(key.as_bytes());
+        
+    // let hash = murmur3_32(&mut buffer, 0).unwrap();
+    // println!("VALOR DEL HASH {}",hash);
+    // println!("El valor va a caer en el nodo: {:?}", (hash % 8)+ 1);
+
+    // hash.to_string()
+    
+    let hash = murmur3_32(&mut buffer, 0).unwrap();
+    println!("VALOR DEL HASH {}",hash);
+    println!("El valor va a caer en el nodo: {:?}", (hash % 8) + 1);
+
+    hash.to_string()
+}
+
+
+
+
 
 fn number_to_string(mut n: usize) -> String {
     let mut s: String = String::new();

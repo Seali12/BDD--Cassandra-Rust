@@ -397,8 +397,9 @@ impl Node {
         if query.contains("SELECT") {
             let mut result_body = Vec::new();
             result_body.extend_from_slice(&(2i32).to_be_bytes()); // kind = 2 (Rows)
-            println!("Query received: {}", query);
-
+          
+            let valor = query.chars().nth(7);
+            println!("{:?}", valor);
             let modified_query = add_id_to_table_name(&query, id);
             // Preparar y ejecutar la consulta
             let mut query_parts = prepare_query_for_parser(&modified_query);
@@ -481,8 +482,9 @@ impl Node {
             result_body.extend_from_slice(b"SCHEMA_CHANGE");
             return Frame::new(OpCode::Result, result_body);
         } else if query.starts_with("hashing ") {
-            Self::verify_data_in_token_range(query, token_ranges, id);
-
+            let id_data: String = Self::verify_data_in_token_range(query, token_ranges);
+            println!("Data is in node {:?}", id_data);
+            
             let mut result_body: Vec<u8> = Vec::new();
             result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
             return Frame::new(OpCode::Result, result_body);
@@ -491,7 +493,16 @@ impl Node {
         }
     }
 
-    fn verify_data_in_token_range(query: String, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>, id: &str) {
+    pub fn hashing(value: String, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>)-> Frame{
+        let id_data: String = Self::verify_data_in_token_range(value, token_ranges);
+        println!("Data is in node {:?}", id_data);
+        
+        let mut result_body: Vec<u8> = Vec::new();
+        result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
+        return Frame::new(OpCode::Result, result_body);
+    } 
+    
+    fn verify_data_in_token_range(query: String, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>) -> String {
         let parts: Vec<&str> = query.split(' ').collect();
 
         let hashed_value: String = consistency::hash_key(parts[1]);
@@ -502,11 +513,12 @@ impl Node {
         for node_id in token_ranges_guard.keys() {
             for token_range in token_ranges_guard[node_id].clone() {
                 if hashed_value.to_string() >= token_range.0 && hashed_value.to_string() < token_range.1 {
-                    println!("Data is in node {:?}", node_id);
-                    break;
+                    return node_id.to_string();
                 }
             }
         }
+
+        "".to_string()
     }
 
     fn process_node_message(
