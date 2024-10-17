@@ -5,5 +5,4 @@ edition = "2021"
 
 [dependencies]
 rand = "0.8"
-rust-crypto = "0.2"
 murmur3 = "0.5.2"

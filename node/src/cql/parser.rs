@@ -359,7 +359,7 @@ pub fn add_id_to_table_name(query: &str, id: &String) -> String {
             let table_name = &after_keyword[..space_pos];
             let rest_of_query = &after_keyword[space_pos..];
 
-            let modified_table_name = format!("{}{}", table_name, id);
+            let modified_table_name = format!("nodo{}/{}{}", id, table_name, id);
 
             format!(
                 "{} {}{}",
@@ -367,7 +367,7 @@ pub fn add_id_to_table_name(query: &str, id: &String) -> String {
             )
         } else {
             let table_name = after_keyword;
-            let modified_table_name = format!("{}{}", table_name, id);
+            let modified_table_name = format!("nodo{}/{}{}", id, table_name, id);
             format!("{} {}", before_keyword, modified_table_name)
         }
     } else {
@@ -387,7 +387,7 @@ fn find_keyword(query: &str) -> (&str, Option<usize>) {
     ("", None)
 }
 
-pub fn prepare_query_for_parser(input: &str) -> Vec<String> {
+pub fn prepare_query_for_parser(input: &str,) -> Vec<String> {
     vec![
         "cargo run".to_string(),
         "tablas".to_string(),
@@ -395,14 +395,33 @@ pub fn prepare_query_for_parser(input: &str) -> Vec<String> {
     ]
 }
 
-pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
-    // Dividir los datos en líneas
-    let lines: Vec<&str> = data.split('\n').collect();
 
-    // La primera línea contiene los headers (nombres de las columnas)
+pub fn extract_where_clause(query: &str) -> String {
+    if let Some(where_pos) = query.to_uppercase().find("WHERE") {
+        let condition = &query[where_pos + 5..];
+        condition.trim().to_string()
+    } else {
+        String::new() 
+    }
+}
+
+pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
+    let mut values = Vec::new();
+    let tokens: Vec<&str> = condition.split_whitespace().collect();
+    for token in tokens {
+        if token.starts_with('\'') && token.ends_with('\'') {
+            values.push(token.trim_matches('\'').to_string());
+        }
+    }
+    
+    values
+}
+
+pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
+    
+    let lines: Vec<&str> = data.split('\n').collect();
     let headers: Vec<&str> = lines[0].split(',').collect();
 
-    // Las líneas restantes son las filas con los datos
     let mut rows: Vec<Vec<&str>> = lines[1..]
         .iter()
         .map(|line| line.split(',').collect())

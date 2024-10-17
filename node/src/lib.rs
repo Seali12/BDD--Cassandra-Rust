@@ -4,7 +4,6 @@ pub mod heartbeat_state;
 pub mod native_protocol;
 pub mod node;
 pub mod threadpool;
-pub mod consistency;
 pub mod cql {
     pub mod conditions;
     pub mod delete_query;

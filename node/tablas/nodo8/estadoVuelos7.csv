@@ -1,0 +1,4 @@
+flight_number,status,origin,destiny
+SS119,landed,Stockholm,Seoul
+TT220,boarding,Tokyo,Los Angeles
+UU321,delayed,Utrecht,Mexico City

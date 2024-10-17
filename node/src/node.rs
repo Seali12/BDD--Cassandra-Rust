@@ -5,6 +5,12 @@ Correr el programa: cargo run --bin nodo-id
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
+use murmur3::murmur3_32;
+
+const CANTIDAD_NODOS: usize = 4;
+
+use std::io::Cursor;
+
 use std::{
     collections::{HashMap, HashSet},
     io::{self, Error, ErrorKind::InvalidData, Read, Write},
@@ -17,15 +23,15 @@ use std::{
     time::{Duration, Instant},
 };
 
-use crate::{cql::execute::execute_query, consistency};
-use crate::cql::parser::{add_id_to_table_name, parse_data, parser, prepare_query_for_parser};
+use crate::cql::execute::execute_query;
+use crate::cql::parser::{add_id_to_table_name, parse_data, parser, prepare_query_for_parser, extract_values_from_condition, extract_where_clause};
 use crate::gossip_digest::GossipDigest;
 use crate::gossip_protocol::{
     handle_ack_message, process_gossip, send_ack2, send_syn_to_random_nodes,
     serialize_gossip_digest,
 };
 use crate::native_protocol::{handle_error, handle_startup, Frame, OpCode};
-use rand::{Rng, seq::index};
+use rand::Rng;
 
 /// Node structure for a single element in the cluster.
 /// id identifies the node uniquely. listener contains the ip address of
@@ -43,7 +49,6 @@ pub struct Node {
     neighbors: Arc<Mutex<Vec<String>>>,
     node_connections: Arc<Mutex<HashMap<String, Vec<String>>>>,
     replicator_nodes: Arc<Mutex<Vec<String>>>,
-    token_ranges: Arc<Mutex<HashMap<String, Vec<(String, String)>>>>,
 }
 
 fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
@@ -52,6 +57,17 @@ fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
     let vector_socket_address: Vec<&str> = string_socket_address.split(':').collect();
 
     Ok(vector_socket_address[0].to_string())
+}
+
+fn initialize_replicators(id: &String){
+    let id_i32: i32 = id.parse().expect("Cannot parse");
+
+    if *id == "1".to_string(){
+        
+    }
+
+
+
 }
 
 impl Node {
@@ -118,9 +134,6 @@ impl Node {
             ]
         };
 
-        let token_ranges: Vec<(String, String)> = vec![];
-        println!("Starting token ranges of node with id {}: {:?}", id, token_ranges);
-
         Ok(Node {
             id: Arc::new(id),
             listener: Arc::new(listener),
@@ -130,7 +143,6 @@ impl Node {
             neighbors: Arc::new(Mutex::new(initial_neighbors)),
             node_connections: Arc::new(Mutex::new(node_connections)),
             replicator_nodes: Arc::new(Mutex::new(replicators)),
-            token_ranges: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -157,7 +169,6 @@ impl Node {
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let sender = self.message_sender.clone();
         let replicator_nodes = Arc::clone(&self.replicator_nodes);
-        let token_range = self.token_ranges.clone();
 
         thread::spawn(move || {
             for stream in listener.incoming() {
@@ -167,8 +178,6 @@ impl Node {
                         let gossip_digest = Arc::clone(&gossip_digest);
                         let sender = sender.clone();
                         let replicator_nodes = Arc::clone(&replicator_nodes);
-                        let token_range = Arc::clone(&token_range);
-
                         thread::spawn(move || {
                             if let Err(e) = Self::handle_connection(
                                 stream,
@@ -176,7 +185,6 @@ impl Node {
                                 &id,
                                 &sender,
                                 &replicator_nodes,
-                                &token_range,
                             ) {
                                 eprintln!("Error handling connection: {}", e);
                             }
@@ -222,11 +230,10 @@ impl Node {
         let id: Arc<String> = Arc::clone(&self.id);
         let neighbors = Arc::clone(&self.neighbors);
         let node_connections = Arc::clone(&self.node_connections);
-        let token_ranges = Arc::clone(&self.token_ranges);
 
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
-            Self::discover_nodes(&neighbors, &gossip_digest, &id, &node_connections, &token_ranges);
+            Self::discover_nodes(&neighbors, &gossip_digest, &id, &node_connections);
         });
     }
 
@@ -315,7 +322,6 @@ impl Node {
         id: &Arc<String>,
         sender: &Sender<(String, String)>,
         replicator_nodes: &Arc<Mutex<Vec<String>>>,
-        token_range: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>,
     ) -> io::Result<()> {
         let mut buffer = [0; 1024];
         let size = stream.read(&mut buffer)?;
@@ -325,7 +331,7 @@ impl Node {
 
         // Es una conexión de cliente
         if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
-            Self::handle_client_connection(&mut stream, id, Arc::clone(replicator_nodes), frame, token_range)
+            Self::handle_client_connection(&mut stream, id, Arc::clone(replicator_nodes), frame)
         } else {
             // Es una conexión de nodo
             let message = String::from_utf8_lossy(&buffer[..size]);
@@ -338,12 +344,11 @@ impl Node {
         id: &Arc<String>,
         replicator_nodes: Arc<Mutex<Vec<String>>>,
         initial_frame: Frame,
-        token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>
     ) -> io::Result<()> {
         let response = match initial_frame.opcode {
             OpCode::Startup => handle_startup(),
             OpCode::Query => {
-                Self::handle_client_query(&initial_frame.body, id, Arc::clone(&replicator_nodes), token_ranges)
+                Self::handle_client_query(&initial_frame.body, id, Arc::clone(&replicator_nodes))
             }
             _ => handle_error("Unexpected OpCode"),
         };
@@ -353,7 +358,7 @@ impl Node {
             let frame = Frame::from_reader(stream)?;
             let response = match frame.opcode {
                 OpCode::Query => {
-                    Self::handle_client_query(&frame.body, id, Arc::clone(&replicator_nodes), token_ranges)
+                    Self::handle_client_query(&frame.body, id, Arc::clone(&replicator_nodes))
                 }
                 _ => handle_error("Unexpected OpCode"),
             };
@@ -386,7 +391,6 @@ impl Node {
         body: &[u8],
         id: &String,
         replicator_nodes: Arc<Mutex<Vec<String>>>,
-        token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>,
     ) -> Frame {
         let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
         if body.len() < 4 + query_length {
@@ -394,26 +398,44 @@ impl Node {
         }
         let query = String::from_utf8_lossy(&body[4..4 + query_length]).to_string();
 
+        let condition = extract_where_clause(&query);
+        println!("condition: {:?}",condition);
+        let values = extract_values_from_condition(&condition);
+        println!("values: {:?}",values);
+
+        
+
         if query.contains("SELECT") {
+            println!("Query received: {}", query);
+    
+            if query.contains("origin") {
+                for value in values {
+                    println!("LLEGO al value: {:?}",value);
+                    let id_with_data = Self::hashing(value);
+                    
+                        println!("llego al retorno");
+                        return Self::send_query_to_node_4(id_with_data, &query);
+                    
+                }
+            }
+    
             let mut result_body = Vec::new();
-            result_body.extend_from_slice(&(2i32).to_be_bytes()); // kind = 2 (Rows)
-          
-            let valor = query.chars().nth(7);
-            println!("{:?}", valor);
+            result_body.extend_from_slice(&(2i32).to_be_bytes()); 
+    
             let modified_query = add_id_to_table_name(&query, id);
-            // Preparar y ejecutar la consulta
+    
             let mut query_parts = prepare_query_for_parser(&modified_query);
             let query = parser(&mut query_parts);
-
+    
             match query {
                 Ok(query) => match execute_query(query) {
                     Ok(result) => {
                         let (cols, rows) = parse_data(&result);
                         let flags: i32 = 0;
-
+    
                         result_body.extend_from_slice(&flags.to_be_bytes());
                         result_body.extend_from_slice(&cols.len().to_be_bytes());
-
+    
                         for col in cols {
                             result_body.extend_from_slice(&(col.len() as u16).to_be_bytes());
                             result_body.extend_from_slice(col.as_bytes());
@@ -440,6 +462,27 @@ impl Node {
             let mut result_body = Vec::new();
             result_body.extend_from_slice(&(5i32).to_be_bytes()); // kind = 1 (Void)
             println!("Query received: {}", query);
+
+            // PROBAMOS INSERT CON HASH 
+            
+            match Self::extract_origin_value(&query) {
+                Some(value) => {
+                    
+                    println!("Valor para 'origin': {}", value);
+            
+                    println!("LLEGO al value: {:?}",value);
+                    let id_with_data = Self::hashing(value);
+                    println!("{}", id_with_data);
+        
+                    println!("llego al retorno");
+                    return Self::send_query_to_node_4(id_with_data, &query);
+                    
+            
+            
+                },
+                None => println!("No se encontró el valor para 'origin'."),
+            }
+
 
             let modified_query = add_id_to_table_name(&query, id);
             let mut query_parts = prepare_query_for_parser(&modified_query);
@@ -481,44 +524,120 @@ impl Node {
             result_body.extend_from_slice(&(5i32).to_be_bytes()); // kind = 5
             result_body.extend_from_slice(b"SCHEMA_CHANGE");
             return Frame::new(OpCode::Result, result_body);
-        } else if query.starts_with("hashing ") {
-            let id_data: String = Self::verify_data_in_token_range(query, token_ranges);
-            println!("Data is in node {:?}", id_data);
-            
-            let mut result_body: Vec<u8> = Vec::new();
-            result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
-            return Frame::new(OpCode::Result, result_body);
         } else {
             return handle_error("Consulta no soportada");
         }
     }
 
-    pub fn hashing(value: String, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>)-> Frame{
-        let id_data: String = Self::verify_data_in_token_range(value, token_ranges);
-        println!("Data is in node {:?}", id_data);
-        
-        let mut result_body: Vec<u8> = Vec::new();
-        result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
-        return Frame::new(OpCode::Result, result_body);
-    } 
-    
-    fn verify_data_in_token_range(query: String, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>) -> String {
-        let parts: Vec<&str> = query.split(' ').collect();
 
-        let hashed_value: String = consistency::hash_key(parts[1]);
-        println!("{:?}", hashed_value);
-
-        let token_ranges_guard = token_ranges.lock().unwrap();
-
-        for node_id in token_ranges_guard.keys() {
-            for token_range in token_ranges_guard[node_id].clone() {
-                if hashed_value.to_string() >= token_range.0 && hashed_value.to_string() < token_range.1 {
-                    return node_id.to_string();
+    fn extract_origin_value(query: &str) -> Option<String> {
+        // Buscar la sección después de 'VALUES'
+        if let Some(values_pos) = query.to_uppercase().find("VALUES") {
+            // Extraer los valores entre paréntesis
+            let values_section = &query[values_pos..];
+            if let Some(start_pos) = values_section.find('(') {
+                if let Some(end_pos) = values_section.find(')') {
+                    let values_str = &values_section[start_pos+1..end_pos];
+                    
+                    // Dividir los valores por comas y eliminar espacios
+                    let values: Vec<&str> = values_str.split(',').map(|v| v.trim()).collect();
+                    
+                    // El valor de 'origin' siempre está en la tercera posición (índice 2)
+                    return values.get(2).map(|&v| v.trim_matches('\'').to_string());
                 }
             }
         }
+        
+        None
+    }
 
-        "".to_string()
+    pub fn hashing(value: String) -> /*Frame*/ usize {
+        let id_data: usize = Self::return_id_with_data(value/*, token_ranges*/);
+        println!("Data is in node {:?}", id_data);
+
+        id_data
+        
+        /*
+        let mut result_body: Vec<u8> = Vec::new();
+        result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
+        return Frame::new(OpCode::Result, result_body);
+        */
+    } 
+
+    fn return_id_with_data(value: String/*, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>*/) -> usize {
+        let hashed_value: usize = Self::hash_key(&value);
+        println!("{:?}", hashed_value);
+
+        (hashed_value % CANTIDAD_NODOS) + 1
+    }
+
+    pub fn hash_key(key: &str) -> usize {
+        let mut buffer = Cursor::new(key.as_bytes());
+        
+        let hash = murmur3_32(&mut buffer, 0).unwrap();
+        println!("VALOR DEL HASH {}",hash);
+        println!("El valor va a caer en el nodo: {:?}", (hash % 8) + 1);
+
+        hash.try_into().unwrap()
+    }
+
+    fn send_query_to_node_4(id: usize, query: &str) -> Frame {
+        let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
+        match TcpStream::connect(address) {
+            Ok(mut stream) => {
+                let message = format!("{},{},QUERY,{}", id, 0, query);
+                if let Err(e) = stream.write_all(message.as_bytes()) {
+                    eprintln!("Failed to send query to Node 4: {}", e);
+                    return handle_error("Failed to send query to Node 4");
+                }
+    
+                let mut buffer = [0; 1024];
+                match stream.read(&mut buffer) {
+                    Ok(size) => {
+                        if size == 0 {
+                            return handle_error("No response from Node 4");
+                        }
+                        
+                        let response = String::from_utf8_lossy(&buffer[..size]);
+                        let parts: Vec<&str> = response.split(',').collect();
+                        if parts.len() >= 4 && parts[2] == "QUERY_RESULT" {
+                            let result = parts[3..].join(",");
+                            let mut result_body = Vec::new();
+                            result_body.extend_from_slice(&(2i32).to_be_bytes()); // kind = 2 (Rows)
+    
+                            let (cols, rows) = parse_data(&result);
+                            let flags: i32 = 0;
+    
+                            result_body.extend_from_slice(&flags.to_be_bytes());
+                            result_body.extend_from_slice(&cols.len().to_be_bytes());
+    
+                            for col in cols {
+                                result_body.extend_from_slice(&(col.len() as u16).to_be_bytes());
+                                result_body.extend_from_slice(col.as_bytes());
+                            }
+                            result_body.extend_from_slice(&rows.len().to_be_bytes());
+                            for row in rows {
+                                for value in row {
+                                    result_body.extend_from_slice(&(value.len() as i32).to_be_bytes());
+                                    result_body.extend_from_slice(value.as_bytes());
+                                }
+                            }
+                            return Frame::new(OpCode::Result, result_body);
+                        } else {
+                            return handle_error("Invalid response from Node 4");
+                        }
+                    },
+                    Err(e) => {
+                        eprintln!("Failed to read response from Node 4: {}", e);
+                        return handle_error("Failed to read response from Node 4");
+                    }
+                }
+            },
+            Err(e) => {
+                eprintln!("Failed to connect to Node 4: {}", e);
+                return handle_error("Failed to connect to Node 4");
+            }
+        }
     }
 
     fn process_node_message(
@@ -583,6 +702,37 @@ impl Node {
                 "ACK2" => {
                     process_gossip(&mut gossip_digest_guard, parts[3], true);
                 }
+                "QUERY" => {
+                    let id_clone = id.to_string();
+                    if parts.len() >= 4 {
+                        let query = parts[3..].join(",");
+                        let modified_query = add_id_to_table_name(&query, &id_clone);
+                        let mut query_parts = prepare_query_for_parser(&modified_query);
+                        match parser(&mut query_parts) {
+                            Ok(parsed_query) => match execute_query(parsed_query) {
+                                Ok(result) => {
+                                    println!("Executed query from Node {}: {}", node_id, result);
+                                    let response = format!("{},{},QUERY_RESULT,{}", id, 0, result);
+                                    stream.write_all(response.as_bytes())?;
+                                },
+                                Err(e) => {
+                                    eprintln!("Error executing query from Node {}: {}", node_id, e);
+                                    let error_response = format!("{},{},QUERY_ERROR,{}", id, 0, e);
+                                    stream.write_all(error_response.as_bytes())?;
+                                },
+                            },
+                            Err(e) => {
+                                eprintln!("Error parsing query from Node {}: {}", node_id, e);
+                                let error_response = format!("{},{},QUERY_ERROR,{}", id, 0, e);
+                                stream.write_all(error_response.as_bytes())?;
+                            },
+                        }
+                    } else {
+                        eprintln!("Invalid QUERY message format from Node {}", node_id);
+                        let error_response = format!("{},{},QUERY_ERROR,Invalid query format", id, 0);
+                        stream.write_all(error_response.as_bytes())?;
+                    }
+                }
                 _ => {
                     println!(
                         "Tipo de mensaje desconocido del nodo {}: {}",
@@ -599,7 +749,6 @@ impl Node {
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &str,
         node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>,
     ) {
         let neighbors = neighbors.lock().unwrap().clone();
         let mut node_connections = node_connections.lock().unwrap();
@@ -620,8 +769,6 @@ impl Node {
                     );
                 }
 
-                Self::create_new_token_range_from_connected_nodes(gossip_digest_guard, id, token_ranges);
-
                 // Asegurar conexión bidireccional
                 node_connections
                     .entry(id.to_string())
@@ -633,36 +780,6 @@ impl Node {
                     .push(id.to_string())
             }
         }
-    }
-
-    fn create_new_token_range_from_connected_nodes(gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>, id: &str, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>) {
-        let connected_nodes: usize = gossip_digest_guard.len();
-
-        let mut token_range_guard: MutexGuard<'_, HashMap<String, Vec<(String, String)>>> = token_ranges.lock().unwrap();
-
-        *token_range_guard =  Self::assign_ranges_to_nodes(connected_nodes, id);
-
-        println!("NEW TOKEN RANGES: {:?}", token_range_guard);
-    }
-
-    fn assign_ranges_to_nodes(connected_nodes: usize, id: &str) -> HashMap<String, Vec<(String, String)>> {
-        let portions: usize = 5;
-        let mut index_node: usize = 0;
-        let mut new_token_ranges: HashMap<String, Vec<(String, String)>> = HashMap::new();
-        let new_partition: Vec<(String, String)> = consistency::partition_range(connected_nodes * portions);
-
-        while index_node < connected_nodes * portions {
-            let node_index: usize = index_node % connected_nodes + 1;
-            let range: (String, String) = new_partition[index_node].clone();
-
-            new_token_ranges
-                .entry(node_index.to_string())
-                .or_insert(vec![]) 
-                .push(range); 
-            index_node += 1;
-        }
-
-        new_token_ranges
     }
 
     fn attempt_connection(node_id: &str) -> io::Result<()> {

@@ -1,4 +1,3 @@
-use cliente::errors;
 use rand::seq::SliceRandom;
 use std::convert::TryFrom;
 use std::env::args;
@@ -7,7 +6,6 @@ use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use errors::ErrorCql;
 
 const CLIENT_ARGS: usize = 3;
 const HEADER_SIZE: usize = 9;
@@ -357,14 +355,6 @@ fn parse_rows_result(body: &[u8]) {
         let (col_name, col_name_len) = parse_string(&body[offset..]);
         offset += col_name_len;
         column_specs.push(col_name);
-    }
-    //yo se q el error es 1 col
-    if column_specs.len() == 1 {
-        let error_message = column_specs[0].as_str();
-        if error_message.contains("INVALID_TABLE") {
-            println!("Error: {}", ErrorCql::InvalidTable);
-            return;
-        }
     }
     println!("{}", column_specs.join(", "));
 

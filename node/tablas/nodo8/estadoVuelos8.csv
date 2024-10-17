@@ -1,0 +1,6 @@
+flight_number,status,origin,destiny
+VV422,on time,Vancouver,Vienna
+WW523,flying,Warsaw,Buenos Aires
+XX624,delayed,Xi'an,Copenhagen
+YY725,boarding,Yokohama,Lisbon
+ZZ826,landed,Zurich,San Francisco
