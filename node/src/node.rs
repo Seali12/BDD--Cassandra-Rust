@@ -407,6 +407,7 @@ impl Node {
 
         if query.contains("SELECT") {
             println!("Query received: {}", query);
+            let mut result_body = Vec::new();
     
             if query.contains("origin") {
                 for value in values {
@@ -414,53 +415,16 @@ impl Node {
                     let id_with_data = Self::hashing(value);
                     
                         println!("llego al retorno");
-                        return Self::send_query_to_node(id_with_data, &query);
+                        result_body.extend_from_slice(&(2i32).to_be_bytes()); 
+                        return Self::send_query_to_node(id_with_data, &query, &mut result_body);
                     
                 }
             }
-    
-            let mut result_body = Vec::new();
-            result_body.extend_from_slice(&(2i32).to_be_bytes()); 
-    
-            let modified_query = add_id_to_table_name(&query, id);
-    
-            let mut query_parts = prepare_query_for_parser(&modified_query);
-            let query = parser(&mut query_parts);
-    
-            match query {
-                Ok(query) => match execute_query(query) {
-                    Ok(result) => {
-                        let (cols, rows) = parse_data(&result);
-                        let flags: i32 = 0;
-    
-                        result_body.extend_from_slice(&flags.to_be_bytes());
-                        result_body.extend_from_slice(&cols.len().to_be_bytes());
-    
-                        for col in cols {
-                            result_body.extend_from_slice(&(col.len() as u16).to_be_bytes());
-                            result_body.extend_from_slice(col.as_bytes());
-                        }
-                        result_body.extend_from_slice(&rows.len().to_be_bytes());
-                        for row in rows {
-                            for value in row {
-                                result_body.extend_from_slice(&(value.len() as i32).to_be_bytes());
-                                result_body.extend_from_slice(value.as_bytes());
-                            }
-                        }
-                        return Frame::new(OpCode::Result, result_body);
-                    }
-                    Err(e) => {
-                        eprintln!("Error ejecutando la consulta: {}", e);
-                    }
-                },
-                Err(e) => {
-                    eprintln!("Error parseando la consulta: {}", e);
-                }
-            }
+            result_body.extend_from_slice(&(1i32).to_be_bytes()); 
             Frame::new(OpCode::Result, result_body)
         } else if query.contains("INSERT") {
             let mut result_body = Vec::new();
-            result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
+             // kind = 1 (Void)
             println!("Query received: {}", query);
 
             // PROBAMOS INSERT CON HASH 
@@ -476,14 +440,15 @@ impl Node {
                     println!("{}", id_with_data);
         
                     println!("llego al retorno");
-                    return Self::send_query_to_node(id_with_data, &query);
+                    result_body.extend_from_slice(&(5i32).to_be_bytes());
+                    return Self::send_query_to_node(id_with_data, &query, &mut result_body);
                     
             
             
                 },
                 None => println!("No se encontró el valor para 'origin'."),
             }
-            
+            result_body.extend_from_slice(&(1i32).to_be_bytes());
             return Frame::new(OpCode::Result, result_body);
         } else if query.starts_with("create ")
             || query.starts_with("alter ")
@@ -521,7 +486,7 @@ impl Node {
     }
    
 
-    fn send_query_to_node(id: usize, query: &str) -> Frame {
+    fn send_query_to_node(id: usize, query: &str, result_body: &mut Vec<u8>) -> Frame {
         let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
         match TcpStream::connect(address) {
             Ok(mut stream) => {
@@ -540,12 +505,9 @@ impl Node {
                         
                         let response = String::from_utf8_lossy(&buffer[..size]);
                         let parts: Vec<&str> = response.split(',').collect();
-                        let mut result_body = Vec::new();
-                        result_body.extend_from_slice(&(5i32).to_be_bytes());
                         if parts.len() >= 4 && parts[2] == "QUERY_RESULT" {
                             let result = parts[3..].join(",");
-                            result_body.extend_from_slice(&(2i32).to_be_bytes()); // kind = 2 (Rows)
-    
+                
                             let (cols, rows) = parse_data(&result);
                             let flags: i32 = 0;
     
@@ -563,7 +525,7 @@ impl Node {
                                     result_body.extend_from_slice(value.as_bytes());
                                 }
                             }
-                            return Frame::new(OpCode::Result, result_body);
+                            return Frame::new(OpCode::Result, result_body.to_vec());
                         } else {
                             return handle_error("Invalid response from Node 4");
                         }
