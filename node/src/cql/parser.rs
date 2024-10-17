@@ -347,7 +347,7 @@ pub fn parse_set_clause(set: &[String]) -> GenericResult<Vec<(String, String)>> 
         .collect::<Result<Vec<_>, Box<dyn std::error::Error + Send + Sync>>>()
 }
 
-pub fn add_id_to_table_name(query: &str, id: &String) -> String {
+pub fn add_id_to_table_name(query: &str, id_table: &String, id_folder: &String) -> String {
     let query_lower = query.to_lowercase();
     let (keyword, keyword_pos) = find_keyword(&query_lower);
 
@@ -359,7 +359,7 @@ pub fn add_id_to_table_name(query: &str, id: &String) -> String {
             let table_name = &after_keyword[..space_pos];
             let rest_of_query = &after_keyword[space_pos..];
 
-            let modified_table_name = format!("nodo{}/{}{}", id, table_name, id);
+            let modified_table_name = format!("nodo{}/{}{}", id_folder, table_name, id_table);
 
             format!(
                 "{} {}{}",
@@ -367,7 +367,7 @@ pub fn add_id_to_table_name(query: &str, id: &String) -> String {
             )
         } else {
             let table_name = after_keyword;
-            let modified_table_name = format!("nodo{}/{}{}", id, table_name, id);
+            let modified_table_name = format!("nodo{}/{}{}", id_folder, table_name, id_table);
             format!("{} {}", before_keyword, modified_table_name)
         }
     } else {

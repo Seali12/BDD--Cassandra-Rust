@@ -48,7 +48,7 @@ pub struct Node {
     is_seed_node: bool,
     neighbors: Arc<Mutex<Vec<String>>>,
     node_connections: Arc<Mutex<HashMap<String, Vec<String>>>>,
-    replicator_nodes: Arc<Mutex<Vec<String>>>,
+    replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
 fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
@@ -59,15 +59,32 @@ fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
     Ok(vector_socket_address[0].to_string())
 }
 
-fn initialize_replicators(id: &String){
-    let id_i32: i32 = id.parse().expect("Cannot parse");
+fn initialize_replicators() -> HashMap<String, Vec<String>> {
+    let mut replicators_map: HashMap<String, Vec<String>> = HashMap::new();
+    
+    // Inicializar replicadores para los nodos del 1 al 8
+    for id_i32 in 1..=8 {
+        let id = id_i32.to_string();
+        let mut replicators: Vec<String> = Vec::new();
 
-    if *id == "1".to_string(){
-        
+        if id_i32 == 1 {
+            replicators.push("8".to_string());
+            replicators.push("2".to_string());
+        } else if id_i32 == 8 {
+            replicators.push("7".to_string());
+            replicators.push("1".to_string());
+        } else {
+            let id_left = (id_i32 - 1).to_string();  // Nodo a la izquierda
+            let id_right = (id_i32 + 1).to_string(); // Nodo a la derecha
+            replicators.push(id_left);
+            replicators.push(id_right);
+        }
+
+        // Insertar los replicadores en el HashMap
+        replicators_map.insert(id, replicators);
     }
 
-
-
+    replicators_map
 }
 
 impl Node {
@@ -118,21 +135,7 @@ impl Node {
             }
         }
 
-        let replicators = if Self::is_keyspace_1(&id) {
-            vec![
-                "1".to_string(),
-                "2".to_string(),
-                "3".to_string(),
-                "4".to_string(),
-            ]
-        } else {
-            vec![
-                "5".to_string(),
-                "6".to_string(),
-                "7".to_string(),
-                "8".to_string(),
-            ]
-        };
+        let replicators = initialize_replicators();
 
         Ok(Node {
             id: Arc::new(id),
@@ -254,7 +257,6 @@ impl Node {
         let id = Arc::clone(&self.id);
         let node_connections = Arc::clone(&self.node_connections);
         let is_seed_node = self.is_seed_node;
-
         thread::spawn(move || {
             let mut rng = rand::thread_rng();
             loop {
@@ -321,7 +323,7 @@ impl Node {
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &Arc<String>,
         sender: &Sender<(String, String)>,
-        replicator_nodes: &Arc<Mutex<Vec<String>>>,
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) -> io::Result<()> {
         let mut buffer = [0; 1024];
         let size = stream.read(&mut buffer)?;
@@ -342,7 +344,7 @@ impl Node {
     fn handle_client_connection(
         stream: &mut TcpStream,
         id: &Arc<String>,
-        replicator_nodes: Arc<Mutex<Vec<String>>>,
+        replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         initial_frame: Frame,
     ) -> io::Result<()> {
         let response = match initial_frame.opcode {
@@ -390,7 +392,7 @@ impl Node {
     fn handle_client_query(
         body: &[u8],
         id: &String,
-        replicator_nodes: Arc<Mutex<Vec<String>>>,
+        replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) -> Frame {
         let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
         if body.len() < 4 + query_length {
@@ -428,7 +430,6 @@ impl Node {
             println!("Query received: {}", query);
 
             // PROBAMOS INSERT CON HASH 
-            
             match Self::extract_origin_value(&query) {
                 Some(value) => {
                     
@@ -441,8 +442,10 @@ impl Node {
         
                     println!("llego al retorno");
                     result_body.extend_from_slice(&(5i32).to_be_bytes());
-                    return Self::send_query_to_node(id_with_data, &query, &mut result_body);
-                    
+                    let frame_response =  Self::send_query_to_node(id_with_data, &query, &mut result_body);
+                    let replicators = replicator_nodes.lock().unwrap().clone();
+                    Self::replicate_insert(&query, replicators, &id_with_data.to_string()).unwrap();
+                    return frame_response;
             
             
                 },
@@ -503,31 +506,9 @@ impl Node {
                             return handle_error("No response from Node {id}");
                         }
                         
-                        let response = String::from_utf8_lossy(&buffer[..size]);
-                        let parts: Vec<&str> = response.split(',').collect();
-                        if parts.len() >= 4 && parts[2] == "QUERY_RESULT" {
-                            let result = parts[3..].join(",");
-                
-                            let (cols, rows) = parse_data(&result);
-                            let flags: i32 = 0;
-    
-                            result_body.extend_from_slice(&flags.to_be_bytes());
-                            result_body.extend_from_slice(&cols.len().to_be_bytes());
-    
-                            for col in cols {
-                                result_body.extend_from_slice(&(col.len() as u16).to_be_bytes());
-                                result_body.extend_from_slice(col.as_bytes());
-                            }
-                            result_body.extend_from_slice(&rows.len().to_be_bytes());
-                            for row in rows {
-                                for value in row {
-                                    result_body.extend_from_slice(&(value.len() as i32).to_be_bytes());
-                                    result_body.extend_from_slice(value.as_bytes());
-                                }
-                            }
-                            return Frame::new(OpCode::Result, result_body.to_vec());
-                        } else {
-                            return handle_error("Invalid response from Node 4");
+                        match handle_response(buffer, size, result_body) {
+                            Ok(value) => value,
+                            Err(value) => return value,
                         }
                     },
                     Err(e) => {
@@ -561,7 +542,8 @@ impl Node {
                 "REPLICATE" => {
                     if parts.len() >= 4 {
                         let query = parts[3..].join(",");
-                        let modified_query = add_id_to_table_name(&query, &id.to_string());
+                        let modified_query = add_id_to_table_name(&query, &node_id, &id.to_string());
+                        println!("{}", modified_query);
                         let mut query_parts = prepare_query_for_parser(&modified_query);
                         match parser(&mut query_parts) {
                             Ok(parsed_query) => match execute_query(parsed_query) {
@@ -609,7 +591,7 @@ impl Node {
                     let id_clone = id.to_string();
                     if parts.len() >= 4 {
                         let query = parts[3..].join(",");
-                        let modified_query = add_id_to_table_name(&query, &id_clone);
+                        let modified_query = add_id_to_table_name(&query, &id_clone, &id_clone);
                         let mut query_parts = prepare_query_for_parser(&modified_query);
                         match parser(&mut query_parts) {
                             Ok(parsed_query) => match execute_query(parsed_query) {
@@ -671,7 +653,6 @@ impl Node {
                         )),
                     );
                 }
-
                 // Asegurar conexión bidireccional
                 node_connections
                     .entry(id.to_string())
@@ -753,24 +734,30 @@ impl Node {
         id == "1" || id == "2" || id == "3" || id == "4"
     }
 
-    fn replicate_insert(query: &str, replicator_nodes: &[String], id: &str) -> io::Result<()> {
-        for node_id in replicator_nodes {
-            if node_id != id {
-                let address = format!(
-                    "{}:{}",
-                    BASE_IP_ADDRESS,
-                    BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-                );
-                match TcpStream::connect(address) {
-                    Ok(mut stream) => {
-                        let message = format!("{},{},REPLICATE,{}", id, 0, query);
-                        stream.write_all(message.as_bytes())?;
-                    }
-                    Err(e) => {
-                        println!("Failed to connect to replicator Node {}: {}", node_id, e);
+    fn replicate_insert(query: &str, replicator_nodes: HashMap<String, Vec<String>>, id: &str) -> io::Result<()> {
+        for (node_id, replicators_id) in replicator_nodes {
+            if node_id == id {
+                for replicator in replicators_id{
+                    println!("REPLICATOR:{}", replicator);
+                    let address = format!(
+                        "{}:{}",
+                        BASE_IP_ADDRESS,
+                        BASE_PORT + replicator.parse::<usize>().unwrap_or(0)
+                    );
+                    println!("PORT: {}", address);
+                    match TcpStream::connect(address) {
+                        Ok(mut stream) => {
+                            let message = format!("{},{},REPLICATE,{}", id, 0, query);
+                            stream.write_all(message.as_bytes())?;
+                        }
+                        Err(e) => {
+                            println!("Failed to connect to replicator Node {}: {}", replicator, e);
+                        }
                     }
                 }
+                break;
             }
+            
         }
         Ok(())
     }
@@ -802,6 +789,35 @@ impl Node {
         println!("El valor va a caer en el nodo: {:?}", (hash % 8) + 1);
 
         hash.try_into().unwrap()
+    }
+}
+
+fn handle_response(buffer: [u8; 1024], size: usize, result_body: &mut Vec<u8>) -> Result<Frame, Frame> {
+    let response = String::from_utf8_lossy(&buffer[..size]);
+    let parts: Vec<&str> = response.split(',').collect();
+    if parts.len() >= 4 && parts[2] == "QUERY_RESULT" {
+        let result = parts[3..].join(",");
+                
+        let (cols, rows) = parse_data(&result);
+        let flags: i32 = 0;
+    
+        result_body.extend_from_slice(&flags.to_be_bytes());
+        result_body.extend_from_slice(&cols.len().to_be_bytes());
+    
+        for col in cols {
+            result_body.extend_from_slice(&(col.len() as u16).to_be_bytes());
+            result_body.extend_from_slice(col.as_bytes());
+        }
+        result_body.extend_from_slice(&rows.len().to_be_bytes());
+        for row in rows {
+            for value in row {
+                result_body.extend_from_slice(&(value.len() as i32).to_be_bytes());
+                result_body.extend_from_slice(value.as_bytes());
+            }
+        }
+        return Err(Frame::new(OpCode::Result, result_body.to_vec()));
+    } else {
+        return Err(handle_error("Invalid response from Node 4"));
     }
 }
 
