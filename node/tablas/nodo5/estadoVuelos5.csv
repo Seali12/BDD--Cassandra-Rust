@@ -1,1 +1,22 @@
 flight_number,status,origin,destiny
+CC303,boarding,Canberra,New York
+FF606,delayed,Frankfurt,Sydney
+UU321,delayed,Utrecht,Mexico City
+ZZ826,landed,Zurich,San Francisco
+CC303,boarding,Canberra,New York
+FF606,delayed,Frankfurt,Sydney
+UU321,delayed,Utrecht,Mexico City
+ZZ826,landed,Zurich,San Francisco
+CC303,boarding,Canberra,New York
+FF606,delayed,Frankfurt,Sydney
+UU321,delayed,Utrecht,Mexico City
+ZZ826,landed,Zurich,San Francisco
+CC303,boarding,Canberra,New York
+FF606,delayed,Frankfurt,Sydney
+UU321,delayed,Utrecht,Mexico City
+ZZ826,landed,Zurich,San Francisco
+XYF5,on time,San Marino,Brazil
+CC303,boarding,Canberra,New York
+FF606,delayed,Frankfurt,Sydney
+UU321,delayed,Utrecht,Mexico City
+ZZ826,landed,Zurich,San Francisco

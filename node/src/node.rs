@@ -19,8 +19,8 @@ use std::{
 use crate::cql::{
     execute::execute_query,
     parser::{
-        add_id_to_table_name, extract_values_from_condition, extract_where_clause,
-        parse_data, parser, prepare_query_for_parser,
+        add_id_to_table_name, extract_values_from_condition, extract_where_clause, parse_data,
+        parser, prepare_query_for_parser,
     },
 };
 use crate::gossip_digest::GossipDigest;
@@ -77,7 +77,7 @@ fn initialize_replicators() -> HashMap<String, Vec<String>> {
             replicators.push("7".to_string());
             replicators.push("1".to_string());
         } else {
-            let id_left = (id_i32 - 1).to_string();  // Nodo a la izquierda
+            let id_left = (id_i32 - 1).to_string(); // Nodo a la izquierda
             let id_right = (id_i32 + 1).to_string(); // Nodo a la derecha
             replicators.push(id_left);
             replicators.push(id_right);
@@ -167,30 +167,26 @@ impl Node {
         for (index, line) in reader.lines().enumerate() {
             match line {
                 Ok(query) => {
-                   
                     let query_bytes = query.into_bytes();
                     let query_length = query_bytes.len() as i32;
                     let mut body = query_length.to_be_bytes().to_vec();
                     body.extend_from_slice(&query_bytes);
 
-                    match Self::handle_client_query(
-                        &body,
-                        &self.id,
-                        Arc::clone(&self.replicator_nodes),
-                    ) {
-                        Frame { opcode: OpCode::Result, body: _, .. } => {
-                            println!("Query {} executed successfully", index + 1);
-                        },
-                        Frame { opcode: OpCode::Error, body , ..} => {
+                    match Self::handle_client_query(&body, Arc::clone(&self.replicator_nodes)) {
+                        Frame {
+                            opcode: OpCode::Error,
+                            body,
+                            ..
+                        } => {
                             let error_message = String::from_utf8_lossy(&body);
                             println!("Error executing query {}: {}", index + 1, error_message);
-                        },
+                        }
                         _ => println!("Unexpected response from query {} execution", index + 1),
                     }
-                },
+                }
                 Err(e) => println!("Error reading line {}: {}", index + 1, e),
             }
-           
+
             println!("Finished processing query {}", index + 1);
         }
 
@@ -382,7 +378,7 @@ impl Node {
 
         // Es una conexión de cliente
         if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
-            Self::handle_client_connection(&mut stream, id, Arc::clone(replicator_nodes), frame)
+            Self::handle_client_connection(&mut stream, Arc::clone(replicator_nodes), frame)
         } else {
             // Es una conexión de nodo
             let message = String::from_utf8_lossy(&buffer[..size]);
@@ -392,14 +388,13 @@ impl Node {
 
     fn handle_client_connection(
         stream: &mut TcpStream,
-        id: &Arc<String>,
         replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         initial_frame: Frame,
     ) -> io::Result<()> {
         let response = match initial_frame.opcode {
             OpCode::Startup => handle_startup(),
             OpCode::Query => {
-                Self::handle_client_query(&initial_frame.body, id, Arc::clone(&replicator_nodes))
+                Self::handle_client_query(&initial_frame.body, Arc::clone(&replicator_nodes))
             }
             _ => handle_error("Unexpected OpCode"),
         };
@@ -409,7 +404,7 @@ impl Node {
             let frame = Frame::from_reader(stream)?;
             let response = match frame.opcode {
                 OpCode::Query => {
-                    Self::handle_client_query(&frame.body, id, Arc::clone(&replicator_nodes))
+                    Self::handle_client_query(&frame.body, Arc::clone(&replicator_nodes))
                 }
                 _ => handle_error("Unexpected OpCode"),
             };
@@ -440,7 +435,6 @@ impl Node {
 
     fn handle_client_query(
         body: &[u8],
-        id: &String,
         replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) -> Frame {
         let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
@@ -448,59 +442,41 @@ impl Node {
             return Frame::new(OpCode::Error, b"Query incomplete".to_vec());
         }
         let query = String::from_utf8_lossy(&body[4..4 + query_length]).to_string();
-
         let condition = extract_where_clause(&query);
-        //println!("condition: {:?}",condition);
         let values = extract_values_from_condition(&condition);
-        //println!("values: {:?}",values);
-
-        
 
         if query.contains("SELECT") {
-            //println!("Query received: {}", query);
             let mut result_body = Vec::new();
-    
+
             if query.contains("origin") {
-                for value in values {
-                    //println!("LLEGO al value: {:?}",value);
+                if let Some(value) = values.into_iter().next() {
                     let id_with_data = Self::hashing(value);
-                    
-                        //println!("llego al retorno");
-                        result_body.extend_from_slice(&(2i32).to_be_bytes()); 
-                        return Self::send_query_to_node(id_with_data, &query, &mut result_body);
-                    
+                    println!("ID QUE DIO EL HASH: {}", id_with_data);
+                    result_body.extend_from_slice(&(2i32).to_be_bytes());
+                    return Self::send_query_to_node(id_with_data, &query, &mut result_body);
                 }
             }
-            result_body.extend_from_slice(&(1i32).to_be_bytes()); 
+            result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
             Frame::new(OpCode::Result, result_body)
         } else if query.contains("INSERT") {
             let mut result_body = Vec::new();
-             // kind = 1 (Void)
-            //println!("Query received: {}", query);
 
-            // PROBAMOS INSERT CON HASH 
+            // PROBAMOS INSERT CON HASH
             match Self::extract_origin_value(&query) {
                 Some(value) => {
-                    
-                    //println!("Valor para 'origin': {}", value);
-            
-                    //println!("LLEGO al value: {:?}",value);
                     let id_with_data = Self::hashing(value);
 
-                    println!("{}", id_with_data);
-        
-                    //println!("llego al retorno");
+                    println!("ID QUE DIO EL HASH: {}", id_with_data);
                     result_body.extend_from_slice(&(5i32).to_be_bytes());
-                    let frame_response =  Self::send_query_to_node(id_with_data, &query, &mut result_body);
+                    let frame_response =
+                        Self::send_query_to_node(id_with_data, &query, &mut result_body);
                     let replicators = replicator_nodes.lock().unwrap().clone();
                     Self::replicate_insert(&query, replicators, &id_with_data.to_string()).unwrap();
                     return frame_response;
-            
-            
-                },
+                }
                 None => println!("No se encontró el valor para 'origin'."),
             }
-            result_body.extend_from_slice(&(1i32).to_be_bytes());
+            result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
             return Frame::new(OpCode::Result, result_body);
         } else if query.starts_with("create ")
             || query.starts_with("alter ")
@@ -523,27 +499,24 @@ impl Node {
             let values_section = &query[values_pos..];
             if let Some(start_pos) = values_section.find('(') {
                 if let Some(end_pos) = values_section.find(')') {
-                    let values_str = &values_section[start_pos+1..end_pos];
-                    
+                    let values_str = &values_section[start_pos + 1..end_pos];
+
                     // Dividir los valores por comas y eliminar espacios
                     let values: Vec<&str> = values_str.split(',').map(|v| v.trim()).collect();
-                    
+
                     // El valor de 'origin' siempre está en la tercera posición (índice 2)
                     return values.get(2).map(|&v| v.trim_matches('\'').to_string());
                 }
             }
         }
-        
+
         None
     }
-   
 
     fn send_query_to_node(id: usize, query: &str, result_body: &mut Vec<u8>) -> Frame {
-        
         let current_id = std::env::args().nth(1).unwrap().parse::<usize>().unwrap();
-       
+
         if id == current_id {
-            println!("Executing query locally on node {}", id);
             return Self::execute_query_locally(query, result_body);
         }
 
@@ -552,43 +525,45 @@ impl Node {
             Ok(mut stream) => {
                 let message = format!("{},{},QUERY,{}", id, 0, query);
                 if let Err(e) = stream.write_all(message.as_bytes()) {
-                    eprintln!("Failed to send query to Node {}: {}",id, e);
+                    eprintln!("Failed to send query to Node {}: {}", id, e);
                     return handle_error("Failed to send query to Node");
                 }
-    
+
                 let mut buffer = [0; 1024];
                 match stream.read(&mut buffer) {
                     Ok(size) => {
                         if size == 0 {
                             return handle_error("No response from Node");
                         }
-                        
+
                         match handle_response(buffer, size, result_body) {
                             Ok(value) => value,
-                            Err(value) => return value,
+                            Err(value) => value,
                         }
-                    },
+                    }
                     Err(e) => {
-                        eprintln!("Failed to read response from Node {}: {}",id, e);
-                        return handle_error("Failed to read response from Node");
+                        eprintln!("Failed to read response from Node {}: {}", id, e);
+                        handle_error("Failed to read response from Node")
                     }
                 }
-            },
+            }
             Err(e) => {
-                eprintln!("Failed to connect to Node {}: {}",id, e);
-                return handle_error("Failed to connect to Node ");
+                eprintln!("Failed to connect to Node {}: {}", id, e);
+                handle_error("Failed to connect to Node ")
             }
         }
     }
 
     fn execute_query_locally(query: &str, result_body: &mut Vec<u8>) -> Frame {
-        println!("Executing query locally: {}", query);
-        let modified_query = add_id_to_table_name(query, &std::env::args().nth(1).unwrap(),&std::env::args().nth(1).unwrap());
+        let modified_query = add_id_to_table_name(
+            query,
+            &std::env::args().nth(1).unwrap(),
+            &std::env::args().nth(1).unwrap(),
+        );
         let mut query_parts = prepare_query_for_parser(&modified_query);
         match parser(&mut query_parts) {
             Ok(parsed_query) => match execute_query(parsed_query) {
                 Ok(result) => {
-                    println!("Query executed successfully: {}", result);
                     let (cols, rows) = parse_data(&result);
                     let flags: i32 = 0;
 
@@ -607,16 +582,16 @@ impl Node {
                         }
                     }
                     Frame::new(OpCode::Result, result_body.to_vec())
-                },
+                }
                 Err(e) => {
                     eprintln!("Error executing query locally: {}", e);
                     handle_error(&format!("Error executing query: {}", e))
-                },
+                }
             },
             Err(e) => {
                 eprintln!("Error parsing query: {}", e);
                 handle_error(&format!("Error parsing query: {}", e))
-            },
+            }
         }
     }
 
@@ -633,13 +608,12 @@ impl Node {
             let message_type = parts[2];
 
             let mut gossip_digest_guard = gossip_digest.lock().unwrap();
-            println!("{}", message_type);
             match message_type {
                 "REPLICATE" => {
                     if parts.len() >= 4 {
                         let query = parts[3..].join(",");
-                        let modified_query = add_id_to_table_name(&query, &node_id, &id.to_string());
-                        println!("{}", modified_query);
+                        let modified_query =
+                            add_id_to_table_name(&query, &node_id, &id.to_string());
                         let mut query_parts = prepare_query_for_parser(&modified_query);
                         match parser(&mut query_parts) {
                             Ok(parsed_query) => match execute_query(parsed_query) {
@@ -695,22 +669,23 @@ impl Node {
                                     println!("Executed query from Node {}: {}", node_id, result);
                                     let response = format!("{},{},QUERY_RESULT,{}", id, 0, result);
                                     stream.write_all(response.as_bytes())?;
-                                },
+                                }
                                 Err(e) => {
                                     eprintln!("Error executing query from Node {}: {}", node_id, e);
                                     let error_response = format!("{},{},QUERY_ERROR,{}", id, 0, e);
                                     stream.write_all(error_response.as_bytes())?;
-                                },
+                                }
                             },
                             Err(e) => {
                                 eprintln!("Error parsing query from Node {}: {}", node_id, e);
                                 let error_response = format!("{},{},QUERY_ERROR,{}", id, 0, e);
                                 stream.write_all(error_response.as_bytes())?;
-                            },
+                            }
                         }
                     } else {
                         eprintln!("Invalid QUERY message format from Node {}", node_id);
-                        let error_response = format!("{},{},QUERY_ERROR,Invalid query format", id, 0);
+                        let error_response =
+                            format!("{},{},QUERY_ERROR,Invalid query format", id, 0);
                         stream.write_all(error_response.as_bytes())?;
                     }
                 }
@@ -816,7 +791,6 @@ impl Node {
             let mut input = String::new();
             std::io::stdin().read_line(&mut input)?;
             let input = input.trim();
-
             if input.to_lowercase() == "exit" {
                 break;
             }
@@ -826,14 +800,14 @@ impl Node {
 
     // *** FUNCIONES READ REPAIR Y PASAJE DE DATOS ***
 
-    fn is_keyspace_1(id: &String) -> bool {
-        id == "1" || id == "2" || id == "3" || id == "4"
-    }
-
-    fn replicate_insert(query: &str, replicator_nodes: HashMap<String, Vec<String>>, id: &str) -> io::Result<()> {
+    fn replicate_insert(
+        query: &str,
+        replicator_nodes: HashMap<String, Vec<String>>,
+        id: &str,
+    ) -> io::Result<()> {
         for (node_id, replicators_id) in replicator_nodes {
             if node_id == id {
-                for replicator in replicators_id{
+                for replicator in replicators_id {
                     println!("REPLICATOR:{}", replicator);
                     let address = format!(
                         "{}:{}",
@@ -853,53 +827,50 @@ impl Node {
                 }
                 break;
             }
-            
         }
         Ok(())
     }
 
-
-
     // *** FUNCIONES HASHING ***
 
-    fn hashing(value: String) -> /*Frame*/ usize {
-        let id_data: usize = Self::return_id_with_data(value/*, token_ranges*/);
-        println!("Data is in node {:?}", id_data);
-
+    fn hashing(value: String) -> usize {
+        let id_data: usize = Self::return_id_with_data(value /*, token_ranges*/);
         id_data
-        
-    } 
+    }
 
-    fn return_id_with_data(value: String/*, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>*/) -> usize {
+    fn return_id_with_data(
+        value: String, /*, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>*/
+    ) -> usize {
         let hashed_value: usize = Self::hash_key(&value);
-        println!("{:?}", hashed_value);
 
         (hashed_value % CANTIDAD_NODOS) + 1
     }
 
-     fn hash_key(key: &str) -> usize {
+    fn hash_key(key: &str) -> usize {
         let mut buffer = Cursor::new(key.as_bytes());
-        
+
         let hash = murmur3_32(&mut buffer, 0).unwrap();
-        println!("VALOR DEL HASH {}",hash);
-        println!("El valor va a caer en el nodo: {:?}", (hash % 8) + 1);
 
         hash.try_into().unwrap()
     }
 }
 
-fn handle_response(buffer: [u8; 1024], size: usize, result_body: &mut Vec<u8>) -> Result<Frame, Frame> {
+fn handle_response(
+    buffer: [u8; 1024],
+    size: usize,
+    result_body: &mut Vec<u8>,
+) -> Result<Frame, Frame> {
     let response = String::from_utf8_lossy(&buffer[..size]);
     let parts: Vec<&str> = response.split(',').collect();
     if parts.len() >= 4 && parts[2] == "QUERY_RESULT" {
         let result = parts[3..].join(",");
-                
+
         let (cols, rows) = parse_data(&result);
         let flags: i32 = 0;
-    
+
         result_body.extend_from_slice(&flags.to_be_bytes());
         result_body.extend_from_slice(&cols.len().to_be_bytes());
-    
+
         for col in cols {
             result_body.extend_from_slice(&(col.len() as u16).to_be_bytes());
             result_body.extend_from_slice(col.as_bytes());
@@ -911,9 +882,9 @@ fn handle_response(buffer: [u8; 1024], size: usize, result_body: &mut Vec<u8>) -
                 result_body.extend_from_slice(value.as_bytes());
             }
         }
-        return Err(Frame::new(OpCode::Result, result_body.to_vec()));
+        Err(Frame::new(OpCode::Result, result_body.to_vec()))
     } else {
-        return Err(handle_error("Invalid response from Node {}"));
+        Err(handle_error("Invalid response from Node {}"))
     }
 }
 

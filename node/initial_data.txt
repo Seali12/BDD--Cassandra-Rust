@@ -23,3 +23,7 @@ INSERT INTO estadoVuelos (flight_number, status, origin, destiny) VALUES ('VV422
 INSERT INTO estadoVuelos (flight_number, status, origin, destiny) VALUES ('WW523', 'flying', 'Warsaw', 'Buenos Aires');
 INSERT INTO estadoVuelos (flight_number, status, origin, destiny) VALUES ('YY725', 'boarding', 'Yokohama', 'Lisbon');
 INSERT INTO estadoVuelos (flight_number, status, origin, destiny) VALUES ('ZZ826', 'landed', 'Zurich', 'San Francisco');
+INSERT INTO estadoVuelos (flight_number, status, origin, destiny) VALUES ('ZZ826', 'landed', 'Rusia', 'San Francisco');
+INSERT INTO estadoVuelos (flight_number, status, origin, destiny) VALUES ('ZZ826', 'landed', 'Peru', 'San Francisco');
+INSERT INTO estadoVuelos (flight_number, status, origin, destiny) VALUES ('ZZ826', 'landed', 'Brasil', 'San Francisco');
+INSERT INTO estadoVuelos (flight_number, status, origin, destiny) VALUES ('ZZ826', 'landed', 'Argentina', 'San Francisco');

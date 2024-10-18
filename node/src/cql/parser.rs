@@ -387,7 +387,7 @@ fn find_keyword(query: &str) -> (&str, Option<usize>) {
     ("", None)
 }
 
-pub fn prepare_query_for_parser(input: &str,) -> Vec<String> {
+pub fn prepare_query_for_parser(input: &str) -> Vec<String> {
     vec![
         "cargo run".to_string(),
         "tablas".to_string(),
@@ -395,30 +395,39 @@ pub fn prepare_query_for_parser(input: &str,) -> Vec<String> {
     ]
 }
 
-
 pub fn extract_where_clause(query: &str) -> String {
-    if let Some(where_pos) = query.to_uppercase().find("WHERE") {
-        let condition = &query[where_pos + 5..];
+    let query_string = query.to_string();
+    let query_ready = query_string.replace(';', "");
+    if let Some(where_pos) = query_ready.to_uppercase().find("WHERE") {
+        let condition = &query_ready[where_pos + 5..];
         condition.trim().to_string()
     } else {
-        String::new() 
+        String::new()
     }
 }
 
 pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
     let mut values = Vec::new();
-    let tokens: Vec<&str> = condition.split_whitespace().collect();
-    for token in tokens {
-        if token.starts_with('\'') && token.ends_with('\'') {
-            values.push(token.trim_matches('\'').to_string());
+    let mut in_quotes = false;
+    let mut current_value = String::new();
+
+    for c in condition.chars() {
+        if c == '\'' {
+            in_quotes = !in_quotes;
+
+            if !in_quotes && !current_value.is_empty() {
+                values.push(current_value.clone());
+                current_value.clear();
+            }
+        } else if in_quotes {
+            current_value.push(c);
         }
     }
-    
+
     values
 }
 
 pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
-    
     let lines: Vec<&str> = data.split('\n').collect();
     let headers: Vec<&str> = lines[0].split(',').collect();
 
