@@ -15,3 +15,25 @@ pub fn hash_key(key: &str) -> io::Result<usize> {
 
     Ok(hash as usize)
 }
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use crate::hash::hash_key;
+
+
+    #[test]
+    fn assert_hashing_gives_correct_and_valid_value() {
+
+        let key: &str = "test";
+        let result: Result<usize, io::Error> = hash_key(key);
+
+        assert!(result.is_ok());
+
+        let hashed_value: usize = result.unwrap();
+
+        assert_eq!(hashed_value.to_string().len(), 10);
+        assert_eq!(hashed_value, 3127628307_usize);
+    }
+}
