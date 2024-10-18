@@ -128,3 +128,49 @@ impl GossipDigest {
         outdated_nodes
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::{collections::HashMap, time::Instant};
+
+    use crate::gossip_digest::GossipDigest;
+
+    #[test]
+    fn assert_gossip_digest_correct_initialization() {
+        let ip_address: String = "127.0.0.1".to_string();
+        let gossip_digest: GossipDigest = GossipDigest::new(ip_address.clone());
+
+        assert_eq!(gossip_digest.endpoint, ip_address);
+        assert_eq!(gossip_digest.load_information, "");
+        assert_eq!(gossip_digest.heartbeat_state.generation, 0);
+        assert_eq!(gossip_digest.heartbeat_state.version, 0);
+        assert!(gossip_digest.last_updated.elapsed().as_secs() < 1);
+    }
+
+    #[test]
+    fn assert_gossip_digest_correct_serialization_with_1_node() {
+        let mut gossip_map: HashMap<String, GossipDigest> = HashMap::new();
+        gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        
+        let serialized: String = GossipDigest::serialize(&gossip_map);
+
+        println!("{:?}", serialized);
+        
+        assert_eq!(serialized, "1:127.0.0.1::0:0:0");
+    }
+
+    #[test]
+    fn assert_gossip_digest_correct_serialization_with_various_nodes() {
+        let mut gossip_map: HashMap<String, GossipDigest> = HashMap::new();
+
+        gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        gossip_map.insert("2".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        gossip_map.insert("3".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        
+        let serialized: String = GossipDigest::serialize(&gossip_map);
+
+        assert!(serialized.contains("1:127.0.0.1::0:0:0"));
+        assert!(serialized.contains("2:127.0.0.1::0:0:0"));
+        assert!(serialized.contains("3:127.0.0.1::0:0:0"));
+    }
+}
