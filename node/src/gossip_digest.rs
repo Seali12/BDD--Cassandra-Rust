@@ -252,4 +252,109 @@ mod tests {
         assert_eq!(old_digest.heartbeat_state.version, 0);
         assert!(old_digest.load_information.is_empty());
     }
+
+    #[test]
+    fn assert_gossip_digest_process_with_no_outdated_nodes_and_various_nodes() {
+        let mut gossip_map: HashMap<String, GossipDigest> = HashMap::new();
+        gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        gossip_map.insert("2".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        gossip_map.insert("3".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+
+        let serialized_gossip: &str = "1:192.168.1.1:Info:1:1:0|2:192.168.1.1:Info:1:1:0|3:192.168.1.1:Info:1:1:0";
+
+        let outdated_nodes: Vec<String> = GossipDigest::process(&mut gossip_map, serialized_gossip, true);
+   
+        assert!(outdated_nodes.is_empty());
+
+        let updated_first_digest: &GossipDigest = gossip_map.get("1").unwrap();
+
+        assert_eq!(updated_first_digest.endpoint, "192.168.1.1");
+        assert_eq!(updated_first_digest.load_information, "Info");
+        assert_eq!(updated_first_digest.heartbeat_state.generation, 1);
+        assert_eq!(updated_first_digest.heartbeat_state.version, 1);
+
+        let updated_second_digest: &GossipDigest = gossip_map.get("2").unwrap();
+
+        assert_eq!(updated_second_digest.endpoint, "192.168.1.1");
+        assert_eq!(updated_second_digest.load_information, "Info");
+        assert_eq!(updated_second_digest.heartbeat_state.generation, 1);
+        assert_eq!(updated_second_digest.heartbeat_state.version, 1);
+
+        let updated_third_digest: &GossipDigest = gossip_map.get("3").unwrap();
+
+        assert_eq!(updated_third_digest.endpoint, "192.168.1.1");
+        assert_eq!(updated_third_digest.load_information, "Info");
+        assert_eq!(updated_third_digest.heartbeat_state.generation, 1);
+        assert_eq!(updated_third_digest.heartbeat_state.version, 1);
+    }
+
+    #[test]
+    fn assert_gossip_digest_process_with_one_outdated_node_and_various_nodes() {
+        let mut gossip_map: HashMap<String, GossipDigest> = HashMap::new();
+        gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        gossip_map.insert("2".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        gossip_map.insert("3".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+
+        let serialized_gossip: &str = "1:192.168.1.1:Info:1:1:0|2:192.168.1.1:Old Info:0:0:10|3:192.168.1.1:Info:1:1:0";
+
+        let outdated_nodes: Vec<String> = GossipDigest::process(&mut gossip_map, serialized_gossip, true);
+   
+        assert_eq!(outdated_nodes, vec!["2".to_string()]);
+
+        let updated_first_digest: &GossipDigest = gossip_map.get("1").unwrap();
+
+        assert_eq!(updated_first_digest.endpoint, "192.168.1.1");
+        assert_eq!(updated_first_digest.load_information, "Info");
+        assert_eq!(updated_first_digest.heartbeat_state.generation, 1);
+        assert_eq!(updated_first_digest.heartbeat_state.version, 1);
+
+        let old_second_digest: &GossipDigest = gossip_map.get("2").unwrap();
+
+        assert_eq!(old_second_digest.endpoint, "127.0.0.1");
+        assert_eq!(old_second_digest.heartbeat_state.generation, 0);
+        assert_eq!(old_second_digest.heartbeat_state.version, 0);
+        assert!(old_second_digest.load_information.is_empty());
+
+        let updated_third_digest: &GossipDigest = gossip_map.get("3").unwrap();
+
+        assert_eq!(updated_third_digest.endpoint, "192.168.1.1");
+        assert_eq!(updated_third_digest.load_information, "Info");
+        assert_eq!(updated_third_digest.heartbeat_state.generation, 1);
+        assert_eq!(updated_third_digest.heartbeat_state.version, 1);
+    }
+
+    #[test]
+    fn assert_gossip_digest_process_with_various_outdated_nodes_and_various_nodes() {
+        let mut gossip_map: HashMap<String, GossipDigest> = HashMap::new();
+        gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        gossip_map.insert("2".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        gossip_map.insert("3".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+
+        let serialized_gossip: &str = "1:192.168.1.1:Old Info:0:0:10|2:192.168.1.1:Old Info:0:0:10|3:192.168.1.1:Info:1:1:0";
+
+        let outdated_nodes: Vec<String> = GossipDigest::process(&mut gossip_map, serialized_gossip, true);
+   
+        assert_eq!(outdated_nodes, vec!["1".to_string(), "2".to_string()]);
+
+        let old_first_digest: &GossipDigest = gossip_map.get("1").unwrap();
+
+        assert_eq!(old_first_digest.endpoint, "127.0.0.1");
+        assert_eq!(old_first_digest.heartbeat_state.generation, 0);
+        assert_eq!(old_first_digest.heartbeat_state.version, 0);
+        assert!(old_first_digest.load_information.is_empty());
+
+        let old_second_digest: &GossipDigest = gossip_map.get("2").unwrap();
+
+        assert_eq!(old_second_digest.endpoint, "127.0.0.1");
+        assert_eq!(old_second_digest.heartbeat_state.generation, 0);
+        assert_eq!(old_second_digest.heartbeat_state.version, 0);
+        assert!(old_second_digest.load_information.is_empty());
+
+        let updated_third_digest: &GossipDigest = gossip_map.get("3").unwrap();
+
+        assert_eq!(updated_third_digest.endpoint, "192.168.1.1");
+        assert_eq!(updated_third_digest.load_information, "Info");
+        assert_eq!(updated_third_digest.heartbeat_state.generation, 1);
+        assert_eq!(updated_third_digest.heartbeat_state.version, 1);
+    }
 }
