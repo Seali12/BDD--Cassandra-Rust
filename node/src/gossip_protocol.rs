@@ -154,16 +154,16 @@ fn read_from_stream(
     match stream.read(&mut response) {
         Ok(size) if size > 0 => {
             let response_str: std::borrow::Cow<'_, str> =
-            String::from_utf8_lossy(&response[..size]);
-        
+                String::from_utf8_lossy(&response[..size]);
+
             handle_ack_message(gossip_digest, &response_str)?;
         }
-    
+
         Ok(_) => println!("Conexión cerrada por el nodo {}", node_id),
-   
+
         Err(e) => println!("Error al recibir respuesta del nodo {}: {}", node_id, e),
     };
-    
+
     Ok(())
 }
 

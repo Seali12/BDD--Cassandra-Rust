@@ -40,7 +40,6 @@ mod tests {
 
     use crate::opcode::OpCode;
 
-
     #[test]
     fn assert_valid_opcodes() {
         assert_eq!(OpCode::try_from(0x00).unwrap(), OpCode::Error);

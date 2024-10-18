@@ -6,7 +6,7 @@ use std::{
     collections::{HashMap, HashSet},
     env,
     fs::File,
-    io::{self, BufRead, BufReader, Cursor, Error, ErrorKind::InvalidData, Read, Write},
+    io::{self, BufRead, BufReader, Error, ErrorKind::InvalidData, Read, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     sync::{
         mpsc::{channel, Sender},
@@ -24,15 +24,12 @@ use crate::cql::{
     },
 };
 use crate::gossip_digest::GossipDigest;
-use crate::gossip_protocol::{
-    handle_ack_message, send_ack2, send_syn_to_random_nodes,
-};
+use crate::gossip_protocol::{handle_ack_message, send_ack2, send_syn_to_random_nodes};
 
-use lib::{opcode::OpCode, frame::Frame, hash::hash_key};
+use lib::{frame::Frame, hash::hash_key, opcode::OpCode};
 use rand::Rng;
 
 const BASE_PORT: usize = 8000;
-const CANTIDAD_NODOS: usize = 8;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
 /// Node structure for a single element in the cluster.
@@ -202,7 +199,7 @@ impl Node {
     /// about the node and the other nodes that it knows about
     pub fn run(&self) -> io::Result<()> {
         self.start_heartbeat_increment();
-        self.start_gossip();
+        self.start_gossip()?;
         self.start_discovery();
         self.start_periodic_print();
         self.start_sampling();
@@ -260,14 +257,18 @@ impl Node {
         });
     }
 
-    fn start_gossip(&self) {
+    fn start_gossip(&self) -> io::Result<()> {
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let id = Arc::clone(&self.id);
         let neighbors = Arc::clone(&self.neighbors);
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(1));
-            send_syn_to_random_nodes(&gossip_digest, &id, &neighbors);
+        thread::spawn(move || -> io::Result<()> {
+            loop {
+                thread::sleep(Duration::from_secs(1));
+                send_syn_to_random_nodes(&gossip_digest, &id, &neighbors)?;
+            }
         });
+
+        Ok(())
     }
 
     fn start_discovery(&self) {
@@ -626,7 +627,8 @@ impl Node {
                 }
 
                 "SYN" => {
-                    let outdated_nodes = GossipDigest::process(&mut gossip_digest_guard, parts[3], false);
+                    let outdated_nodes =
+                        GossipDigest::process(&mut gossip_digest_guard, parts[3], false);
 
                     // ACK
                     let ack_gossip = GossipDigest::serialize(&gossip_digest_guard);

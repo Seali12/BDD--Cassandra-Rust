@@ -22,10 +22,8 @@ mod tests {
 
     use crate::hash::hash_key;
 
-
     #[test]
     fn assert_hashing_gives_correct_and_valid_value() {
-
         let key: &str = "test";
         let result: Result<usize, io::Error> = hash_key(key);
 

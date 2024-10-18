@@ -83,16 +83,24 @@ impl Frame {
 
 #[cfg(test)]
 mod tests {
-    use std::io::{Cursor, self};
-    use crate::{opcode::OpCode, frame::{Frame, VERSION}};
+    use crate::{
+        frame::{Frame, VERSION},
+        opcode::OpCode,
+    };
+    use std::io::{self, Cursor};
 
-    fn return_frame_and_error_from_reading(data: Vec<u8>) -> (Result<Frame, io::Error>, Option<io::Error>) {
+    fn return_frame_and_error_from_reading(
+        data: Vec<u8>,
+    ) -> (Result<Frame, io::Error>, Option<io::Error>) {
         let mut cursor: Cursor<Vec<u8>> = Cursor::new(data);
-    
+
         let result: Result<Frame, io::Error> = Frame::from_reader(&mut cursor);
-    
-        let error: Option<io::Error> = result.as_ref().err().map(|e| io::Error::new(e.kind(), e.to_string()));
-    
+
+        let error: Option<io::Error> = result
+            .as_ref()
+            .err()
+            .map(|e| io::Error::new(e.kind(), e.to_string()));
+
         (result, error)
     }
 
@@ -139,7 +147,7 @@ mod tests {
         assert!(error.is_none());
 
         let frame: Frame = result.unwrap();
-        
+
         assert_eq!(frame.version, VERSION);
         assert_eq!(frame.flags, 0x00);
         assert_eq!(frame.stream, 1);
@@ -151,11 +159,7 @@ mod tests {
     #[test]
     fn assert_reading_for_frame_with_incomplete_header_is_not_successful() {
         // Header de menos de 9 bytes
-        let data: Vec<u8> = vec![
-            VERSION, 
-            0x00, 
-            0x00
-        ];
+        let data: Vec<u8> = vec![VERSION, 0x00, 0x00];
 
         let (result, error) = return_frame_and_error_from_reading(data);
 
@@ -167,8 +171,8 @@ mod tests {
     fn assert_reading_for_frame_with_incomplete_body_is_not_successful() {
         let data: Vec<u8> = vec![
             VERSION, 0x00, 0x00, 0x01, 0x02, // Header valido
-            0x00, 0x00, 0x00, 0x05, // longitud del body de 5 bytes        
-            0x41, 0x42, // body con 2 bytes en lugar de 5                  
+            0x00, 0x00, 0x00, 0x05, // longitud del body de 5 bytes
+            0x41, 0x42, // body con 2 bytes en lugar de 5
         ];
 
         let (result, error) = return_frame_and_error_from_reading(data);
@@ -182,8 +186,8 @@ mod tests {
         // Datos con un opcode inválido
         let data: Vec<u8> = vec![
             VERSION, 0x00, 0x00, 0x01, 0xFF, // header con opcode inválido
-            0x00, 0x00, 0x00, 0x03,          // length
-            0x41, 0x42, 0x43,                // body              
+            0x00, 0x00, 0x00, 0x03, // length
+            0x41, 0x42, 0x43, // body
         ];
 
         let (result, error) = return_frame_and_error_from_reading(data);
