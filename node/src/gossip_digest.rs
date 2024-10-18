@@ -172,19 +172,23 @@ impl GossipDigest {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap};
+    use std::collections::HashMap;
 
     use crate::gossip_digest::GossipDigest;
 
+    fn assert_correct_digest_information(gossip_digest: &GossipDigest, expected_ip_address: &str, expected_load_information: &str, expected_generation: usize, expected_version: usize) {
+        assert_eq!(gossip_digest.endpoint, expected_ip_address);
+        assert_eq!(gossip_digest.load_information, expected_load_information);
+        assert_eq!(gossip_digest.heartbeat_state.generation, expected_generation);
+        assert_eq!(gossip_digest.heartbeat_state.version, expected_version);
+    }
+
     #[test]
     fn assert_gossip_digest_correct_initialization() {
-        let ip_address: String = "127.0.0.1".to_string();
-        let gossip_digest: GossipDigest = GossipDigest::new(ip_address.clone());
+        let ip_address: &str = "127.0.0.1";
+        let gossip_digest: GossipDigest = GossipDigest::new(ip_address.clone().to_string());
 
-        assert_eq!(gossip_digest.endpoint, ip_address);
-        assert_eq!(gossip_digest.load_information, "");
-        assert_eq!(gossip_digest.heartbeat_state.generation, 0);
-        assert_eq!(gossip_digest.heartbeat_state.version, 0);
+        assert_correct_digest_information(&gossip_digest, ip_address, "", 0, 0);
         assert!(gossip_digest.last_updated.elapsed().as_secs() < 1);
     }
 
@@ -203,7 +207,6 @@ mod tests {
     #[test]
     fn assert_gossip_digest_correct_serialization_with_various_nodes() {
         let mut gossip_map: HashMap<String, GossipDigest> = HashMap::new();
-
         gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         gossip_map.insert("2".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         gossip_map.insert("3".to_string(), GossipDigest::new("127.0.0.1".to_string()));
@@ -228,10 +231,7 @@ mod tests {
 
         let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
 
-        assert_eq!(updated_digest.endpoint, "192.168.1.1");
-        assert_eq!(updated_digest.load_information, "Info");
-        assert_eq!(updated_digest.heartbeat_state.generation, 1);
-        assert_eq!(updated_digest.heartbeat_state.version, 1);
+        assert_correct_digest_information(updated_digest, "192.168.1.1", "Info", 1, 1);
     }
 
     #[test]
@@ -247,10 +247,7 @@ mod tests {
 
         let old_digest: &GossipDigest = gossip_map.get("1").unwrap();
 
-        assert_eq!(old_digest.endpoint, "127.0.0.1");
-        assert_eq!(old_digest.heartbeat_state.generation, 0);
-        assert_eq!(old_digest.heartbeat_state.version, 0);
-        assert!(old_digest.load_information.is_empty());
+        assert_correct_digest_information(old_digest, "127.0.0.1", "", 0, 0);
     }
 
     #[test]
@@ -267,25 +264,13 @@ mod tests {
         assert!(outdated_nodes.is_empty());
 
         let updated_first_digest: &GossipDigest = gossip_map.get("1").unwrap();
-
-        assert_eq!(updated_first_digest.endpoint, "192.168.1.1");
-        assert_eq!(updated_first_digest.load_information, "Info");
-        assert_eq!(updated_first_digest.heartbeat_state.generation, 1);
-        assert_eq!(updated_first_digest.heartbeat_state.version, 1);
+        assert_correct_digest_information(updated_first_digest, "192.168.1.1", "Info", 1, 1);
 
         let updated_second_digest: &GossipDigest = gossip_map.get("2").unwrap();
-
-        assert_eq!(updated_second_digest.endpoint, "192.168.1.1");
-        assert_eq!(updated_second_digest.load_information, "Info");
-        assert_eq!(updated_second_digest.heartbeat_state.generation, 1);
-        assert_eq!(updated_second_digest.heartbeat_state.version, 1);
+        assert_correct_digest_information(updated_second_digest, "192.168.1.1", "Info", 1, 1);
 
         let updated_third_digest: &GossipDigest = gossip_map.get("3").unwrap();
-
-        assert_eq!(updated_third_digest.endpoint, "192.168.1.1");
-        assert_eq!(updated_third_digest.load_information, "Info");
-        assert_eq!(updated_third_digest.heartbeat_state.generation, 1);
-        assert_eq!(updated_third_digest.heartbeat_state.version, 1);
+        assert_correct_digest_information(updated_third_digest, "192.168.1.1", "Info", 1, 1);
     }
 
     #[test]
@@ -302,25 +287,13 @@ mod tests {
         assert_eq!(outdated_nodes, vec!["2".to_string()]);
 
         let updated_first_digest: &GossipDigest = gossip_map.get("1").unwrap();
-
-        assert_eq!(updated_first_digest.endpoint, "192.168.1.1");
-        assert_eq!(updated_first_digest.load_information, "Info");
-        assert_eq!(updated_first_digest.heartbeat_state.generation, 1);
-        assert_eq!(updated_first_digest.heartbeat_state.version, 1);
+        assert_correct_digest_information(updated_first_digest, "192.168.1.1", "Info", 1, 1);
 
         let old_second_digest: &GossipDigest = gossip_map.get("2").unwrap();
-
-        assert_eq!(old_second_digest.endpoint, "127.0.0.1");
-        assert_eq!(old_second_digest.heartbeat_state.generation, 0);
-        assert_eq!(old_second_digest.heartbeat_state.version, 0);
-        assert!(old_second_digest.load_information.is_empty());
+        assert_correct_digest_information(old_second_digest, "127.0.0.1", "", 0, 0);
 
         let updated_third_digest: &GossipDigest = gossip_map.get("3").unwrap();
-
-        assert_eq!(updated_third_digest.endpoint, "192.168.1.1");
-        assert_eq!(updated_third_digest.load_information, "Info");
-        assert_eq!(updated_third_digest.heartbeat_state.generation, 1);
-        assert_eq!(updated_third_digest.heartbeat_state.version, 1);
+        assert_correct_digest_information(updated_third_digest, "192.168.1.1", "Info", 1, 1);
     }
 
     #[test]
@@ -337,24 +310,12 @@ mod tests {
         assert_eq!(outdated_nodes, vec!["1".to_string(), "2".to_string()]);
 
         let old_first_digest: &GossipDigest = gossip_map.get("1").unwrap();
-
-        assert_eq!(old_first_digest.endpoint, "127.0.0.1");
-        assert_eq!(old_first_digest.heartbeat_state.generation, 0);
-        assert_eq!(old_first_digest.heartbeat_state.version, 0);
-        assert!(old_first_digest.load_information.is_empty());
+        assert_correct_digest_information(old_first_digest, "127.0.0.1", "", 0, 0);
 
         let old_second_digest: &GossipDigest = gossip_map.get("2").unwrap();
-
-        assert_eq!(old_second_digest.endpoint, "127.0.0.1");
-        assert_eq!(old_second_digest.heartbeat_state.generation, 0);
-        assert_eq!(old_second_digest.heartbeat_state.version, 0);
-        assert!(old_second_digest.load_information.is_empty());
+        assert_correct_digest_information(old_second_digest, "127.0.0.1", "", 0, 0);
 
         let updated_third_digest: &GossipDigest = gossip_map.get("3").unwrap();
-
-        assert_eq!(updated_third_digest.endpoint, "192.168.1.1");
-        assert_eq!(updated_third_digest.load_information, "Info");
-        assert_eq!(updated_third_digest.heartbeat_state.generation, 1);
-        assert_eq!(updated_third_digest.heartbeat_state.version, 1);
+        assert_correct_digest_information(updated_third_digest, "192.168.1.1", "Info", 1, 1);
     }
 }
