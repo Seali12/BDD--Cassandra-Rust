@@ -28,9 +28,8 @@ use crate::gossip_protocol::{
     handle_ack_message, process_gossip, send_ack2, send_syn_to_random_nodes,
     serialize_gossip_digest,
 };
-use crate::native_protocol::{handle_error, handle_startup, Frame, OpCode};
 
-use murmur3::murmur3_32;
+use lib::{opcode::OpCode, frame::Frame, hash::hash_key};
 use rand::Rng;
 
 const BASE_PORT: usize = 8000;
@@ -392,11 +391,11 @@ impl Node {
         initial_frame: Frame,
     ) -> io::Result<()> {
         let response = match initial_frame.opcode {
-            OpCode::Startup => handle_startup(),
+            OpCode::Startup => Frame::handle_startup(),
             OpCode::Query => {
                 Self::handle_client_query(&initial_frame.body, Arc::clone(&replicator_nodes))
             }
-            _ => handle_error("Unexpected OpCode"),
+            _ => Frame::handle_error("Unexpected OpCode"),
         };
         stream.write_all(&response.to_bytes())?;
 
@@ -406,7 +405,7 @@ impl Node {
                 OpCode::Query => {
                     Self::handle_client_query(&frame.body, Arc::clone(&replicator_nodes))
                 }
-                _ => handle_error("Unexpected OpCode"),
+                _ => Frame::handle_error("Unexpected OpCode"),
             };
             stream.write_all(&response.to_bytes())?;
         }
@@ -450,7 +449,7 @@ impl Node {
 
             if query.contains("origin") {
                 if let Some(value) = values.into_iter().next() {
-                    let id_with_data = Self::hashing(value);
+                    let id_with_data = hash_key(&value).unwrap();
                     println!("ID QUE DIO EL HASH: {}", id_with_data);
                     result_body.extend_from_slice(&(2i32).to_be_bytes());
                     return Self::send_query_to_node(id_with_data, &query, &mut result_body);
@@ -464,7 +463,7 @@ impl Node {
             // PROBAMOS INSERT CON HASH
             match Self::extract_origin_value(&query) {
                 Some(value) => {
-                    let id_with_data = Self::hashing(value);
+                    let id_with_data = hash_key(&value).unwrap();
 
                     println!("ID QUE DIO EL HASH: {}", id_with_data);
                     result_body.extend_from_slice(&(5i32).to_be_bytes());
@@ -487,7 +486,7 @@ impl Node {
             result_body.extend_from_slice(b"SCHEMA_CHANGE");
             return Frame::new(OpCode::Result, result_body);
         } else {
-            return handle_error("Consulta no soportada");
+            return Frame::handle_error("Consulta no soportada");
         }
     }
 
@@ -526,14 +525,14 @@ impl Node {
                 let message = format!("{},{},QUERY,{}", id, 0, query);
                 if let Err(e) = stream.write_all(message.as_bytes()) {
                     eprintln!("Failed to send query to Node {}: {}", id, e);
-                    return handle_error("Failed to send query to Node");
+                    return Frame::handle_error("Failed to send query to Node");
                 }
 
                 let mut buffer = [0; 1024];
                 match stream.read(&mut buffer) {
                     Ok(size) => {
                         if size == 0 {
-                            return handle_error("No response from Node");
+                            return Frame::handle_error("No response from Node");
                         }
 
                         match handle_response(buffer, size, result_body) {
@@ -543,13 +542,13 @@ impl Node {
                     }
                     Err(e) => {
                         eprintln!("Failed to read response from Node {}: {}", id, e);
-                        handle_error("Failed to read response from Node")
+                        Frame::handle_error("Failed to read response from Node")
                     }
                 }
             }
             Err(e) => {
                 eprintln!("Failed to connect to Node {}: {}", id, e);
-                handle_error("Failed to connect to Node ")
+                Frame::handle_error("Failed to connect to Node ")
             }
         }
     }
@@ -585,12 +584,12 @@ impl Node {
                 }
                 Err(e) => {
                     eprintln!("Error executing query locally: {}", e);
-                    handle_error(&format!("Error executing query: {}", e))
+                    Frame::handle_error(&format!("Error executing query: {}", e))
                 }
             },
             Err(e) => {
                 eprintln!("Error parsing query: {}", e);
-                handle_error(&format!("Error parsing query: {}", e))
+                Frame::handle_error(&format!("Error parsing query: {}", e))
             }
         }
     }
@@ -830,29 +829,6 @@ impl Node {
         }
         Ok(())
     }
-
-    // *** FUNCIONES HASHING ***
-
-    fn hashing(value: String) -> usize {
-        let id_data: usize = Self::return_id_with_data(value /*, token_ranges*/);
-        id_data
-    }
-
-    fn return_id_with_data(
-        value: String, /*, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>*/
-    ) -> usize {
-        let hashed_value: usize = Self::hash_key(&value);
-
-        (hashed_value % CANTIDAD_NODOS) + 1
-    }
-
-    fn hash_key(key: &str) -> usize {
-        let mut buffer = Cursor::new(key.as_bytes());
-
-        let hash = murmur3_32(&mut buffer, 0).unwrap();
-
-        hash.try_into().unwrap()
-    }
 }
 
 fn handle_response(
@@ -884,7 +860,7 @@ fn handle_response(
         }
         Err(Frame::new(OpCode::Result, result_body.to_vec()))
     } else {
-        Err(handle_error("Invalid response from Node {}"))
+        Err(Frame::handle_error("Invalid response from Node {}"))
     }
 }
 
