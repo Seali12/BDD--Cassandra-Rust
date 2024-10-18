@@ -12,9 +12,7 @@ fn main() -> io::Result<()> {
     let node_id: String = args[1].to_string();
 
     let node: Node = Node::new(node_id)?;
-
     node.run()?;
-    
     node.manage_input()?;
 
     Ok(())

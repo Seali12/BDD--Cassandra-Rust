@@ -114,13 +114,7 @@ fn order(select: SelectCql, headers: Vec<&str>, records: &mut [Vec<String>]) -> 
 /// Separate the selected records and the print them.
 pub fn execute_select_query(sel: SelectCql) -> GenericResult<String> {
     let file_path = Path::new(&sel.path);
-    let reader = match reader(file_path) {
-        Ok(r) => r,
-        Err(e) => {
-            let error_msg = format!("Error: Tabla no encontrada - {}", e);
-            return Ok(error_msg);
-        }
-    };
+    let reader = reader(file_path)?;
     let mut lines = reader.lines();
     let header_line = lines.next().ok_or(ErrorCql::Error)??;
     let mut result = String::new();

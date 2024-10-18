@@ -60,7 +60,7 @@ impl Drop for ThreadPool {
 }
 
 struct Worker {
-    _id: usize,
+    id: usize,
     thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -80,7 +80,7 @@ impl Worker {
         });
 
         Worker {
-            _id: id,
+            id,
             thread: Some(thread),
         }
     }

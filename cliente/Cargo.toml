@@ -1,8 +1,10 @@
 [package]
-name = "client"
+name = "cliente"
 version = "0.1.0"
 edition = "2021"
 
 [dependencies]
 rand = "0.8"
-lib = { path = "../lib" }
+[[bin]]
+name = "client"
+path = "src/client.rs"
