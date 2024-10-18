@@ -1,6 +1,6 @@
 use std::io;
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub enum OpCode {
     Error = 0x00,
     Startup = 0x01,
