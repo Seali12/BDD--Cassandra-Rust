@@ -50,6 +50,29 @@ impl GossipDigest {
         remote_last_updated: Instant,
         remote_information: String,
     ) {
+        /*
+        if to_modify {
+            gossip_digest
+                .entry(remote_id.to_string())
+                .and_modify(|e| {
+                    e.endpoint.clone_from(&remote_gossip_digest.endpoint);
+                    e.heartbeat_state.generation = remote_gossip_digest.heartbeat_state.generation;
+                    e.heartbeat_state.version = remote_gossip_digest.heartbeat_state.version;
+                    e.last_updated = remote_gossip_digest.last_updated;
+                    e.load_information.clone_from(&remote_gossip_digest.load_information);
+                })
+                .or_insert(Self {
+                    endpoint: remote_gossip_digest.endpoint,
+                    heartbeat_state: HeartBeatState {
+                        generation: remote_gossip_digest.heartbeat_state.generation,
+                        version: remote_gossip_digest.heartbeat_state.version,
+                    },
+                    last_updated: remote_gossip_digest.last_updated,
+                    load_information: remote_gossip_digest.load_information,
+                });
+        }
+        */
+
         if to_modify {
             gossip_digest
                 .entry(remote_id.to_string())
@@ -94,7 +117,25 @@ impl GossipDigest {
             true
         };
 
+        /*
+        let mut remote_gossip_digest: GossipDigest = Self::new(remote_endpoint);
+        remote_gossip_digest.heartbeat_state.generation = remote_generation;
+        remote_gossip_digest.heartbeat_state.version = remote_version;
+        remote_gossip_digest.last_updated = remote_last_updated;
+        remote_gossip_digest.load_information = remote_information;
+
+        */
+
         if should_update {
+            /*
+            Self::update(
+                to_modify,
+                gossip_digest,
+                &remote_id,
+                remote_gossip_digest
+            );
+            */
+
             Self::update(
                 to_modify,
                 gossip_digest,
@@ -131,7 +172,7 @@ impl GossipDigest {
 
 #[cfg(test)]
 mod tests {
-    use std::{collections::HashMap, time::Instant};
+    use std::{collections::HashMap};
 
     use crate::gossip_digest::GossipDigest;
 
@@ -172,5 +213,43 @@ mod tests {
         assert!(serialized.contains("1:127.0.0.1::0:0:0"));
         assert!(serialized.contains("2:127.0.0.1::0:0:0"));
         assert!(serialized.contains("3:127.0.0.1::0:0:0"));
+    }
+
+    #[test]
+    fn assert_gossip_digest_process_with_no_outdated_nodes_and_one_node() {
+        let mut gossip_map: HashMap<String, GossipDigest> = HashMap::new();
+        gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+
+        let serialized_gossip: &str = "1:192.168.1.1:Info:1:1:0";
+
+        let outdated_nodes: Vec<String> = GossipDigest::process(&mut gossip_map, serialized_gossip, true);
+        
+        assert!(outdated_nodes.is_empty());
+
+        let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
+
+        assert_eq!(updated_digest.endpoint, "192.168.1.1");
+        assert_eq!(updated_digest.load_information, "Info");
+        assert_eq!(updated_digest.heartbeat_state.generation, 1);
+        assert_eq!(updated_digest.heartbeat_state.version, 1);
+    }
+
+    #[test]
+    fn assert_gossip_digest_process_with_one_outdated_node_and_one_node() {
+        let mut gossip_map: HashMap<String, GossipDigest> = HashMap::new();
+        gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+
+        let serialized_gossip: &str = "1:192.168.1.1:Old Info:0:0:10";
+
+        let outdated_nodes: Vec<String> = GossipDigest::process(&mut gossip_map, serialized_gossip, true);
+        
+        assert_eq!(outdated_nodes, vec!["1".to_string()]);
+
+        let old_digest: &GossipDigest = gossip_map.get("1").unwrap();
+
+        assert_eq!(old_digest.endpoint, "127.0.0.1");
+        assert_eq!(old_digest.heartbeat_state.generation, 0);
+        assert_eq!(old_digest.heartbeat_state.version, 0);
+        assert!(old_digest.load_information.is_empty());
     }
 }
