@@ -436,6 +436,8 @@ fn parse_value(data: &[u8]) -> io::Result<(String, usize)> {
 
 #[cfg(test)]
 mod tests {
+    use std::io;
+
     use lib::{frame::Frame, opcode::OpCode};
 
     use crate::client::{handle_response, parse_columns, parse_rows, parse_string, parse_value};
@@ -443,9 +445,10 @@ mod tests {
     #[test]
     fn test_frame_to_bytes() {
         let header_size: usize = 9;
-        let body = vec![1, 2, 3];
-        let frame = Frame::new(OpCode::Query, body);
-        let bytes = frame.to_bytes();
+        let body: Vec<u8> = vec![1, 2, 3];
+        let frame: Frame = Frame::new(OpCode::Query, body);
+        let bytes: Vec<u8> = frame.to_bytes();
+
         assert_eq!(bytes.len(), header_size + 3);
         assert_eq!(bytes[0], 0x03);
         assert_eq!(bytes[4], OpCode::Query as u8);
@@ -454,51 +457,67 @@ mod tests {
     #[test]
     fn test_parse_string() {
         //la b trasnforma a bytes
-        let data = vec![0, 6, b'p', b'a', b'r', b's', b'e', b'o'];
-        let result = parse_string(&data);
+        let data: Vec<u8> = vec![0, 6, b'p', b'a', b'r', b's', b'e', b'o'];
+        let result: Result<(String, usize), io::Error> = parse_string(&data);
 
         assert!(result.is_ok());
 
         let (string, len) = result.unwrap();
+
         assert_eq!(string, "parseo");
         assert_eq!(len, 8);
     }
     #[test]
     fn test_parse_value() {
-        let null_data = vec![0xFF, 0xFF, 0xFF, 0xFF];
+        let null_data: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF];
+
         let (null_value, null_len) = parse_value(&null_data).unwrap();
+
         assert_eq!(null_value, "NULL");
         assert_eq!(null_len, 4);
     }
     #[test]
     fn test_handle_response_error() {
-        let mut body = Vec::new();
+        let mut body: Vec<u8> = Vec::new();
+
         body.extend_from_slice(&[0, 0, 0, 4]);
         body.extend_from_slice(b"Test error");
-        let frame = Frame::new(OpCode::Error, body);
+
+        let frame: Frame = Frame::new(OpCode::Error, body);
+        
         assert!(handle_response(frame).is_ok());
     }
 
     #[test]
     fn test_parse_columns() {
-        let mut body = Vec::new();
+        let mut body: Vec<u8> = Vec::new();
+
         body.extend_from_slice(&[0, 0, 0, 2]);
         body.extend_from_slice(&[0, 3, b'c', b'o', b'l', 0, 3, b'v', b'a', b'l']);
-        let mut offset = 0;
-        let result = parse_columns(&body, &mut offset);
+
+        let mut offset: usize = 0;
+
+        let result: Result<(i32, Vec<String>), io::Error> = parse_columns(&body, &mut offset);
+
         assert!(result.is_ok());
+
         let (count, specs) = result.unwrap();
+
         assert_eq!(count, 2);
         assert_eq!(specs, vec!["col", "val"]);
     }
     #[test]
     fn test_parse_rows() {
-        let mut body = Vec::new();
+        let mut body: Vec<u8> = Vec::new();
+
         body.extend_from_slice(&[0, 0, 0, 1]);
         body.extend_from_slice(&[0, 0, 0, 3, b'1', b'2', b'3']);
         body.extend_from_slice(&[0, 0, 0, 3, b'a', b'b', b'c']);
-        let column_specs = vec!["col1".to_string(), "col2".to_string()];
-        let result = parse_rows(&body, 0, column_specs);
+
+        let column_specs: Vec<String> = vec!["col1".to_string(), "col2".to_string()];
+
+        let result: Result<i32, io::Error> = parse_rows(&body, 0, column_specs);
+        
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), 1);
     }
