@@ -134,7 +134,7 @@ impl Client {
                     recv_client.reader.lock().map_err(|e| {
                         io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                     })?;
-
+    
                 match Frame::from_reader(&mut *reader) {
                     Ok(frame) => handle_response(frame)?,
                     Err(e) => {
@@ -142,7 +142,7 @@ impl Client {
                             || e.kind() == io::ErrorKind::ConnectionReset
                         {
                             drop(reader);
-
+    
                             if let Err(reconnect_err) = recv_client.handle_connection_error() {
                                 eprintln!("Failed to reconnect: {}", reconnect_err);
                                 break;
@@ -154,14 +154,14 @@ impl Client {
                     }
                 }
             }
-
+    
             tx.send(()).map_err(|e| {
                 io::Error::new(
                     io::ErrorKind::Other,
                     format!("Error while waiting to send a value: {:?}", e),
                 )
             })?;
-
+    
             Ok(())
         })
     }
@@ -171,31 +171,31 @@ impl Client {
             .stream
             .lock()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
-
+    
         send_query(&mut stream, input)?;
-
+    
         Ok(())
     }
-
+    
     fn manage_command_sending(send_client: Arc<Self>) -> JoinHandle<Result<(), io::Error>> {
         thread::spawn(move || -> io::Result<()> {
             let stdin: io::Stdin = io::stdin();
             let mut stdin_reader: io::StdinLock<'_> = stdin.lock();
-
+    
             loop {
                 let input: String = read_input(&mut stdin_reader)?;
-
+    
                 if input == "x" {
                     break;
                 }
-
+    
                 if let Err(e) = Self::send_command(&send_client, &input) {
                     if handle_send_error(&send_client, e)? {
                         break;
                     }
                 }
             }
-
+    
             Ok(())
         })
     }
@@ -211,11 +211,11 @@ pub fn client_run(port: u16) -> io::Result<()> {
     let (tx, rx) = channel();
 
     let recv_client: Arc<Client> = Arc::clone(&client);
-    let recv_handle: JoinHandle<Result<(), io::Error>> = client.manage_reading(recv_client, tx);
+    let recv_handle: JoinHandle<Result<(), io::Error>> =
+        client.manage_reading(recv_client, tx);
 
     let send_client: Arc<Client> = Arc::clone(&client);
-    let send_handle: JoinHandle<Result<(), io::Error>> =
-        Client::manage_command_sending(send_client);
+    let send_handle: JoinHandle<Result<(), io::Error>> = Client::manage_command_sending(send_client);
 
     rx.recv().map_err(|e| {
         io::Error::new(
@@ -347,12 +347,12 @@ fn handle_result(body: &[u8]) -> io::Result<()> {
     Ok(())
 }
 
-fn parse_rows_result(body: &[u8]) -> io::Result<()> {
+fn parse_rows_result(body: &[u8])->io::Result<()> {
     let mut offset = 4;
     offset += 4;
     let (columns_count, column_specs) = parse_columns(body, &mut offset)?;
-
-    // Sumamos 4 mas al offset antes para compensar por que ahora parse_string lo aumenta una vez
+    
+        // Sumamos 4 mas al offset antes para compensar por que ahora parse_string lo aumenta una vez
     offset += 4;
     // Parse and print rows
     let rows_count = parse_rows(body, offset, column_specs)?;
@@ -365,7 +365,7 @@ fn parse_rows_result(body: &[u8]) -> io::Result<()> {
 }
 
 fn parse_rows(body: &[u8], mut offset: usize, column_specs: Vec<String>) -> Result<i32, io::Error> {
-    let rows_count = i32::from_be_bytes(body[offset..offset + 4].try_into().unwrap());
+    let rows_count = i32::from_be_bytes(body[offset..offset + 4].try_into().map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Slice error: {:?}", e)))?);
     offset += 4;
     for _ in 0..rows_count {
         let mut row_values = Vec::new();
@@ -380,7 +380,7 @@ fn parse_rows(body: &[u8], mut offset: usize, column_specs: Vec<String>) -> Resu
 }
 
 fn parse_columns(body: &[u8], offset: &mut usize) -> Result<(i32, Vec<String>), io::Error> {
-    let columns_count = i32::from_be_bytes(body[*offset..*offset + 4].try_into().unwrap());
+    let columns_count = i32::from_be_bytes(body[*offset..*offset + 4].try_into().map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Slice error: {:?}", e)))?);
     *offset += 4;
     let mut column_specs: Vec<String> = Vec::new();
     for _ in 0..columns_count {
@@ -389,7 +389,7 @@ fn parse_columns(body: &[u8], offset: &mut usize) -> Result<(i32, Vec<String>), 
         column_specs.push(col_name);
     }
     if column_specs.len() == 1 {
-        let error_message = column_specs[0].as_str();
+            let error_message = column_specs[0].as_str();
         if error_message.contains("INVALID_TABLE") {
             println!("Error: {}", ErrorCql::InvalidTable);
             return Ok((0, Vec::new()));
@@ -398,6 +398,7 @@ fn parse_columns(body: &[u8], offset: &mut usize) -> Result<(i32, Vec<String>), 
     println!("{}", column_specs.join(", "));
     Ok((columns_count, column_specs))
 }
+
 
 fn parse_string(data: &[u8]) -> io::Result<(String, usize)> {
     let len: usize = u16::from_be_bytes(
@@ -411,9 +412,13 @@ fn parse_string(data: &[u8]) -> io::Result<(String, usize)> {
 }
 
 fn parse_value(data: &[u8]) -> io::Result<(String, usize)> {
-    let len = i32::from_be_bytes(data[0..4].try_into().unwrap()) as usize;
+    let len: usize = i32::from_be_bytes(
+        data[0..4]
+            .try_into()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Slice error: {:?}", e)))?,
+    ) as usize;
 
-    if data == [255, 255, 255, 255] {
+    if len == 0xFFFFFFFF {
         return Ok(("NULL".to_string(), 4));
     }
 
