@@ -25,8 +25,7 @@ use crate::cql::{
 };
 use crate::gossip_digest::GossipDigest;
 use crate::gossip_protocol::{
-    handle_ack_message, process_gossip, send_ack2, send_syn_to_random_nodes,
-    serialize_gossip_digest,
+    handle_ack_message, send_ack2, send_syn_to_random_nodes,
 };
 
 use lib::{opcode::OpCode, frame::Frame, hash::hash_key};
@@ -627,10 +626,10 @@ impl Node {
                 }
 
                 "SYN" => {
-                    let outdated_nodes = process_gossip(&mut gossip_digest_guard, parts[3], false);
+                    let outdated_nodes = GossipDigest::process(&mut gossip_digest_guard, parts[3], false);
 
                     // ACK
-                    let ack_gossip = serialize_gossip_digest(&gossip_digest_guard);
+                    let ack_gossip = GossipDigest::serialize(&gossip_digest_guard);
                     let response = format!(
                         "{},{},ACK,{}",
                         id, gossip_digest_guard[id].heartbeat_state.version, ack_gossip
@@ -641,20 +640,22 @@ impl Node {
                     let gossip_digest_clone = Arc::clone(gossip_digest);
                     let id_clone = id.to_string();
                     let node_id_clone = node_id.clone();
-                    thread::spawn(move || {
+                    thread::spawn(move || -> io::Result<()> {
                         send_ack2(
                             &gossip_digest_clone,
                             &id_clone,
                             &node_id_clone,
                             outdated_nodes,
-                        );
+                        )?;
+
+                        Ok(())
                     });
                 }
                 "ACK" => {
-                    handle_ack_message(gossip_digest, message);
+                    handle_ack_message(gossip_digest, message)?;
                 }
                 "ACK2" => {
-                    process_gossip(&mut gossip_digest_guard, parts[3], true);
+                    GossipDigest::process(&mut gossip_digest_guard, parts[3], true);
                 }
                 "QUERY" => {
                     let id_clone = id.to_string();
