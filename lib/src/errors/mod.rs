@@ -33,3 +33,5 @@ impl fmt::Display for ErrorCql {
         }
     }
 }
+
+impl Error for ErrorCql {}

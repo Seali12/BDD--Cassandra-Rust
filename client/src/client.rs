@@ -1,4 +1,4 @@
-use lib::{frame::Frame, opcode::OpCode};
+use lib::{frame::Frame, opcode::OpCode, errors::ErrorCql};
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
 use std::{
     convert::TryInto,
@@ -11,8 +11,6 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
-
-use crate::errors::ErrorCql;
 
 const BASE_PORT: u16 = 8000;
 const LOCALHOST: &str = "127.0.0.1";
