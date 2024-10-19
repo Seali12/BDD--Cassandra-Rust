@@ -3,6 +3,7 @@ pub mod gossip_protocol;
 pub mod heartbeat_state;
 pub mod native_protocol;
 pub mod node;
+// Borrar porque está dentro del lib
 pub mod cql {
     pub mod conditions;
     pub mod delete_query;

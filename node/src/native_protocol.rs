@@ -3,6 +3,8 @@ const HEADER_SIZE: usize = 9;
 
 use std::io::{self, Read};
 
+
+// Borrar porque está dentro del lib
 #[derive(Debug, Clone, Copy)]
 pub enum OpCode {
     Error = 0x00,
@@ -17,6 +19,7 @@ pub enum OpCode {
     Execute = 0x0A,
 }
 
+// Borrar porque está dentro del lib
 impl TryFrom<u8> for OpCode {
     type Error = io::Error;
 
@@ -37,6 +40,7 @@ impl TryFrom<u8> for OpCode {
     }
 }
 
+// Borrar porque está dentro del lib
 #[derive(Debug)]
 pub struct Frame {
     version: u8,
@@ -47,6 +51,7 @@ pub struct Frame {
     pub body: Vec<u8>,
 }
 
+// Borrar porque está dentro del lib
 impl Frame {
     pub fn new(opcode: OpCode, body: Vec<u8>) -> Self {
         Frame {
@@ -94,6 +99,7 @@ impl Frame {
     }
 }
 
+// Borrar porque está dentro del lib
 pub fn handle_error(message: &str) -> Frame {
     let mut body = Vec::new();
     body.extend_from_slice(&(0x0000i16).to_be_bytes()); // error code
@@ -102,6 +108,7 @@ pub fn handle_error(message: &str) -> Frame {
     Frame::new(OpCode::Error, body)
 }
 
+// Borrar porque está dentro del lib
 pub fn handle_startup() -> Frame {
     println!("A client has connected!");
     Frame::new(OpCode::Ready, Vec::new())
