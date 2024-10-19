@@ -153,14 +153,14 @@ impl Node {
         
         
         if is_seed_node {
-            node.initialize_with_file_data()?;
+            node.initialize_with_file_data(&id)?;
         }
         
 
         Ok(node)
     }
 
-    fn initialize_with_file_data(&self) -> Result<(), Error> {
+    fn initialize_with_file_data(&self, id: &String) -> Result<(), Error> {
         let current_dir = env::current_dir()?;
         let file_path = current_dir.join("initial_data.txt");
         let file = File::open(file_path)?;
@@ -174,7 +174,7 @@ impl Node {
                     let mut body = query_length.to_be_bytes().to_vec();
                     body.extend_from_slice(&query_bytes);
 
-                    match Self::handle_client_query(&body, Arc::clone(&self.replicator_nodes)) {
+                    match Self::handle_client_query(&body, Arc::clone(&self.replicator_nodes),id) {
                         Frame {
                             opcode: OpCode::Error,
                             body,
@@ -380,7 +380,7 @@ impl Node {
 
         // Es una conexión de cliente
         if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
-            Self::handle_client_connection(&mut stream, Arc::clone(replicator_nodes), frame)
+            Self::handle_client_connection(&mut stream, Arc::clone(replicator_nodes), frame, id)
         } else {
             // Es una conexión de nodo
             let message = String::from_utf8_lossy(&buffer[..size]);
@@ -392,11 +392,12 @@ impl Node {
         stream: &mut TcpStream,
         replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         initial_frame: Frame,
+        id: &String,
     ) -> io::Result<()> {
         let response = match initial_frame.opcode {
             OpCode::Startup => handle_startup(),
             OpCode::Query => {
-                Self::handle_client_query(&initial_frame.body, Arc::clone(&replicator_nodes))
+                Self::handle_client_query(&initial_frame.body, Arc::clone(&replicator_nodes), &id)
             }
             _ => handle_error("Unexpected OpCode"),
         };
@@ -406,7 +407,7 @@ impl Node {
             let frame = Frame::from_reader(stream)?;
             let response = match frame.opcode {
                 OpCode::Query => {
-                    Self::handle_client_query(&frame.body, Arc::clone(&replicator_nodes))
+                    Self::handle_client_query(&frame.body, Arc::clone(&replicator_nodes),id)
                 }
                 _ => handle_error("Unexpected OpCode"),
             };
@@ -438,6 +439,7 @@ impl Node {
     fn handle_client_query(
         body: &[u8],
         replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: &String,
     ) -> Frame {
         let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
         if body.len() < 4 + query_length {
@@ -445,22 +447,28 @@ impl Node {
         }
         let query = String::from_utf8_lossy(&body[4..4 + query_length]).to_string();
         let condition = extract_where_clause(&query);
-        println!("CONDITION: {}", condition);
         let values = extract_values_from_condition(&condition);
-        println!("VALUES SELECT: {:?}", values);
+ 
+        
         if query.contains("SELECT") {
+            let mut result_str= String::new();
             let mut result_body = Vec::new();
-
             if query.contains("origin") && query.contains("date") {
-                if let Some(value) = values.into_iter().next() {
+                let mut index = 0;
+                result_body.extend_from_slice(&(2i32).to_be_bytes());
+                
+                for value in values {
                     let id_with_data = Self::hashing(value);
                     println!("ID QUE DIO EL HASH: {}", id_with_data);
-                    result_body.extend_from_slice(&(2i32).to_be_bytes());
                     let replicators = replicator_nodes.lock().unwrap().clone();
-                    let frame_response =
-                    Self::send_query_to_node(id_with_data, &query, &mut result_body, &replicators);
-                    return frame_response;
+                    let register = Self::send_query_to_node(id_with_data, &query, &replicators, index); // ARGENTI/2'24-10-15 
+                    result_str = result_str + &register;
+                                     
+                    index = index + 1;
                 }
+                
+                let frame_response = Self::handle_response(&result_str, &mut result_body);
+                return frame_response;
             }
             result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
             Frame::new(OpCode::Result, result_body)
@@ -470,20 +478,26 @@ impl Node {
             // PROBAMOS INSERT CON HASH
             match Self::extract_values_insert(&query) {
                 Some(value) => {
-                println!("VALUES INsert: {}", value);
-
                     let id_with_data = Self::hashing(value);
-
-
-                    println!("ID QUE DIO EL HASH: {}", id_with_data);
-                    result_body.extend_from_slice(&(5i32).to_be_bytes());
                     let replicators = replicator_nodes.lock().unwrap().clone();
-                    let frame_response =
-                    Self::send_query_to_node(id_with_data, &query, &mut result_body, &replicators);
+                    // caso de que se debe insertar el nodo en el mismo id que el hash genera
+                    if &id_with_data.to_string() == id {
+                        let frame = Self::handle_response_locally(&query, &mut result_body);
+                        Self::replicate_insert(&query, replicators, &id_with_data.to_string()).unwrap();
+                        return frame;
+                        
+                    }
+                    
+                    println!("ID QUE DIO EL HASH: {}", id_with_data);
+                    result_body.extend_from_slice(&(5i32).to_be_bytes());   
+                    let buffer = Self::send_query_to_node(id_with_data, &query, &replicators, 0);
+                    let frame_response = Self::handle_response(&buffer,  &mut result_body);
+                    
                     Self::replicate_insert(&query, replicators, &id_with_data.to_string()).unwrap();
+                    
                     return frame_response;
                 }
-                None => println!("No se encontró el valor para 'origin'."),
+                None => println!("No se encontro valor."),
             }
             result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind = 1 (Void)
             return Frame::new(OpCode::Result, result_body);
@@ -530,55 +544,41 @@ impl Node {
     
         None
     }
-    
-    
 
-   
-    fn send_query_to_node(id: usize, query: &str, result_body: &mut Vec<u8>, replicator_nodes: &HashMap<String, Vec<String>>) -> Frame {
-        let current_id = std::env::args().nth(1).unwrap().parse::<usize>().unwrap();
-        
-        if id == current_id {
-            return Self::handle_response_locally(query, result_body);
-        }
-        
+    fn send_query_to_node(id: usize, query: &str, replicator_nodes: &HashMap<String, Vec<String>>,index:i32) -> String {
         let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
+        let mut buffer = [0; 1024];  // Buffer para leer los datos de la conexión
+    
         match TcpStream::connect(address) {
             Ok(mut stream) => {
                 let message = format!("{},{},QUERY,{}", id, 0, query);
                 if let Err(e) = stream.write_all(message.as_bytes()) {
                     eprintln!("Failed to send query to Node {}: {}", id, e);
-                    return handle_error("Failed to send query to Node");
+                    return String::new();  // Devolver una cadena vacía en caso de error
                 }
-                Self::read_and_handle_response(&mut stream, result_body)
+                if let Err(e) = stream.read(&mut buffer) {
+                    eprintln!("Failed to read response from Node {}: {}", id, e);
+                    return String::new();  // Devolver una cadena vacía si hay error al leer
+                }
             }
             Err(e) => {
-                if let Some(value) = Self::send_to_replicators(replicator_nodes, id, query, result_body) {
-                    return value;
+                if let Some(replicator_buffer) = Self::send_to_replicators(replicator_nodes, id, query) {
+                    // Convertir el buffer replicado en un String y devolverlo
+                    return String::from_utf8_lossy(&replicator_buffer).to_string();
                 }
                 eprintln!("Failed to connect to Node {} and all its replicators: {}", id, e);
-                handle_error("Failed to connect to Node and its replicators")
+                return String::new();  // Devolver cadena vacía si falla la conexión con el nodo y replicadores
             }
         }
-    }
-    
-    fn read_and_handle_response(stream: &mut TcpStream, result_body: &mut Vec<u8>) -> Frame {
-        let mut buffer = [0; 1024];
-        match stream.read(&mut buffer) {
-            Ok(size) => {
-                if size == 0 {
-                    return handle_error("No response from Node");
-                }
-                Self::handle_response(buffer, size, result_body)
-            }
-            Err(e) => {
-                eprintln!("Failed to read response from Node: {}", e);
-                handle_error("Failed to read response from Node")
-            }
+        let mut result = String::from_utf8_lossy(&buffer).to_string();
+        // para un resultado que se arma de a partes en distintos se toma solo el primer header
+        if index != 0 {
+            result = result.lines().skip(1).collect::<Vec<&str>>().join("\n");
         }
+        result
     }
 
-    fn handle_response(buffer: [u8; 1024], size: usize, result_body: &mut Vec<u8>) -> Frame {
-        let response = String::from_utf8_lossy(&buffer[..size]);
+    fn handle_response(response: &String, result_body: &mut Vec<u8>) -> Frame {    
         let parts: Vec<&str> = response.split(',').collect();
         if parts.len() >= 4 && parts[2] == "QUERY_RESULT" {
             let result = parts[3..].join(",");
@@ -657,7 +657,6 @@ impl Node {
                         eprintln!("Invalid REPLICATE message format");
                     }
                 }
-
                 "SYN" => {
                     let outdated_nodes = process_gossip(&mut gossip_digest_guard, parts[3], false);
 
@@ -739,7 +738,6 @@ impl Node {
     ) {
         let neighbors = neighbors.lock().unwrap().clone();
         let mut node_connections = node_connections.lock().unwrap();
-
         println!("Node {} neighbors: {:?}", id, neighbors);
 
         for node_id in neighbors.iter() {
@@ -885,7 +883,7 @@ impl Node {
         hash.try_into().unwrap()
     }
 
-    fn send_to_replicators(replicator_nodes: &HashMap<String, Vec<String>>, id: usize, query: &str, result_body: &mut Vec<u8>) -> Option<Frame> {
+    fn send_to_replicators(replicator_nodes: &HashMap<String, Vec<String>>, id: usize, query: &str) -> Option<[u8; 1024]> {
         for (node_id, replicators) in replicator_nodes {
             if *node_id == id.to_string() {
                 for replicator in replicators {
@@ -897,12 +895,14 @@ impl Node {
                                 eprintln!("Failed to send query to Node {}: {}", replicator, e);
                                 continue;
                             }
-                            return Some(Self::read_and_handle_response(&mut stream, result_body));
+                            let mut buffer = [0; 1024];
+                            if let Err(e) = stream.read(&mut buffer) {
+                                eprintln!("Failed to read response from Node {}: {}", replicator, e);
+                                continue;
+                            }
+                            return Some(buffer);
                         }
-                        Err(_) => {
-                            continue;
-                        }
-                   
+                        Err(_) => continue,
                     }
                 }
             }
@@ -911,8 +911,6 @@ impl Node {
     }
     
 }
-
-
 
 
 #[cfg(test)]

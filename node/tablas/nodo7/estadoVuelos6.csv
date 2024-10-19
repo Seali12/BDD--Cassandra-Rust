@@ -1,26 +1,14 @@
 flight_number,status,origin,destiny,date
 AA101,on time,Aalborg,Zagreb,2024-10-19
-BB202,delayed,Barcelona,Tokyo,2024-10-19
-MM413,flying,Melbourne,Dubai,2024-10-17
-OO615,on time,Oslo,Singapore,2024-10-16
+HH808,boarding,Helsinki,Berlin,2024-10-18
 RR918,flying,Rio de Janeiro,Mumbai,2024-10-15
-VV422,on time,Vancouver,Vienna,2024-10-15
-WW523,flying,Warsaw,Buenos Aires,2024-10-14
+SS119,landed,Stockholm,Seoul,2024-10-15
 ZZ826,landed,Brasil,San Francisco,2024-10-14
 AA101,on time,Aalborg,Zagreb,2024-10-19
-BB202,delayed,Barcelona,Tokyo,2024-10-19
-MM413,flying,Melbourne,Dubai,2024-10-17
-OO615,on time,Oslo,Singapore,2024-10-16
+HH808,boarding,Helsinki,Berlin,2024-10-18
 RR918,flying,Rio de Janeiro,Mumbai,2024-10-15
-VV422,on time,Vancouver,Vienna,2024-10-15
-WW523,flying,Warsaw,Buenos Aires,2024-10-14
+SS119,landed,Stockholm,Seoul,2024-10-15
 ZZ826,landed,Brasil,San Francisco,2024-10-14
-EE505,landed,Edinburgh,Rome,2024-10-18
-GG707,on time,Geneva,London,2024-10-18
-ZZ826,landed,Zurich,San Francisco,2024-10-14
-EE505,landed,Edinburgh,Rome,2024-10-18
-GG707,on time,Geneva,London,2024-10-18
-ZZ826,landed,Zurich,San Francisco,2024-10-14
 AA101,on time,Aalborg,Zagreb,2024-10-19
 HH808,boarding,Helsinki,Berlin,2024-10-18
 RR918,flying,Rio de Janeiro,Mumbai,2024-10-15
@@ -31,3 +19,19 @@ HH808,boarding,Helsinki,Berlin,2024-10-18
 RR918,flying,Rio de Janeiro,Mumbai,2024-10-15
 SS119,landed,Stockholm,Seoul,2024-10-15
 ZZ826,landed,Brasil,San Francisco,2024-10-14
+AA101,on time,Aalborg,Zagreb,2024-10-19
+HH808,boarding,Helsinki,Berlin,2024-10-18
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-15
+SS119,landed,Stockholm,Seoul,2024-10-15
+ZZ826,landed,Brasil,San Francisco,2024-10-14
+AA101,on time,Aalborg,Zagreb,2024-10-19
+HH808,boarding,Helsinki,Berlin,2024-10-18
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-15
+SS119,landed,Stockholm,Seoul,2024-10-15
+ZZ826,landed,Brasil,San Francisco,2024-10-14
+AA101,on time,Aalborg,Zagreb,2024-10-19
+HH808,boarding,Helsinki,Berlin,2024-10-18
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-15
+SS119,landed,Stockholm,Seoul,2024-10-15
+ZZ826,landed,Brasil,San Francisco,2024-10-14
+UU321,delayed,BOSAMBIQUE,Mexico City,2001-9-11

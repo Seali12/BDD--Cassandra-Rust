@@ -416,25 +416,25 @@ pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
     for c in condition.chars() {
         if c == '\'' {
             in_quotes = !in_quotes;
-
             if !in_quotes && !current_value.is_empty() {
-                // Verificamos si es "origin" o "date" y asignamos el valor
                 if origin.is_empty() {
                     origin = current_value.clone();
                 } else if date.is_empty() {
                     date = current_value.clone();
+                    values.push(format!("{}/{}", origin, date));
+                    origin.clear();
+                    date.clear();
                 }
                 current_value.clear();
             }
         } else if in_quotes {
             current_value.push(c);
+        } else if c == 'O' && condition[condition.chars().position(|ch| ch == c).unwrap()..].starts_with("OR") {
+            origin.clear();
+            date.clear();
         }
     }
 
-    // Si tanto origin como date están definidos, los combinamos
-    if !origin.is_empty() && !date.is_empty() {
-        values.push(format!("{}/{}", origin, date));
-    }
     values
 }
 

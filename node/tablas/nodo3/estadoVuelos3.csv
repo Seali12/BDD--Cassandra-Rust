@@ -1,19 +1,9 @@
 flight_number,status,origin,destiny,date
-GG707,on time,Geneva,London,2024-10-18
-QQ817,on time,Quebec,Bangkok,2024-10-16
-TT220,boarding,Tokyo,Los Angeles,2024-10-15
-YY725,boarding,Yokohama,Lisbon,2024-10-14
-GG707,on time,Geneva,London,2024-10-18
-QQ817,on time,Quebec,Bangkok,2024-10-16
-TT220,boarding,Tokyo,Los Angeles,2024-10-15
-YY725,boarding,Yokohama,Lisbon,2024-10-14
-QQ817,on time,Quebec,Bangkok,2024-10-16
-SS119,landed,Stockholm,Seoul,2024-10-15
-WW523,flying,Warsaw,Buenos Aires,2024-10-14
-ZZ826,landed,Argentina,San Francisco,2024-10-14
-QQ817,on time,Quebec,Bangkok,2024-10-16
-SS119,landed,Stockholm,Seoul,2024-10-15
-WW523,flying,Warsaw,Buenos Aires,2024-10-14
-ZZ826,landed,Argentina,San Francisco,2024-10-14
+KK211,on time,Kyoto,Moscow,2024-10-17
+UU321,delayed,CHINA TOWN,Mexico City,2024-10-25
+KK211,on time,Kyoto,Moscow,2024-10-17
+KK211,on time,Kyoto,Moscow,2024-10-17
+KK211,on time,Kyoto,Moscow,2024-10-17
+KK211,on time,Kyoto,Moscow,2024-10-17
 KK211,on time,Kyoto,Moscow,2024-10-17
 KK211,on time,Kyoto,Moscow,2024-10-17
