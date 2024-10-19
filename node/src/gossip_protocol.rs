@@ -14,6 +14,7 @@ use std::io::Write;
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
+// Borrar esta función porque está en el archivo gossip_digest
 pub fn serialize_gossip_digest(gossip_digest: &HashMap<String, GossipDigest>) -> String {
     gossip_digest
         .iter()
@@ -32,6 +33,7 @@ pub fn serialize_gossip_digest(gossip_digest: &HashMap<String, GossipDigest>) ->
         .join("|")
 }
 
+// Borrar esta función porque está en el archivo gossip_digest
 pub fn process_gossip(
     gossip_digest: &mut HashMap<String, GossipDigest>,
     serialized_gossip: &str,
