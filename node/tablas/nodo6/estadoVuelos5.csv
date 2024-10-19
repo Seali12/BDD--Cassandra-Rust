@@ -1,5 +1,25 @@
-flight_number,status,origin,destiny
-CC303,boarding,Canberra,New York
-FF606,delayed,Frankfurt,Sydney
-UU321,delayed,Utrecht,Mexico City
-ZZ826,landed,Zurich,San Francisco
+flight_number,status,origin,destiny,date
+CC303,boarding,Canberra,New York,2024-10-19
+FF606,delayed,Frankfurt,Sydney,2024-10-18
+UU321,delayed,Utrecht,Mexico City,2024-10-15
+ZZ826,landed,Zurich,San Francisco,2024-10-14
+CC303,boarding,Canberra,New York,2024-10-19
+FF606,delayed,Frankfurt,Sydney,2024-10-18
+UU321,delayed,Utrecht,Mexico City,2024-10-15
+ZZ826,landed,Zurich,San Francisco,2024-10-14
+DD404,flying,Dublin,Paris,2024-10-19
+KK211,on time,Kyoto,Moscow,2024-10-17
+NN514,boarding,Nairobi,Amsterdam,2024-10-16
+PP716,delayed,Prague,Hong Kong,2024-10-16
+YY725,boarding,Yokohama,Lisbon,2024-10-14
+DD404,flying,Dublin,Paris,2024-10-19
+KK211,on time,Kyoto,Moscow,2024-10-17
+NN514,boarding,Nairobi,Amsterdam,2024-10-16
+PP716,delayed,Prague,Hong Kong,2024-10-16
+YY725,boarding,Yokohama,Lisbon,2024-10-14
+DD404,flying,Dublin,Paris,2024-10-19
+FF606,delayed,Frankfurt,Sydney,2024-10-18
+ZZ826,landed,Peru,San Francisco,2024-10-14
+DD404,flying,Dublin,Paris,2024-10-19
+FF606,delayed,Frankfurt,Sydney,2024-10-18
+ZZ826,landed,Peru,San Francisco,2024-10-14

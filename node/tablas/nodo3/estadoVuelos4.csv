@@ -1,3 +1,13 @@
-flight_number,status,origin,destiny
-DD404,flying,Dublin,Paris
-II909,flying,Istanbul,Madrid
+flight_number,status,origin,destiny,date
+DD404,flying,Dublin,Paris,2024-10-19
+II909,flying,Istanbul,Madrid,2024-10-17
+DD404,flying,Dublin,Paris,2024-10-19
+II909,flying,Istanbul,Madrid,2024-10-17
+II909,flying,Istanbul,Madrid,2024-10-17
+OO615,on time,Oslo,Singapore,2024-10-16
+II909,flying,Istanbul,Madrid,2024-10-17
+OO615,on time,Oslo,Singapore,2024-10-16
+CC303,boarding,Canberra,New York,2024-10-19
+MM413,flying,Melbourne,Dubai,2024-10-17
+CC303,boarding,Canberra,New York,2024-10-19
+MM413,flying,Melbourne,Dubai,2024-10-17

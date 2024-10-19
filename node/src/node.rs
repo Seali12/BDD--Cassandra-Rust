@@ -445,12 +445,13 @@ impl Node {
         }
         let query = String::from_utf8_lossy(&body[4..4 + query_length]).to_string();
         let condition = extract_where_clause(&query);
+        println!("CONDITION: {}", condition);
         let values = extract_values_from_condition(&condition);
-
+        println!("VALUES SELECT: {:?}", values);
         if query.contains("SELECT") {
             let mut result_body = Vec::new();
 
-            if query.contains("origin") {
+            if query.contains("origin") && query.contains("date") {
                 if let Some(value) = values.into_iter().next() {
                     let id_with_data = Self::hashing(value);
                     println!("ID QUE DIO EL HASH: {}", id_with_data);
@@ -467,9 +468,12 @@ impl Node {
             let mut result_body = Vec::new();
 
             // PROBAMOS INSERT CON HASH
-            match Self::extract_origin_value(&query) {
+            match Self::extract_values_insert(&query) {
                 Some(value) => {
+                println!("VALUES INsert: {}", value);
+
                     let id_with_data = Self::hashing(value);
+
 
                     println!("ID QUE DIO EL HASH: {}", id_with_data);
                     result_body.extend_from_slice(&(5i32).to_be_bytes());
@@ -497,7 +501,7 @@ impl Node {
     }
 
     // para sacar el valor que va a ir a origin osea el aeropuerto del insert
-    fn extract_origin_value(query: &str) -> Option<String> {
+    fn extract_values_insert(query: &str) -> Option<String> {
         // Buscar la sección después de 'VALUES'
         if let Some(values_pos) = query.to_uppercase().find("VALUES") {
             // Extraer los valores entre paréntesis
@@ -505,18 +509,29 @@ impl Node {
             if let Some(start_pos) = values_section.find('(') {
                 if let Some(end_pos) = values_section.find(')') {
                     let values_str = &values_section[start_pos + 1..end_pos];
-
+    
                     // Dividir los valores por comas y eliminar espacios
                     let values: Vec<&str> = values_str.split(',').map(|v| v.trim()).collect();
-
-                    // El valor de 'origin' siempre está en la tercera posición (índice 2)
-                    return values.get(2).map(|&v| v.trim_matches('\'').to_string());
+    
+                    // Verificar que hay al menos cinco valores (para 'origin' y 'date')
+                    if values.len() >= 5 {
+                        // Extraer 'origin' de la tercera posición (índice 2)
+                        let origin = values[2].trim_matches('\'');
+    
+                        // Extraer 'date' de la quinta posición (índice 4)
+                        let date = values[4].trim_matches('\'');
+    
+                        // Combinar origin/date en un string
+                        return Some(format!("{}/{}", origin, date));
+                    }
                 }
             }
         }
-
+    
         None
     }
+    
+    
 
    
     fn send_query_to_node(id: usize, query: &str, result_body: &mut Vec<u8>, replicator_nodes: &HashMap<String, Vec<String>>) -> Frame {
@@ -537,26 +552,8 @@ impl Node {
                 Self::read_and_handle_response(&mut stream, result_body)
             }
             Err(e) => {
-                for (node_id, replicators) in replicator_nodes {
-                    if *node_id == id.to_string() {
-                        for replicator in replicators {
-                            let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + replicator.parse::<usize>().unwrap_or(0));
-                            match TcpStream::connect(address) {
-                                Ok(mut stream) => {
-                                    let message = format!("{},{},QUERY,{}", id, 0, query);
-                                    if let Err(e) = stream.write_all(message.as_bytes()) {
-                                        eprintln!("Failed to send query to Node {}: {}", replicator, e);
-                                        continue;
-                                    }
-                                    return Self::read_and_handle_response(&mut stream, result_body);
-                                }
-                                Err(_) => {
-                                    continue;
-                                }
-                               
-                            }
-                        }
-                    }
+                if let Some(value) = Self::send_to_replicators(replicator_nodes, id, query, result_body) {
+                    return value;
                 }
                 eprintln!("Failed to connect to Node {} and all its replicators: {}", id, e);
                 handle_error("Failed to connect to Node and its replicators")
@@ -887,7 +884,34 @@ impl Node {
 
         hash.try_into().unwrap()
     }
+
+    fn send_to_replicators(replicator_nodes: &HashMap<String, Vec<String>>, id: usize, query: &str, result_body: &mut Vec<u8>) -> Option<Frame> {
+        for (node_id, replicators) in replicator_nodes {
+            if *node_id == id.to_string() {
+                for replicator in replicators {
+                    let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + replicator.parse::<usize>().unwrap_or(0));
+                    match TcpStream::connect(address) {
+                        Ok(mut stream) => {
+                            let message = format!("{},{},QUERY,{}", id, 0, query);
+                            if let Err(e) = stream.write_all(message.as_bytes()) {
+                                eprintln!("Failed to send query to Node {}: {}", replicator, e);
+                                continue;
+                            }
+                            return Some(Self::read_and_handle_response(&mut stream, result_body));
+                        }
+                        Err(_) => {
+                            continue;
+                        }
+                   
+                    }
+                }
+            }
+        }
+        None
+    }
+    
 }
+
 
 
 

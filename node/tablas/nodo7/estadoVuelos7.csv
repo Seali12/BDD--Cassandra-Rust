@@ -1,4 +1,25 @@
-flight_number,status,origin,destiny
-HH808,boarding,Helsinki,Berlin
-NN514,boarding,Nairobi,Amsterdam
-ZZ826,landed,Argentina,San Francisco
+flight_number,status,origin,destiny,date
+HH808,boarding,Helsinki,Berlin,2024-10-18
+NN514,boarding,Nairobi,Amsterdam,2024-10-16
+ZZ826,landed,Argentina,San Francisco,2024-10-14
+HH808,boarding,Helsinki,Berlin,2024-10-18
+NN514,boarding,Nairobi,Amsterdam,2024-10-16
+ZZ826,landed,Argentina,San Francisco,2024-10-14
+CC303,boarding,Canberra,New York,2024-10-19
+HH808,boarding,Helsinki,Berlin,2024-10-18
+LL312,landed,Lima,Toronto,2024-10-17
+TT220,boarding,Tokyo,Los Angeles,2024-10-15
+UU321,delayed,Utrecht,Mexico City,2024-10-15
+CC303,boarding,Canberra,New York,2024-10-19
+HH808,boarding,Helsinki,Berlin,2024-10-18
+LL312,landed,Lima,Toronto,2024-10-17
+TT220,boarding,Tokyo,Los Angeles,2024-10-15
+UU321,delayed,Utrecht,Mexico City,2024-10-15
+BB202,delayed,Barcelona,Tokyo,2024-10-19
+LL312,landed,Lima,Toronto,2024-10-17
+QQ817,on time,Quebec,Bangkok,2024-10-16
+UU321,delayed,Utrecht,Mexico City,2024-10-15
+BB202,delayed,Barcelona,Tokyo,2024-10-19
+LL312,landed,Lima,Toronto,2024-10-17
+QQ817,on time,Quebec,Bangkok,2024-10-16
+UU321,delayed,Utrecht,Mexico City,2024-10-15

@@ -410,13 +410,20 @@ pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
     let mut values = Vec::new();
     let mut in_quotes = false;
     let mut current_value = String::new();
+    let mut origin = String::new();
+    let mut date = String::new();
 
     for c in condition.chars() {
         if c == '\'' {
             in_quotes = !in_quotes;
 
             if !in_quotes && !current_value.is_empty() {
-                values.push(current_value.clone());
+                // Verificamos si es "origin" o "date" y asignamos el valor
+                if origin.is_empty() {
+                    origin = current_value.clone();
+                } else if date.is_empty() {
+                    date = current_value.clone();
+                }
                 current_value.clear();
             }
         } else if in_quotes {
@@ -424,8 +431,13 @@ pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
         }
     }
 
+    // Si tanto origin como date están definidos, los combinamos
+    if !origin.is_empty() && !date.is_empty() {
+        values.push(format!("{}/{}", origin, date));
+    }
     values
 }
+
 
 pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     let lines: Vec<&str> = data.split('\n').collect();

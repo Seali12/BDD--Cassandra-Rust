@@ -1,3 +1,19 @@
-flight_number,status,origin,destiny
-KK211,on time,Kyoto,Moscow
-ZZ826,landed,Rusia,San Francisco
+flight_number,status,origin,destiny,date
+KK211,on time,Kyoto,Moscow,2024-10-17
+ZZ826,landed,Rusia,San Francisco,2024-10-14
+KK211,on time,Kyoto,Moscow,2024-10-17
+ZZ826,landed,Rusia,San Francisco,2024-10-14
+JJ110,delayed,Jakarta,Cairo,2024-10-17
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-15
+VV422,on time,Vancouver,Vienna,2024-10-15
+ZZ826,landed,Rusia,San Francisco,2024-10-14
+JJ110,delayed,Jakarta,Cairo,2024-10-17
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-15
+VV422,on time,Vancouver,Vienna,2024-10-15
+ZZ826,landed,Rusia,San Francisco,2024-10-14
+GG707,on time,Geneva,London,2024-10-18
+PP716,delayed,Prague,Hong Kong,2024-10-16
+TT220,boarding,Tokyo,Los Angeles,2024-10-15
+GG707,on time,Geneva,London,2024-10-18
+PP716,delayed,Prague,Hong Kong,2024-10-16
+TT220,boarding,Tokyo,Los Angeles,2024-10-15
