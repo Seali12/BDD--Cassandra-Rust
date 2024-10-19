@@ -53,6 +53,10 @@ pub fn process_gossip(
             let remote_last_updated =
                 Instant::now() - Duration::from_secs(info_parts[5].parse::<u64>().unwrap_or(0));
 
+                
+            // gossip_digest {endpoint: "127.0.0.1", generation: 0, version: 0, last_updated: now, load_information: ""}
+            // gossip_digest remote {endpoint: "192.168.1.1, generation: 0, version: 0, last_updated: 10, load_information: Old Info"}
+
             let should_update = if let Some(existing_digest) = gossip_digest.get(&remote_id) {
                 remote_generation > existing_digest.heartbeat_state.generation
                     || (remote_generation == existing_digest.heartbeat_state.generation
@@ -184,45 +188,6 @@ pub fn send_ack2(
     Ok(())
 }
 
-pub fn send_syn_to_random_nodes(
-    gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-    id: &str,
-    neighbors: &Arc<Mutex<Vec<String>>>,
-) -> io::Result<()> {
-    let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
-        gossip_digest
-            .lock()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
-
-    let serialized_gossip: String = serialize_gossip_digest(&gossip_digest_guard);
-
-    let neighbors: Vec<String> = neighbors
-        .lock()
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
-        .clone();
-
-    drop(gossip_digest_guard);
-
-    let available_neighbors: Vec<String> = neighbors
-        .into_iter()
-        .filter(|node_id| node_id != id)
-        .collect();
-
-    // Seleccionar hasta 3 nodos aleatorios
-    let mut rng: rand::prelude::ThreadRng = rand::thread_rng();
-
-    let selected_nodes: Vec<String> = available_neighbors
-        .choose_multiple(&mut rng, 3.min(available_neighbors.len()))
-        .cloned()
-        .collect();
-
-    for node_id in selected_nodes {
-        let _ = send_syn_to_node(gossip_digest, id, &node_id, &serialized_gossip);
-    }
-
-    Ok(())
-}
-
 fn read_from_stream(
     mut stream: TcpStream,
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
@@ -280,4 +245,106 @@ fn send_syn_to_node(
     read_from_stream(stream, gossip_digest, node_id)?;
 
     Ok(())
+}
+
+pub fn send_syn_to_random_nodes(
+    gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
+    id: &str,
+    neighbors: &Arc<Mutex<Vec<String>>>,
+) -> io::Result<()> {
+    let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
+        gossip_digest
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
+
+    let serialized_gossip: String = serialize_gossip_digest(&gossip_digest_guard);
+
+    let neighbors: Vec<String> = neighbors
+        .lock()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
+        .clone();
+
+    drop(gossip_digest_guard);
+
+    let available_neighbors: Vec<String> = neighbors
+        .into_iter()
+        .filter(|node_id| node_id != id)
+        .collect();
+
+    // Seleccionar hasta 3 nodos aleatorios
+    let mut rng: rand::prelude::ThreadRng = rand::thread_rng();
+
+    let selected_nodes: Vec<String> = available_neighbors
+        .choose_multiple(&mut rng, 3.min(available_neighbors.len()))
+        .cloned()
+        .collect();
+
+    for node_id in selected_nodes {
+        let _ = send_syn_to_node(gossip_digest, id, &node_id, &serialized_gossip);
+    }
+
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+
+    fn assert_correct_digest_information(gossip_digest: &GossipDigest, expected_ip_address: &str, expected_load_information: &str, expected_generation: usize, expected_version: usize) {
+        assert_eq!(gossip_digest.endpoint, expected_ip_address);
+        assert_eq!(gossip_digest.load_information, expected_load_information);
+        assert_eq!(gossip_digest.heartbeat_state.generation, expected_generation);
+        assert_eq!(gossip_digest.heartbeat_state.version, expected_version);
+    }
+    
+    #[test]
+    fn assert_node_handles_ack_message_and_updates_gossip_digest_information() {
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::new(Mutex::new(HashMap::new()));
+        
+        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
+        {
+            let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
+            gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        }
+
+        let message: &str = "1,5,ACK,1:192.168.1.1:Info:1:1:0";
+
+        let result: Result<(), io::Error> = handle_ack_message(&gossip_digest, message);
+
+        assert!(result.is_ok());
+
+        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
+        {
+            let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
+            let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
+
+            assert_correct_digest_information(updated_digest, "192.168.1.1", "Info", 1, 1);
+        }
+    }
+
+    #[test]
+    fn assert_node_handles_ack_message_and_does_not_update_gossip_digest_information() {
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::new(Mutex::new(HashMap::new()));
+        
+        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
+        {
+            let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
+            gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        }
+
+        let message: &str = "1,30,ACK,1:192.168.1.1:Old Info:0:0:10";
+
+        let result: Result<(), io::Error> = handle_ack_message(&gossip_digest, message);
+
+        assert!(result.is_ok());
+
+        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
+        {
+            let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
+            let old_digest: &GossipDigest = gossip_map.get("1").unwrap();
+            
+            assert_correct_digest_information(old_digest, "127.0.0.1", "", 0, 0);
+        }
+    }
 }
