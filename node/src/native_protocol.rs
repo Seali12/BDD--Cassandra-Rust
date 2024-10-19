@@ -3,7 +3,6 @@ const HEADER_SIZE: usize = 9;
 
 use std::io::{self, Read};
 
-
 // Borrar porque está dentro del lib
 #[derive(Debug, Clone, Copy)]
 pub enum OpCode {

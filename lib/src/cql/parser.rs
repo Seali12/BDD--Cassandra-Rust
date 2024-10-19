@@ -418,9 +418,9 @@ pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
             in_quotes = !in_quotes;
             if !in_quotes && !current_value.is_empty() {
                 if origin.is_empty() {
-                    origin = current_value.clone();
+                    origin.clone_from(&current_value);
                 } else if date.is_empty() {
-                    date = current_value.clone();
+                    date.clone_from(&current_value);
                     values.push(format!("{}/{}", origin, date));
                     origin.clear();
                     date.clear();
@@ -429,7 +429,9 @@ pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
             }
         } else if in_quotes {
             current_value.push(c);
-        } else if c == 'O' && condition[condition.chars().position(|ch| ch == c).unwrap()..].starts_with("OR") {
+        } else if c == 'O'
+            && condition[condition.chars().position(|ch| ch == c).unwrap()..].starts_with("OR")
+        {
             origin.clear();
             date.clear();
         }
@@ -437,7 +439,6 @@ pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
 
     values
 }
-
 
 pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     let lines: Vec<&str> = data.split('\n').collect();

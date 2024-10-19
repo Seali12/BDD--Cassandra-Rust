@@ -19,7 +19,7 @@ impl GossipDigest {
         }
     }
 
-    /* 
+    /*
     pub fn serialize(gossip_digest: &HashMap<String, Self>) -> String {
         gossip_digest
             .iter()
@@ -196,11 +196,11 @@ mod tests {
     fn assert_gossip_digest_correct_serialization_with_1_node() {
         let mut gossip_map: HashMap<String, GossipDigest> = HashMap::new();
         gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
-        
+
         let serialized: String = GossipDigest::serialize(&gossip_map);
 
         println!("{:?}", serialized);
-        
+
         assert_eq!(serialized, "1:127.0.0.1::0:0:0");
     }
 
@@ -210,7 +210,7 @@ mod tests {
         gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         gossip_map.insert("2".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         gossip_map.insert("3".to_string(), GossipDigest::new("127.0.0.1".to_string()));
-        
+
         let serialized: String = GossipDigest::serialize(&gossip_map);
 
         assert!(serialized.contains("1:127.0.0.1::0:0:0"));
@@ -226,7 +226,7 @@ mod tests {
         let serialized_gossip: &str = "1:192.168.1.1:Info:1:1:0";
 
         let outdated_nodes: Vec<String> = GossipDigest::process(&mut gossip_map, serialized_gossip, true);
-        
+
         assert!(outdated_nodes.is_empty());
 
         let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
@@ -242,7 +242,7 @@ mod tests {
         let serialized_gossip: &str = "1:192.168.1.1:Old Info:0:0:10";
 
         let outdated_nodes: Vec<String> = GossipDigest::process(&mut gossip_map, serialized_gossip, true);
-        
+
         assert_eq!(outdated_nodes, vec!["1".to_string()]);
 
         let old_digest: &GossipDigest = gossip_map.get("1").unwrap();
@@ -260,7 +260,7 @@ mod tests {
         let serialized_gossip: &str = "1:192.168.1.1:Info:1:1:0|2:192.168.1.1:Info:1:1:0|3:192.168.1.1:Info:1:1:0";
 
         let outdated_nodes: Vec<String> = GossipDigest::process(&mut gossip_map, serialized_gossip, true);
-   
+
         assert!(outdated_nodes.is_empty());
 
         let updated_first_digest: &GossipDigest = gossip_map.get("1").unwrap();
@@ -283,7 +283,7 @@ mod tests {
         let serialized_gossip: &str = "1:192.168.1.1:Info:1:1:0|2:192.168.1.1:Old Info:0:0:10|3:192.168.1.1:Info:1:1:0";
 
         let outdated_nodes: Vec<String> = GossipDigest::process(&mut gossip_map, serialized_gossip, true);
-   
+
         assert_eq!(outdated_nodes, vec!["2".to_string()]);
 
         let updated_first_digest: &GossipDigest = gossip_map.get("1").unwrap();
@@ -306,7 +306,7 @@ mod tests {
         let serialized_gossip: &str = "1:192.168.1.1:Old Info:0:0:10|2:192.168.1.1:Old Info:0:0:10|3:192.168.1.1:Info:1:1:0";
 
         let outdated_nodes: Vec<String> = GossipDigest::process(&mut gossip_map, serialized_gossip, true);
-   
+
         assert_eq!(outdated_nodes, vec!["1".to_string(), "2".to_string()]);
 
         let old_first_digest: &GossipDigest = gossip_map.get("1").unwrap();

@@ -484,7 +484,7 @@ mod tests {
         body.extend_from_slice(b"Test error");
 
         let frame: Frame = Frame::new(OpCode::Error, body);
-        
+
         assert!(handle_response(frame).is_ok());
     }
 
@@ -517,7 +517,7 @@ mod tests {
         let column_specs: Vec<String> = vec!["col1".to_string(), "col2".to_string()];
 
         let result: Result<i32, io::Error> = parse_rows(&body, 0, column_specs);
-        
+
         assert!(result.is_ok());
         assert_eq!(result.unwrap(), 1);
     }
