@@ -943,4 +943,10 @@ mod tests {
         assert_eq!(error.kind(), InvalidData);
         assert_eq!(error.to_string(), "Node id is not valid");
     }
+    #[test]
+    fn test_hashing() {
+        let value = "test_key".to_string();
+        let result = Node::hashing(value);
+        assert!(result >= 1 && result <= 8);
+    }
 }
