@@ -31,7 +31,7 @@ use crate::gossip_protocol::{
 use crate::native_protocol::{handle_error, handle_startup, Frame, OpCode};
 
 use murmur3::murmur3_32;
-use rand::Rng;
+use rand::{rngs::ThreadRng, Rng};
 
 const BASE_PORT: usize = 8000;
 const CANTIDAD_NODOS: usize = 8;
@@ -43,7 +43,7 @@ static BASE_IP_ADDRESS: &str = "127.0.0.1";
 /// between nodes. data is the one that a node receives from another one
 /// and stores. gossip_digest contains the information that is going to
 /// be shared in gossip.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Node {
     pub id: Arc<String>,
     pub listener: Arc<TcpListener>,
@@ -125,7 +125,7 @@ impl Node {
         } else {
             initial_neighbors.push("1".to_string()); // seed
             initial_neighbors.push(id.clone()); // el mismo
-            let mut rng = rand::thread_rng();
+            let mut rng: ThreadRng = rand::thread_rng();
             while initial_neighbors.len() < 4 {
                 let rand = rng.gen_range(2..=8).to_string();
                 if !initial_neighbors.contains(&rand)
@@ -931,16 +931,188 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
-    use crate::node::Node;
-    use std::io::{Error, ErrorKind::InvalidData};
+    use crate::{gossip_digest::GossipDigest, node::{Node, BASE_IP_ADDRESS, BASE_PORT}};
+    use std::{collections::HashMap, io::{Error, ErrorKind::InvalidData}, sync::{Arc, Mutex, MutexGuard}};
+
+    // replicators
+    // inicializacion con archivo
 
     #[test]
-    fn assert_node_with_invalid_id_is_not_created() {
+    fn assert_seed_node_is_created_successfully() {
+        let id: usize = 1;
+        let node_result: Result<Node, Error> = Node::new(id.to_string());
+
+        assert!(node_result.is_ok());
+
+        let node: Node = node_result.unwrap();
+        assert_eq!(*node.id, id.to_string());
+
+        let ip_address: String = node.listener.local_addr().unwrap().to_string();
+
+        assert_eq!(ip_address, format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id));
+
+        assert!(node.is_seed_node);
+
+        {
+            let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = node.clone().gossip_digest;
+
+            let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
+
+            let gossip_digest_first_node: &GossipDigest = gossip_digest_guard.get(&id.to_string()).unwrap();
+
+            assert_eq!(gossip_digest_first_node.endpoint, "127.0.0.1".to_string());
+            assert_eq!(gossip_digest_first_node.heartbeat_state.generation, 0);
+            assert_eq!(gossip_digest_first_node.heartbeat_state.version, 0);
+            assert_eq!(gossip_digest_first_node.load_information, "");
+        }
+
+        {
+            let neighbors: MutexGuard<'_, Vec<String>> = node.neighbors.lock().unwrap();
+
+            assert!(neighbors.contains(&"1".to_string()));
+            assert!(neighbors.contains(&id.to_string()));
+            assert_eq!(neighbors.len(), 4);
+        }
+
+        {
+            let neighbors: MutexGuard<'_, Vec<String>> = node.neighbors.lock().unwrap();
+
+            assert!(neighbors.contains(&"1".to_string()));
+            assert!(neighbors.contains(&"2".to_string()));
+            assert!(neighbors.contains(&"3".to_string()));
+            assert!(neighbors.contains(&"4".to_string()));
+            assert!(neighbors.contains(&"5".to_string()));
+            assert!(neighbors.contains(&"6".to_string()));
+            assert!(neighbors.contains(&"7".to_string()));
+            assert!(neighbors.contains(&"8".to_string()));
+            assert_eq!(neighbors.len(), 8);
+        }
+
+        {
+            let node_connections: MutexGuard<'_, HashMap<String, Vec<String>>> = node.node_connections.lock().unwrap();
+
+            assert_eq!(node_connections.len(), 8);
+
+            let active_connections_node_1: Option<&Vec<String>> = node_connections.get("1");
+            let active_connections_node_2: Option<&Vec<String>> = node_connections.get("2");
+            let active_connections_node_3: Option<&Vec<String>> = node_connections.get("3");
+            let active_connections_node_4: Option<&Vec<String>> = node_connections.get("4");
+            let active_connections_node_5: Option<&Vec<String>> = node_connections.get("5");
+            let active_connections_node_6: Option<&Vec<String>> = node_connections.get("6");
+            let active_connections_node_7: Option<&Vec<String>> = node_connections.get("7");
+            let active_connections_node_8: Option<&Vec<String>> = node_connections.get("8");
+
+            assert!(active_connections_node_1.is_some());
+            assert!(active_connections_node_2.is_some());
+            assert!(active_connections_node_3.is_some());
+            assert!(active_connections_node_4.is_some());
+            assert!(active_connections_node_5.is_some());
+            assert!(active_connections_node_6.is_some());
+            assert!(active_connections_node_7.is_some());
+            assert!(active_connections_node_8.is_some());
+
+            assert!(active_connections_node_1.unwrap().is_empty());
+            assert!(active_connections_node_2.unwrap().is_empty());
+            assert!(active_connections_node_3.unwrap().is_empty());
+            assert!(active_connections_node_4.unwrap().is_empty());
+            assert!(active_connections_node_5.unwrap().is_empty());
+            assert!(active_connections_node_6.unwrap().is_empty());
+            assert!(active_connections_node_7.unwrap().is_empty());
+            assert!(active_connections_node_8.unwrap().is_empty());
+        }
+
+        println!("{:?}", node);
+
+        assert!(false);
+
+        /*
+        let node = Node::new("4".to_string()).unwrap();
+        let replicators = node.replicator_nodes.lock().unwrap();
+        assert_eq!(replicators.len(), 8); // Debería tener replicadores para los nodos 1 a 8
+        */
+    }
+
+    // replicators
+    // inicializacion con archivo
+
+    #[test]
+    fn assert_node_not_seed_is_created_successfully() {
+        let id: usize = 3;
+        let node_result: Result<Node, Error> = Node::new(id.to_string());
+
+        assert!(node_result.is_ok());
+
+        let node: Node = node_result.unwrap();
+        assert_eq!(*node.id, id.to_string());
+
+        let ip_address: String = node.listener.local_addr().unwrap().to_string();
+
+        assert_eq!(ip_address, format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id));
+
+        assert!(!node.is_seed_node);
+
+        {
+            let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = node.clone().gossip_digest;
+
+            let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
+
+            let gossip_digest_third_node: &GossipDigest = gossip_digest_guard.get(&id.to_string()).unwrap();
+
+            assert_eq!(gossip_digest_third_node.endpoint, "127.0.0.3".to_string());
+            assert_eq!(gossip_digest_third_node.heartbeat_state.generation, 0);
+            assert_eq!(gossip_digest_third_node.heartbeat_state.version, 0);
+            assert_eq!(gossip_digest_third_node.load_information, "");
+        }
+
+        {
+            let neighbors: MutexGuard<'_, Vec<String>> = node.neighbors.lock().unwrap();
+
+            assert!(neighbors.contains(&"1".to_string()));
+            assert!(neighbors.contains(&id.to_string()));
+            assert_eq!(neighbors.len(), 4);
+        }
+
+        {
+            let node_connections: MutexGuard<'_, HashMap<String, Vec<String>>> = node.node_connections.lock().unwrap();
+
+            assert_eq!(node_connections.len(), 8);
+
+            let active_connections_of_node: &Vec<String> = node_connections.get(&id.to_string()).unwrap();
+
+            assert_eq!(active_connections_of_node.len(), 2);
+            assert!(node_connections.get(&active_connections_of_node[0]).is_some());
+            assert!(node_connections.get(&active_connections_of_node[1]).is_some());
+
+            let active_connections_of_first_neighbor_node: String = node_connections.get(&active_connections_of_node[0]).unwrap()[0].clone();
+            let active_connections_of_second_neighbor_node: String = node_connections.get(&active_connections_of_node[1]).unwrap()[0].clone();
+
+            assert_eq!(active_connections_of_first_neighbor_node, id.to_string());
+            assert_eq!(active_connections_of_second_neighbor_node, id.to_string());
+        }
+
+        //let replicators = node.replicator_nodes.lock().unwrap();
+        //assert_eq!(replicators.len(), 8); // Debería tener replicadores para los nodos 1 a 8
+    }
+
+    #[test]
+    fn assert_node_is_not_created_with_invalid_id() {
         let result: Result<Node, Error> = Node::new("-1".to_string());
+
         assert!(result.is_err());
 
         let error: Error = result.unwrap_err();
+
         assert_eq!(error.kind(), InvalidData);
         assert_eq!(error.to_string(), "Node id is not valid");
+    }
+
+    #[test]
+    fn assert_node_with_existing_id_is_not_created() {
+        let node = Node::new("2".to_string());
+
+        let duplicated_node = Node::new("2".to_string());
+
+        assert!(node.is_ok());
+        assert!(duplicated_node.is_err());
     }
 }
