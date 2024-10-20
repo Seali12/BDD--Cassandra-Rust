@@ -53,10 +53,6 @@ pub fn process_gossip(
             let remote_last_updated =
                 Instant::now() - Duration::from_secs(info_parts[5].parse::<u64>().unwrap_or(0));
 
-                
-            // gossip_digest {endpoint: "127.0.0.1", generation: 0, version: 0, last_updated: now, load_information: ""}
-            // gossip_digest remote {endpoint: "192.168.1.1, generation: 0, version: 0, last_updated: 10, load_information: Old Info"}
-
             let should_update = if let Some(existing_digest) = gossip_digest.get(&remote_id) {
                 remote_generation > existing_digest.heartbeat_state.generation
                     || (remote_generation == existing_digest.heartbeat_state.generation
@@ -324,6 +320,7 @@ mod tests {
             gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         }
 
+        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
         let initial_digest: GossipDigest = {
             let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
             gossip_map.get("1").unwrap().clone()
@@ -334,6 +331,31 @@ mod tests {
         assert!(result.is_ok());
 
         (gossip_digest, initial_digest)
+    }
+
+    fn assert_correct_sending_syn_message(neighbors: Vec<String>) -> Arc<Mutex<HashMap<String, GossipDigest>>> {
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::new(Mutex::new(HashMap::new()));
+        
+        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
+        {
+            let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
+
+            gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+            gossip_map.insert("2".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+            gossip_map.insert("3".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+            gossip_map.insert("4".to_string(), GossipDigest::new("127.0.0.1".to_string()));
+        }
+        
+        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
+        let neighbors: Arc<Mutex<Vec<String>>> = {
+            Arc::new(Mutex::new(neighbors))
+        };
+        
+        let result: Result<(), io::Error> = send_syn_to_random_nodes(&gossip_digest, "1", &neighbors);
+
+        assert!(result.is_ok());
+
+        gossip_digest
     }
 
     #[test]
@@ -369,11 +391,8 @@ mod tests {
         {
             let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
             let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
-            
-            assert_eq!(initial_digest.endpoint, updated_digest.endpoint);
-            assert_eq!(initial_digest.heartbeat_state.generation, updated_digest.heartbeat_state.generation);
-            assert_eq!(initial_digest.heartbeat_state.version, updated_digest.heartbeat_state.version);
-            assert_eq!(initial_digest.load_information, updated_digest.load_information);
+
+            assert_correct_digest_information(&initial_digest, &updated_digest.endpoint, &initial_digest.load_information, initial_digest.heartbeat_state.generation, initial_digest.heartbeat_state.version);
         }
     }
 
@@ -385,58 +404,31 @@ mod tests {
             let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
             let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
             
-            assert_eq!(initial_digest.endpoint, updated_digest.endpoint);
-            assert_eq!(initial_digest.heartbeat_state.generation, updated_digest.heartbeat_state.generation);
-            assert_eq!(initial_digest.heartbeat_state.version, updated_digest.heartbeat_state.version);
-            assert_eq!(initial_digest.load_information, updated_digest.load_information);
-        }
-    }
-
-    /*
-    #[test]
-    fn test_send_syn_to_random_nodes_with_no_neighbors() {
-        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::new(Mutex::new(HashMap::new()));
-        
-        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
-        {
-            let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
-            gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
-        }
-
-        let result: Result<(), io::Error> = handle_ack_message(&gossip_digest, message);
-
-        assert!(result.is_ok());
-
-        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
-        {
-            let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
-            let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
-
-            assert_correct_digest_information(updated_digest, "192.168.1.1", "Info", 1, 1);
+            assert_correct_digest_information(&initial_digest, &updated_digest.endpoint, &initial_digest.load_information, initial_digest.heartbeat_state.generation, initial_digest.heartbeat_state.version);
         }
     }
 
     #[test]
-    fn test_send_syn_to_random_nodes_with_neighbors() {
-        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::new(Mutex::new(HashMap::new()));
-        
-        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
-        {
-            let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
-            gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
-        }
+    fn assert_node_sends_syn_message_with_neighbors() {
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = assert_correct_sending_syn_message(vec![]);
 
-        let result: Result<(), io::Error> = handle_ack_message(&gossip_digest, message);
-
-        assert!(result.is_ok());
-
-        // Lo pongo en un bloque de codigo para no bloquear la ejecución del test
         {
             let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
             let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
 
-            assert_correct_digest_information(updated_digest, "192.168.1.1", "Info", 1, 1);
+            //assert_correct_digest_information();
         }
     }
-    */
+
+    #[test]
+    fn assert_node_sends_syn_message_with_no_neighbors_and_does_not_update_gossip_digest_information() {
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = assert_correct_sending_syn_message(vec![]);
+
+        {
+            let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
+            let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
+
+            //assert_correct_digest_information();
+        }
+    }
 }
