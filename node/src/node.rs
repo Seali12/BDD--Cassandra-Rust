@@ -931,7 +931,7 @@ impl Node {
 
 #[cfg(test)]
 mod tests {
-    use crate::node::Node;
+    use crate::{cql::parser::parse_data, node::Node};
     use std::io::{Error, ErrorKind::InvalidData};
 
     #[test]
@@ -948,5 +948,16 @@ mod tests {
         let value = "test_key".to_string();
         let result = Node::hashing(value);
         assert!(result >= 1 && result <= 8);
+    }
+
+    #[test]
+    fn test_parse_data() {
+        let data = "id,destination,origin\n1,New York,London\n2,Paris,Berlin\n";
+        let (cols, rows) = parse_data(data);
+        assert_eq!(cols, vec!["id", "destination", "origin"]);
+        assert_eq!(rows, vec![
+            vec!["1", "New York", "London"],
+            vec!["2", "Paris", "Berlin"]
+        ]);
     }
 }
