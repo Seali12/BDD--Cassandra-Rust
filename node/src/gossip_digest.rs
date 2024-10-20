@@ -1,7 +1,7 @@
 use crate::heartbeat_state::HeartBeatState;
 use std::time::Instant;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug, PartialEq, Clone)]
 pub struct GossipDigest {
     pub endpoint: String,
     pub heartbeat_state: HeartBeatState,
