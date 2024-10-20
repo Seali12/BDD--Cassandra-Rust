@@ -443,7 +443,7 @@ mod tests {
     use crate::client::{handle_response, parse_columns, parse_rows, parse_string, parse_value};
 
     #[test]
-    fn test_frame_to_bytes() {
+    fn assert_frame_is_correctly_converted_to_bytes() {
         let header_size: usize = 9;
         let body: Vec<u8> = vec![1, 2, 3];
         let frame: Frame = Frame::new(OpCode::Query, body);
@@ -455,8 +455,7 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_string() {
-        //la b trasnforma a bytes
+    fn assert_string_is_parsed_correctly() {
         let data: Vec<u8> = vec![0, 6, b'p', b'a', b'r', b's', b'e', b'o'];
         let result: Result<(String, usize), io::Error> = parse_string(&data);
 
@@ -467,8 +466,9 @@ mod tests {
         assert_eq!(string, "parseo");
         assert_eq!(len, 8);
     }
+
     #[test]
-    fn test_parse_value() {
+    fn assert_null_value_is_parsed_correctly() {
         let null_data: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF];
 
         let (null_value, null_len) = parse_value(&null_data).unwrap();
@@ -477,7 +477,7 @@ mod tests {
         assert_eq!(null_len, 4);
     }
     #[test]
-    fn test_handle_response_error() {
+    fn assert_response_error_is_handled_correctly() {
         let mut body: Vec<u8> = Vec::new();
 
         body.extend_from_slice(&[0, 0, 0, 4]);
@@ -489,7 +489,7 @@ mod tests {
     }
 
     #[test]
-    fn test_parse_columns() {
+    fn assert_columns_are_parsed_correctly() {
         let mut body: Vec<u8> = Vec::new();
 
         body.extend_from_slice(&[0, 0, 0, 2]);
@@ -507,7 +507,7 @@ mod tests {
         assert_eq!(specs, vec!["col", "val"]);
     }
     #[test]
-    fn test_parse_rows() {
+    fn assert_rows_are_parsed_correctly() {
         let mut body: Vec<u8> = Vec::new();
 
         body.extend_from_slice(&[0, 0, 0, 1]);
