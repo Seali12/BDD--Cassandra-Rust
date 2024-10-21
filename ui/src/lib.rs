@@ -9,7 +9,7 @@ use provide_carto::CartoMap;
 use egui::Context;
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
 
-use crate::{buttons::zoom, plugins::ClickWatcher};
+use crate::{buttons::zoom, plugins::ClickWatcher, plugins::SombreadoCircular};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Provider {
@@ -86,6 +86,7 @@ impl eframe::App for Aplication {
                 let showing_map: Map<'_, '_, '_> = Map::new(Some(map), &mut self.memory_map, initial_position);
 
                 let final_map = showing_map
+                    .with_plugin(SombreadoCircular {})
                     .with_plugin(&mut self.clicks);
 
                 // Draw the map widget.
@@ -96,6 +97,7 @@ impl eframe::App for Aplication {
                     use buttons::*;
 
                     zoom(ui, &mut self.memory_map);
+                    go_to_initial_position(ui, &mut self.memory_map);
                     self.clicks.show_position(ui);
                 }
             });
