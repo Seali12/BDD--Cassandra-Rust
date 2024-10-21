@@ -1,11 +1,14 @@
 mod icons;
 mod provide_carto;
+mod buttons;
 
 use std::collections::HashMap;
 
 use provide_carto::CartoMap;
 use egui::Context;
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
+
+use crate::buttons::zoom;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Provider {
@@ -81,6 +84,13 @@ impl eframe::App for Aplication {
 
                 // Draw the map widget.
                 ui.add(showing_map);
+
+                // Draw utility windows.
+                {
+                    use buttons::*;
+
+                    zoom(ui, &mut self.memory_map);
+                }
             });
     }
 }
