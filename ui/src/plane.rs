@@ -7,10 +7,10 @@ pub struct Plane<'a> {
     pub style: Style,
 }
 impl Plane<'_> {
-    pub fn new(longitude: f64, latitude: f64) -> Self {
+    pub fn new(longitude: f64, latitude: f64, name: String) -> Self {
         Self {
             position: Position::from_lon_lat(longitude, latitude),
-            name: "Plane".to_string(),
+            name,
             icon: "✈️",
             style: Style::default(),
         }
