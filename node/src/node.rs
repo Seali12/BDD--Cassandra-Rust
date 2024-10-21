@@ -944,10 +944,6 @@ mod tests {
         node_result.unwrap()
     }
 
-    fn assert_node_has_correct_id(node: &Node, id: usize) {
-        assert_eq!(*node.id, id.to_string());
-    }
-
     fn assert_node_has_correct_ip_address(node: &Node, id: usize) {
         let ip_address: String = node.listener.local_addr().unwrap().to_string();
 
@@ -1040,8 +1036,11 @@ mod tests {
 
     fn assert_node_has_correct_replicators(node: Node) {
         let replicator_nodes: MutexGuard<'_, HashMap<String, Vec<String>>> = node.replicator_nodes.lock().unwrap();
+        
         assert_eq!(replicator_nodes.len(), 8);
+
         let mut replicator_map: HashMap<String, Vec<String>> = HashMap::new();
+
         replicator_map.insert("1".to_string(), vec!["8".to_string(), "2".to_string()]);
         replicator_map.insert("2".to_string(), vec!["1".to_string(), "3".to_string()]);
         replicator_map.insert("3".to_string(), vec!["2".to_string(), "4".to_string()]);
@@ -1060,7 +1059,7 @@ mod tests {
 
         let node: Node = assert_node_is_created_with_valid_id(id);
 
-        assert_node_has_correct_id(&node, id);
+        assert_eq!(*node.id, id.to_string());
         assert_node_has_correct_ip_address(&node, id);
         assert!(node.is_seed_node);
         assert_node_has_correct_gossip_digest(&node, id);
@@ -1076,7 +1075,7 @@ mod tests {
 
         let node: Node = assert_node_is_created_with_valid_id(id);
 
-        assert_node_has_correct_id(&node, id);
+        assert_eq!(*node.id, id.to_string());
         assert_node_has_correct_ip_address(&node, id);
         assert!(!node.is_seed_node);
         assert_node_has_correct_gossip_digest(&node, id);
