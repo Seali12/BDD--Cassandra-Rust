@@ -36,33 +36,6 @@ pub fn show_airports(airports: &[Airport]) -> impl Plugin {
     Places::new(places)
 
 }
-
-/// Sample map plugin which draws custom stuff on the map.
-pub struct SombreadoCircular {}
-
-impl Plugin for SombreadoCircular {
-    fn run(&mut self, response: &Response, painter: Painter, projector: &Projector) {
-        // Position of the point we want to put our shapes.
-        let position = icons::plane();
-
-        // Project it into the position on the screen.
-        let position = projector.project(position).to_pos2();
-
-        let radius = 50.;
-
-        let hovered = response
-            .hover_pos()
-            .map(|hover_pos| hover_pos.distance(position) < radius)
-            .unwrap_or(false);
-
-        painter.circle_filled(
-            position,
-            radius,
-            Color32::BLACK.gamma_multiply(if hovered { 0.5 } else { 0.2 }),
-        );
-    }
-}
-
 #[derive(Default, Clone)]
 pub struct ClickWatcher {
     pub clicked_at: Option<Position>,
