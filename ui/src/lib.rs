@@ -1,6 +1,7 @@
 mod icons;
 mod provide_carto;
 mod buttons;
+mod plugins;
 
 use std::collections::HashMap;
 
@@ -8,7 +9,7 @@ use provide_carto::CartoMap;
 use egui::Context;
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
 
-use crate::buttons::zoom;
+use crate::{buttons::zoom, plugins::ClickWatcher};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Provider {
@@ -47,6 +48,7 @@ pub struct Aplication {
     options_map: HashMap<Provider, Box<dyn TilesManager + Send>>,
     chosen_style_map: Provider,
     memory_map: MapMemory,
+    clicks: ClickWatcher,
 }
 
 impl Aplication {
@@ -57,6 +59,7 @@ impl Aplication {
             options_map: map_style(context.to_owned()),
             chosen_style_map: Provider::CartoMaps,
             memory_map: MapMemory::default(),
+            clicks: Default::default(),
         }
     }
 }
@@ -82,14 +85,18 @@ impl eframe::App for Aplication {
 
                 let showing_map: Map<'_, '_, '_> = Map::new(Some(map), &mut self.memory_map, initial_position);
 
+                let final_map = showing_map
+                    .with_plugin(&mut self.clicks);
+
                 // Draw the map widget.
-                ui.add(showing_map);
+                ui.add(final_map);
 
                 // Draw utility windows.
                 {
                     use buttons::*;
 
                     zoom(ui, &mut self.memory_map);
+                    self.clicks.show_position(ui);
                 }
             });
     }
