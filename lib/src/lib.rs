@@ -1,8 +1,8 @@
 pub mod hash;
 pub mod protocols {
-    pub mod gossip_digest;
-    pub mod gossip_protocol;
-    pub mod heartbeat_state;
+    //pub mod gossip_digest;
+    //pub mod gossip_protocol;
+    //pub mod heartbeat_state;
     pub mod native_protocol;
 }
 pub mod cql {
