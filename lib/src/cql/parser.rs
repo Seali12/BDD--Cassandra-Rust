@@ -482,7 +482,7 @@ mod test {
     fn test_unit_parse_delete() {
         let mut input = vec![
             "".to_string(),
-            "tablas".to_string(),
+            "lib/src/cql/tablas".to_string(),
             "DELETE FROM person WHERE place_of_birth='Houston' OR place_of_birth='San Francisco';"
                 .to_string(),
         ];
@@ -496,7 +496,7 @@ mod test {
                         "place_of_birth = 'Houston' OR place_of_birth = 'San Francisco'"
                             .to_string()
                     );
-                    assert_eq!(delete_query.path, "tablas/person.csv".to_string())
+                    assert_eq!(delete_query.path, "lib/src/cql/tablas/person.csv".to_string())
                 }
                 _ => println!(""),
             },
@@ -510,7 +510,7 @@ mod test {
     fn test_unit_parse_path() {
         let mut input = vec![
         "".to_string(),
-        "tablas".to_string(),
+        "lib/src/cql/tablas".to_string(),
         "INSERT INTO ordenes (id, id_cliente, producto, cantidad) VALUES (111, 6, 'Laptop', 3);"
             .to_string(),
     ];
@@ -519,7 +519,7 @@ mod test {
         match query {
             Ok(query) => match query {
                 QueryCql::Insert(insert_query) => {
-                    assert_eq!(insert_query.path, "tablas/ordenes.csv".to_string())
+                    assert_eq!(insert_query.path, "lib/src/cql/tablas/ordenes.csv".to_string())
                 }
                 _ => println!(""),
             },
@@ -533,7 +533,7 @@ mod test {
     fn test_unit_parse_insert() {
         let mut input = vec![
         "".to_string(),
-        "tablas".to_string(),
+        "lib/src/cql/tablas".to_string(),
         "INSERT INTO ordenes (id, id_cliente, producto, cantidad) VALUES (111, 6, 'Laptop', 3);"
             .to_string(),
     ];
@@ -573,7 +573,7 @@ mod test {
     fn test_unit_parse_columns() {
         let mut input = vec![
             "".to_string(),
-            "tablas".to_string(),
+            "lib/src/cql/tablas".to_string(),
             "SELECT id, producto, id_cliente FROM ordenes WHERE cantidad > 1;".to_string(),
         ];
         let query = parser(&mut input);
@@ -601,7 +601,7 @@ mod test {
     fn test_unit_parse_conditions() {
         let mut input = vec![
         "".to_string(),
-        "tablas".to_string(),
+        "lib/src/cql/tablas".to_string(),
         "SELECT id, producto, id_cliente FROM ordenes WHERE cantidad > 1 ORDER BY cantidad DESC;"
             .to_string(),
     ];
@@ -626,7 +626,7 @@ mod test {
     fn test_unit_parse_update() {
         let mut input = vec![
             "".to_string(),
-            "tablas".to_string(),
+            "lib/src/cql/tablas".to_string(),
             "UPDATE clientes SET email = 'mrodriguez@hotmail.com' WHERE id = 4;".to_string(),
         ];
         let query = parser(&mut input);
@@ -652,7 +652,7 @@ mod test {
     fn test_unit_parse_select() {
         let mut input = vec![
             "".to_string(),
-            "tablas".to_string(),
+            "lib/src/cql/tablas".to_string(),
             "SELECT id, producto, id_cliente FROM ordenes WHERE cantidad > 1 ORDER BY cantidad DESC;".to_string(),
         ];
 
@@ -662,7 +662,7 @@ mod test {
                 "producto".to_string(),
                 "id_cliente".to_string(),
             ],
-            path: "tablas/ordenes.csv".to_string(),
+            path: "lib/src/cql/tablas/ordenes.csv".to_string(),
             where_condition: "cantidad  >  1".to_string(),
             order_by: Some(vec![("cantidad".to_string(), true)]),
         };

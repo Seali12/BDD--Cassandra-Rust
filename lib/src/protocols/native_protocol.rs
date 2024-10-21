@@ -136,6 +136,8 @@ mod tests {
 
     use crate::protocols::native_protocol::OpCode;
 
+    use super::process_query_result;
+
     #[test]
     fn assert_valid_opcodes() {
         assert_eq!(OpCode::try_from(0x00).unwrap(), OpCode::Error);
@@ -153,9 +155,7 @@ mod tests {
     #[test]
     fn assert_invalid_opcodes() {
         let result: Result<OpCode, io::Error> = OpCode::try_from(0x04);
-
         assert!(result.is_err());
-
         let error: io::Error = result.unwrap_err();
 
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
@@ -165,12 +165,38 @@ mod tests {
     #[test]
     fn assert_out_of_range_opcodes() {
         let result: Result<OpCode, io::Error> = OpCode::try_from(0xFF);
-
         assert!(result.is_err());
-
         let error: io::Error = result.unwrap_err();
 
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert_eq!(error.to_string(), "Invalid OpCode");
+    }
+
+    // *** TESTEAMOS SERIALIZACION ***
+    #[test]
+    fn assert_serialization_from_node() {
+        let mut result_body = Vec::new();
+        result_body.extend_from_slice(&(2i32).to_be_bytes());
+        let result = "flight_number, status, origin, destiny, date\nZZ826, landed, CHINA TOWN, San MIGUEL, 2024-10-25\n".to_string();
+        
+        let frame = process_query_result(result, &mut result_body);
+        let body:Vec<u8> = vec![0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 13, 102, 108, 105, 103, 104, 116, 95, 110, 117, 109, 98, 101, 114, 0, 7, 32, 115, 116, 97, 116, 117, 115, 0, 7, 32, 111, 114, 105, 103, 105, 110, 0, 8, 32, 
+        100, 101, 115, 116, 105, 110, 121, 0, 5, 32, 100, 97, 116, 101, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 5, 90, 90, 56, 50, 54, 0, 0, 0, 7, 32, 108, 97, 110, 100, 101, 100, 0, 0, 0, 11, 32, 67, 72, 73, 78, 65, 32, 84, 79, 87, 78, 0, 0, 0, 11, 32, 83, 97, 110, 32, 77, 73, 71, 85, 69, 76, 0, 0, 0, 11, 32, 50, 48, 50, 52, 45, 49, 48, 45, 50, 53];
+
+        assert_eq!(frame.body, body);
+
+    }
+
+    #[test]
+    fn assert_serialization_from_client() {
+        let mut result_body = Vec::new();
+        result_body.extend_from_slice(&(2i32).to_be_bytes());
+        let result = "flight_number, status, origin, destiny, date\nZZ826, landed, CHINA TOWN, San MIGUEL, 2024-10-25\n".to_string();
+        
+        let frame = process_query_result(result, &mut result_body);
+        let body:Vec<u8> = vec![0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 13, 102, 108, 105, 103, 104, 116, 95, 110, 117, 109, 98, 101, 114, 0, 7, 32, 115, 116, 97, 116, 117, 115, 0, 7, 32, 111, 114, 105, 103, 105, 110, 0, 8, 32, 100, 101, 115, 116, 105, 110, 121, 0, 5, 32, 100, 97, 116, 101, 0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 5, 90, 90, 56, 50, 54, 0, 0, 0, 7, 32, 108, 97, 110, 100, 101, 100, 0, 0, 0, 11, 32, 67, 72, 73, 78, 65, 32, 84, 79, 87, 78, 0, 0, 
+        0, 11, 32, 83, 97, 110, 32, 77, 73, 71, 85, 69, 76, 0, 0, 0, 11, 32, 50, 48, 50, 52, 45, 49, 48, 45, 50, 53];
+        
+        assert_eq!(frame.body[4..].to_vec(), body);
     }
 }

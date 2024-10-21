@@ -453,21 +453,6 @@ mod tests {
         }
     }
 
-    // Revisar qué comportamiento deberia tener este test
-    /*
-    #[test]
-    fn assert_node_sends_syn_message_with_neighbors_and_updates_gossip_digest_information() {
-        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = assert_correct_sending_syn_message(vec!["1".to_string(), "2".to_string(), "3".to_string(), "4".to_string()]);
-
-        {
-            let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
-            let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
-
-            assert_correct_digest_information(updated_digest, "127.0.0.1", "", 0, 0);
-        }
-    }
-    */
-
     #[test]
     fn assert_node_sends_syn_message_with_no_neighbors_and_does_not_update_gossip_digest_information(
     ) {

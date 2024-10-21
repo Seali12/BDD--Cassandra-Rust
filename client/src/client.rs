@@ -48,7 +48,6 @@ impl Client {
         new_stream: TcpStream,
     ) -> io::Result<()> {
         println!("Reconnected to node: {} (port {})", node, port);
-
         let mut stream: MutexGuard<'_, TcpStream> = self
             .stream
             .lock()
@@ -66,7 +65,6 @@ impl Client {
             .lock()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))? =
             node;
-
         *reconnected = true;
 
         Ok(())
@@ -92,7 +90,6 @@ impl Client {
                 }
             }
         }
-
         Ok(())
     }
 
@@ -205,16 +202,12 @@ impl Client {
 
 pub fn client_run(port: u16) -> io::Result<()> {
     let client: Arc<Client> = Client::new(port)?;
-
     println!("Connected to server at {}:{}", LOCALHOST, port);
-
     send_startup(&mut client.stream.lock().unwrap())?;
-
     let (tx, rx) = channel();
 
     let recv_client: Arc<Client> = Arc::clone(&client);
     let recv_handle: JoinHandle<Result<(), io::Error>> = client.manage_reading(recv_client, tx);
-
     let send_client: Arc<Client> = Arc::clone(&client);
     let send_handle: JoinHandle<Result<(), io::Error>> =
         Client::manage_command_sending(send_client);
@@ -225,7 +218,6 @@ pub fn client_run(port: u16) -> io::Result<()> {
             format!("Error while waiting to receive a value: {:?}", e),
         )
     })?;
-
     if let Err(e) = recv_handle.join().map_err(|e| {
         io::Error::new(
             io::ErrorKind::Other,
@@ -234,7 +226,6 @@ pub fn client_run(port: u16) -> io::Result<()> {
     })? {
         eprintln!("Error in receive thread: {}", e);
     }
-
     if let Err(e) = send_handle.join().map_err(|e| {
         io::Error::new(
             io::ErrorKind::Other,
@@ -243,9 +234,7 @@ pub fn client_run(port: u16) -> io::Result<()> {
     })? {
         eprintln!("Error in send thread: {}", e);
     }
-
     println!("Connection closed");
-
     Ok(())
 }
 
@@ -290,9 +279,7 @@ fn send_startup(stream: &mut TcpStream) -> io::Result<()> {
     let value: &str = "3.0.0";
     body.extend_from_slice(&(value.len() as u16).to_be_bytes());
     body.extend_from_slice(value.as_bytes());
-
     let frame: Frame = Frame::new(OpCode::Startup, body);
-
     stream.write_all(&frame.to_bytes())?;
     stream.flush()?;
 
@@ -350,6 +337,7 @@ fn handle_result(body: &[u8]) -> io::Result<()> {
 }
 
 fn parse_rows_result(body: &[u8]) -> io::Result<()> {
+    println!("{:?}", body);
     let mut offset = 4;
     offset += 4;
     let (columns_count, column_specs) = parse_columns(body, &mut offset)?;
