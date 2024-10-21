@@ -4,7 +4,38 @@ use walkers::{
     Plugin, Position, Projector,
 };
 
-use crate::icons;
+use crate::{icons, airport::Airport, plane::Plane};
+
+pub fn show_planes(planes: Vec<Plane>) -> impl Plugin {
+    let mut places = Vec::new();
+
+    for plane in planes.iter(){
+        places.push(Place {
+            position: plane.position,
+            label: plane.name.clone(),
+            symbol: plane.icon.chars().next().unwrap(),
+            style: plane.style.clone(),
+        });
+    }
+
+    Places::new(places)
+}
+
+pub fn show_airports(airports: Vec<Airport>) -> impl Plugin {
+    let mut places = Vec::new();
+
+    for airport in airports.iter(){
+        places.push(Place {
+            position: airport.position,
+            label: airport.name.clone(),
+            symbol: airport.icon,
+            style: airport.style.clone(),
+        });
+    }
+
+    Places::new(places)
+
+}
 
 /// Sample map plugin which draws custom stuff on the map.
 pub struct SombreadoCircular {}

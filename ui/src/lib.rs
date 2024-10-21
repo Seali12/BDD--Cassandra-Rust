@@ -2,6 +2,8 @@ mod icons;
 mod provide_carto;
 mod buttons;
 mod plugins;
+mod airport;
+mod plane;
 
 use std::collections::HashMap;
 
@@ -9,7 +11,7 @@ use provide_carto::CartoMap;
 use egui::Context;
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
 
-use crate::{buttons::zoom, plugins::ClickWatcher, plugins::SombreadoCircular};
+use crate::{plugins::ClickWatcher, plugins::SombreadoCircular};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Provider {
@@ -85,7 +87,15 @@ impl eframe::App for Aplication {
 
                 let showing_map: Map<'_, '_, '_> = Map::new(Some(map), &mut self.memory_map, initial_position);
 
+                let plane = plane::Plane::new(-58.3816, -34.6062);
+                let vector_planes = vec![plane];
+
+                let airport = airport::Airport::new(-58.3820, -34.6065);
+                let vector_airports = vec![airport];
+
                 let final_map = showing_map
+                    .with_plugin(plugins::show_planes(vector_planes))
+                    .with_plugin(plugins::show_airports(vector_airports))
                     .with_plugin(SombreadoCircular {})
                     .with_plugin(&mut self.clicks);
 
