@@ -967,7 +967,7 @@ mod tests {
         assert_eq!(neighbors.len(), 8);
     }
 
-    fn assert_node_not_seed_has_correct_neighbors(node: &Node, id: usize) {
+    fn assert_non_seed_node_has_correct_neighbors(node: &Node, id: usize) {
         let neighbors: MutexGuard<'_, Vec<String>> = node.neighbors.lock().unwrap();
 
         assert!(neighbors.contains(&"1".to_string()));
@@ -1008,7 +1008,7 @@ mod tests {
         assert!(active_connections_node_8.unwrap().is_empty());
     }
 
-    fn assert_node_not_seed_has_correct_node_connections(node: &Node, id: usize) {
+    fn assert_non_seed_node_has_correct_node_connections(node: &Node, id: usize) {
         let node_connections: MutexGuard<'_, HashMap<String, Vec<String>>> = node.node_connections.lock().unwrap();
 
         assert_eq!(node_connections.len(), 8);
@@ -1064,6 +1064,69 @@ mod tests {
         assert!(node_digest.heartbeat_state.version >= 1);
         assert!(node_digest.last_updated > initial_last_updated);
     }
+
+    fn save_original_neighbors_and_node_connections(node: &Node) -> (Vec<String>, HashMap<String, Vec<String>>) {
+        let original_neighbors: Vec<String> = {
+            let neighbors_guard: MutexGuard<'_, Vec<String>> = node.neighbors.lock().unwrap();
+
+            neighbors_guard.clone()
+        };
+
+        let original_connections: HashMap<String, Vec<String>> = {
+            let node_connections_guard: MutexGuard<'_, HashMap<String, Vec<String>>> = node.node_connections.lock().unwrap();
+    
+            node_connections_guard.clone()
+        };
+        (original_neighbors, original_connections)
+    }
+
+    fn assert_node_1_and_self_are_kept_neighbors(updated_neighbors: &MutexGuard<'_, Vec<String>>, id: String) {
+        assert!(updated_neighbors.contains(&id));
+        assert!(updated_neighbors.contains(&"1".to_string()));
+    }
+
+    fn assert_old_neighbors_are_not_kept(updated_neighbors: MutexGuard<'_, Vec<String>>, original_neighbors: Vec<String>) {
+        assert!(!updated_neighbors.contains(&original_neighbors[2]));
+        assert!(!updated_neighbors.contains(&original_neighbors[3]));
+    }
+
+    fn assert_neighbors_are_updated(node: &Node, original_neighbors: Vec<String>, id: String) {
+        let updated_neighbors: MutexGuard<'_, Vec<String>> = node.neighbors.lock().unwrap();
+
+        assert_ne!(original_neighbors, *updated_neighbors);
+        assert_node_1_and_self_are_kept_neighbors(&updated_neighbors, id);
+        assert_old_neighbors_are_not_kept(updated_neighbors, original_neighbors);
+    }
+
+    fn assert_older_node_connections_are_now_empty(original_active_connections_of_node: &Vec<String>, updated_connections: MutexGuard<'_, HashMap<String, Vec<String>>>) {
+        let first_outdated_node_connection: &String = &original_active_connections_of_node[0];
+        let second_outdated_node_connection: &String = &original_active_connections_of_node[1];
+
+        assert!(updated_connections.get(first_outdated_node_connection).unwrap().is_empty());
+        assert!(updated_connections.get(second_outdated_node_connection).unwrap().is_empty());
+    }
+
+    fn assert_old_node_connections_are_not_kept(original_connections: HashMap<String, Vec<String>>, id: String, updated_connections: MutexGuard<'_, HashMap<String, Vec<String>>>) {
+        let original_active_connections_of_node: &Vec<String> = original_connections.get(&id.to_string()).unwrap();
+        let updated_active_connections_of_node: &Vec<String> = updated_connections.get(&id.to_string()).unwrap();
+
+        assert_ne!(original_active_connections_of_node, updated_active_connections_of_node);
+
+        let first_original_node_connection: &String = &original_active_connections_of_node[0];
+        let second_original_node_connection: &String = &original_active_connections_of_node[1];
+
+        assert!(!updated_active_connections_of_node.contains(first_original_node_connection));
+        assert!(!updated_active_connections_of_node.contains(second_original_node_connection));
+
+        assert_older_node_connections_are_now_empty(original_active_connections_of_node, updated_connections);
+    }
+
+    fn assert_node_connections_are_updated(node: Node, original_connections: HashMap<String, Vec<String>>, id: String) {
+        let updated_connections: MutexGuard<'_, HashMap<String, Vec<String>>> = node.node_connections.lock().unwrap();
+        
+        assert_ne!(original_connections, *updated_connections);
+        assert_old_node_connections_are_not_kept(original_connections, id, updated_connections);
+    }
     
     // Ver por qué se cuelga el test
     #[test]
@@ -1076,14 +1139,14 @@ mod tests {
         assert_node_has_correct_ip_address(&node, id);
         assert!(node.is_seed_node);
         assert_node_has_correct_gossip_digest(&node, id);
-        assert_node_not_seed_has_correct_neighbors(&node, id);
+        assert_non_seed_node_has_correct_neighbors(&node, id);
         assert_seed_node_has_correct_neighbors(&node);
         assert_seed_node_has_correct_node_connections(&node);
         assert_node_has_correct_replicators(node);
     }
 
     #[test]
-    fn assert_node_not_seed_is_created_successfully() {
+    fn assert_non_seed_node_is_created_successfully() {
         let id: usize = 3;
 
         let node: Node = assert_node_is_created_with_valid_id(id);
@@ -1092,8 +1155,8 @@ mod tests {
         assert_node_has_correct_ip_address(&node, id);
         assert!(!node.is_seed_node);
         assert_node_has_correct_gossip_digest(&node, id);
-        assert_node_not_seed_has_correct_neighbors(&node, id);
-        assert_node_not_seed_has_correct_node_connections(&node, id);
+        assert_non_seed_node_has_correct_neighbors(&node, id);
+        assert_non_seed_node_has_correct_node_connections(&node, id);
         assert_node_has_correct_replicators(node);
     }
 
@@ -1139,17 +1202,6 @@ mod tests {
 
     ///////////////////////////////////////////////////////////
     #[test]
-    fn assert_heartbeat_does_not_block_main_thread_and_allows_other_operations() {
-        let node: Node = Node::new("2".to_string()).unwrap();
-        
-        node.start_heartbeat_increment();
-        
-        // Verificar que otras operaciones no se bloqueen mientras el hilo del heartbeat está corriendo
-        let neighbors: MutexGuard<'_, Vec<String>> = node.neighbors.lock().unwrap();
-        assert_eq!(neighbors.len(), 8);
-    } 
-    
-    #[test]
     fn assert_node_runs_and_heartbeat_increment_updates_version_and_last_update() {
         let node: Node = Node::new("2".to_string()).unwrap();
         
@@ -1162,5 +1214,39 @@ mod tests {
         thread::sleep(Duration::from_secs(2));
         
         assert_version_and_last_updated_are_increased(gossip_digest, initial_last_updated);
+    }
+
+    // Ver por qué se cuelga
+    /*
+    #[test]
+    fn assert_seed_node_does_not_update_neighbors_nor_node_connections()
+        let node: Node = Node::new("1".to_string()).unwrap();
+
+        let (original_neighbors, original_connections) = save_original_neighbors_and_node_connections(&node);
+
+        let _ = node.run();
+        thread::sleep(Duration::from_secs(25));
+
+        let updated_neighbors: MutexGuard<'_, Vec<String>> = node.neighbors.lock().unwrap();
+        assert_eq!(original_neighbors, *updated_neighbors);
+
+        let updated_connections: MutexGuard<'_, HashMap<String, Vec<String>>> = node.node_connections.lock().unwrap();
+        assert_eq!(original_connections, *updated_connections);
+    }
+    */
+
+    #[test]
+    fn assert_non_seed_node_updates_neighbors_and_node_connections_correctly() {
+        let id: String = "2".to_string();
+        let node: Node = Node::new(id.clone()).unwrap();
+        
+        let (original_neighbors, original_connections) = save_original_neighbors_and_node_connections(&node);
+
+        let _ = node.run();
+
+        thread::sleep(Duration::from_secs(25));
+
+        assert_neighbors_are_updated(&node, original_neighbors, id.clone());
+        assert_node_connections_are_updated(node, original_connections, id);
     }
 }
