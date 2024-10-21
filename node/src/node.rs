@@ -37,12 +37,6 @@ const BASE_PORT: usize = 8000;
 const CANTIDAD_NODOS: usize = 8;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
-/// Node structure for a single element in the cluster.
-/// id identifies the node uniquely. listener contains the ip address of
-/// the node. message_sender and message receiver is to exchange messages
-/// between nodes. data is the one that a node receives from another one
-/// and stores. gossip_digest contains the information that is going to
-/// be shared in gossip.
 #[derive(Debug, Clone)]
 pub struct Node {
     pub id: Arc<String>,
@@ -200,8 +194,6 @@ impl Node {
             .map_or(true, |connections| connections.len() < 2)
     }
 
-    /// Starts node, exchanges information with nodes and prints the information
-    /// about the node and the other nodes that it knows about
     pub fn run(&self) -> io::Result<()> {
         self.start_heartbeat_increment();
         self.start_gossip();
@@ -209,41 +201,6 @@ impl Node {
         self.start_periodic_print();
         self.start_sampling();
         self.start_connection_handler()
-    }
-
-    fn start_connection_handler(&self) -> io::Result<()> {
-        let listener = Arc::clone(&self.listener);
-        let id = Arc::clone(&self.id);
-        let gossip_digest = Arc::clone(&self.gossip_digest);
-        let sender = self.message_sender.clone();
-        let replicator_nodes = Arc::clone(&self.replicator_nodes);
-
-        thread::spawn(move || {
-            for stream in listener.incoming() {
-                match stream {
-                    Ok(stream) => {
-                        let id = Arc::clone(&id);
-                        let gossip_digest = Arc::clone(&gossip_digest);
-                        let sender = sender.clone();
-                        let replicator_nodes = Arc::clone(&replicator_nodes);
-                        thread::spawn(move || {
-                            if let Err(e) = Self::handle_connection(
-                                stream,
-                                &gossip_digest,
-                                &id,
-                                &sender,
-                                &replicator_nodes,
-                            ) {
-                                eprintln!("Error handling connection: {}", e);
-                            }
-                        });
-                    }
-                    Err(e) => eprintln!("Error accepting connection: {}", e),
-                }
-            }
-        });
-
-        Ok(())
     }
 
     fn start_heartbeat_increment(&self) {
@@ -361,6 +318,41 @@ impl Node {
                 println!("Node {} updated neighbors: {:?}", *id, *neighbors_guard);
             }
         });
+    }
+
+    fn start_connection_handler(&self) -> io::Result<()> {
+        let listener = Arc::clone(&self.listener);
+        let id = Arc::clone(&self.id);
+        let gossip_digest = Arc::clone(&self.gossip_digest);
+        let sender = self.message_sender.clone();
+        let replicator_nodes = Arc::clone(&self.replicator_nodes);
+
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                match stream {
+                    Ok(stream) => {
+                        let id = Arc::clone(&id);
+                        let gossip_digest = Arc::clone(&gossip_digest);
+                        let sender = sender.clone();
+                        let replicator_nodes = Arc::clone(&replicator_nodes);
+                        thread::spawn(move || {
+                            if let Err(e) = Self::handle_connection(
+                                stream,
+                                &gossip_digest,
+                                &id,
+                                &sender,
+                                &replicator_nodes,
+                            ) {
+                                eprintln!("Error handling connection: {}", e);
+                            }
+                        });
+                    }
+                    Err(e) => eprintln!("Error accepting connection: {}", e),
+                }
+            }
+        });
+
+        Ok(())
     }
 
     fn handle_connection(
@@ -932,7 +924,7 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use crate::{gossip_digest::GossipDigest, node::{Node, BASE_IP_ADDRESS, BASE_PORT}};
-    use std::{collections::HashMap, io::{Error, ErrorKind::InvalidData}, sync::{Arc, Mutex, MutexGuard}};
+    use std::{collections::HashMap, io::{Error, ErrorKind::InvalidData}, sync::{Arc, Mutex, MutexGuard}, thread, time::{Duration, Instant}};
 
     use crate::cql::parser::parse_data;
 
@@ -1051,6 +1043,27 @@ mod tests {
         replicator_map.insert("8".to_string(), vec!["7".to_string(), "1".to_string()]);
         assert_eq!(*replicator_nodes, replicator_map);
     }
+
+    fn assert_version_is_initialized(gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>) -> Instant {
+        let initial_last_updated: Instant = {
+            let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
+            let node_digest: &GossipDigest = gossip_digest_guard.get("2").unwrap();
+
+            assert_eq!(node_digest.heartbeat_state.version, 0);
+
+            node_digest.last_updated
+        };
+        
+        initial_last_updated
+    }
+
+    fn assert_version_and_last_updated_are_increased(gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>>, initial_last_updated: Instant) {
+        let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
+        let node_digest: &GossipDigest = gossip_digest_guard.get("2").unwrap();
+        
+        assert!(node_digest.heartbeat_state.version >= 1);
+        assert!(node_digest.last_updated > initial_last_updated);
+    }
     
     // Ver por qué se cuelga el test
     #[test]
@@ -1122,5 +1135,32 @@ mod tests {
             vec!["1", "New York", "London"],
             vec!["2", "Paris", "Berlin"]
         ]);
+    }
+
+    ///////////////////////////////////////////////////////////
+    #[test]
+    fn assert_heartbeat_does_not_block_main_thread_and_allows_other_operations() {
+        let node: Node = Node::new("2".to_string()).unwrap();
+        
+        node.start_heartbeat_increment();
+        
+        // Verificar que otras operaciones no se bloqueen mientras el hilo del heartbeat está corriendo
+        let neighbors: MutexGuard<'_, Vec<String>> = node.neighbors.lock().unwrap();
+        assert_eq!(neighbors.len(), 8);
+    } 
+    
+    #[test]
+    fn assert_node_runs_and_heartbeat_increment_updates_version_and_last_update() {
+        let node: Node = Node::new("2".to_string()).unwrap();
+        
+        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(&node.gossip_digest);
+        
+        let initial_last_updated: Instant = assert_version_is_initialized(&gossip_digest);
+
+        let _ = node.run();
+        
+        thread::sleep(Duration::from_secs(2));
+        
+        assert_version_and_last_updated_are_increased(gossip_digest, initial_last_updated);
     }
 }
