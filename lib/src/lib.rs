@@ -1,8 +1,10 @@
-pub mod errors;
-pub mod frame;
 pub mod hash;
-pub mod opcode;
-pub mod threadpool;
+pub mod protocols {
+    pub mod gossip_digest;
+    pub mod gossip_protocol;
+    pub mod heartbeat_state;
+    pub mod native_protocol;
+}
 pub mod cql {
     pub mod conditions;
     pub mod delete_query;

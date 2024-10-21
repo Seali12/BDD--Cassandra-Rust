@@ -453,6 +453,26 @@ pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     (headers, rows)
 }
 
+// para sacar el valor que va a ir a origin osea el aeropuerto del insert
+pub fn extract_values_insert(query: &str) -> Option<String> {
+    if let Some(values_pos) = query.to_uppercase().find("VALUES") {
+        let values_section = &query[values_pos..];
+        if let Some(start_pos) = values_section.find('(') {
+            if let Some(end_pos) = values_section.find(')') {
+                let values_str = &values_section[start_pos + 1..end_pos];
+                let values: Vec<&str> = values_str.split(',').map(|v| v.trim()).collect();
+                if values.len() >= 5 {
+                    let origin = values[2].trim_matches('\'');
+                    let date = values[4].trim_matches('\'');
+                    return Some(format!("{}/{}", origin, date));
+                }
+            }
+        }
+    }
+
+    None
+}
+
 // UNIT TESTS
 #[cfg(test)]
 mod test {

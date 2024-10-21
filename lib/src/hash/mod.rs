@@ -1,5 +1,20 @@
 use murmur3::murmur3_32;
 use std::io::{self, Cursor};
+const CANTIDAD_NODOS: usize = 8;
+// *** FUNCIONES HASHING ***
+
+pub fn hashing(value: String) -> usize {
+    let id_data: usize = return_id_with_data(value /*, token_ranges*/);
+    id_data
+}
+
+fn return_id_with_data(
+    value: String, /*, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>*/
+) -> usize {
+    let hashed_value: usize = hash_key(&value).expect("Problem with hash");
+
+    (hashed_value % CANTIDAD_NODOS) + 1
+}
 
 pub fn hash_key(key: &str) -> io::Result<usize> {
     let mut buffer: Cursor<&[u8]> = Cursor::new(key.as_bytes());
@@ -10,9 +25,6 @@ pub fn hash_key(key: &str) -> io::Result<usize> {
             format!("Error hashing value: {:?}", e),
         )
     })?;
-
-    println!("VALOR DEL HASH {}", hash);
-
     Ok(hash as usize)
 }
 

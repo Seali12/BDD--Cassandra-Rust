@@ -1,4 +1,6 @@
-use lib::{errors::ErrorCql, frame::Frame, opcode::OpCode};
+use lib::cql::errors::ErrorCql;
+use lib::protocols::native_protocol::{Frame, OpCode};
+
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
 use std::{
     convert::TryInto,
@@ -436,11 +438,9 @@ fn parse_value(data: &[u8]) -> io::Result<(String, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
-
-    use lib::{frame::Frame, opcode::OpCode};
-
     use crate::client::{handle_response, parse_columns, parse_rows, parse_string, parse_value};
+    use lib::protocols::native_protocol::{Frame, OpCode};
+    use std::io;
 
     #[test]
     fn assert_frame_is_correctly_converted_to_bytes() {
