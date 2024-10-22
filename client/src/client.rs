@@ -456,6 +456,15 @@ mod tests {
     }
 
     #[test]
+    fn assert_null_value_is_parsed_correctly() {
+        let null_data: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF];
+
+        let (null_value, null_len) = parse_value(&null_data).unwrap();
+
+        assert_eq!(null_value, "NULL");
+        assert_eq!(null_len, 4);
+    }
+    #[test]
     fn assert_response_error_is_handled_correctly() {
         let mut body: Vec<u8> = Vec::new();
 
