@@ -10,6 +10,7 @@ use crate::cql::insert_query::execute_insert_query;
 use crate::cql::parser::QueryCql;
 use crate::cql::select_query::execute_select_query;
 use crate::cql::update_query::execute_update_query;
+use crate::cql::create_query::execute_create_table;
 
 /// Returns a GenericResult after execute a query.
 ///
@@ -33,6 +34,10 @@ pub fn execute_query(query: QueryCql) -> GenericResult<String> {
         QueryCql::Delete(delete_query) => {
             execute_delete_query(delete_query)?;
             Ok("Delete executed successfully".to_string())
+        }
+        QueryCql::Create(create_query) => {
+            execute_create_table(create_query)?;
+            Ok("Table created successfully".to_string())
         }
     }
 }

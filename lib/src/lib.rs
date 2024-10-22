@@ -15,4 +15,6 @@ pub mod cql {
     pub mod parser;
     pub mod select_query;
     pub mod update_query;
+    pub mod create_query;
+
 }

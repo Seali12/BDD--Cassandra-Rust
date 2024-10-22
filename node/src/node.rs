@@ -469,7 +469,20 @@ impl Node {
             } else {
                 return Frame::new(OpCode::Error, b"Error executing insert".to_vec());
             }
-        } else {
+        } else if query.contains("CREATE TABLE") {
+            let modified_query = add_id_to_table_name(&query, id, id);
+            let mut query_parts = prepare_query_for_parser(&modified_query);
+            match parser(&mut query_parts) {
+                Ok(parsed_query) => {
+                    match execute_query(parsed_query) {
+                        Ok(result) => process_query_result(result, &mut Vec::new()),
+                        Err(e) => handle_error(&format!("Error executing query: {}", e)),
+                    }
+                },
+                Err(e) => handle_error(&format!("Error parsing query: {}", e)),
+            }
+        } 
+        else {
             return handle_error("Consulta no soportada");
         }
     }

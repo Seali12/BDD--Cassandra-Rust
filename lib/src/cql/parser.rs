@@ -10,7 +10,14 @@ use crate::cql::errors::{ErrorCql, GenericResult};
 use crate::cql::insert_query::InsertCql;
 use crate::cql::select_query::SelectCql;
 use crate::cql::update_query::UpdateCql;
+use crate::cql::create_query::CreateTableCql;
+
+use std::collections::HashMap;
 use std::error::Error;
+use std::path::Path;
+use std::fs::{self};
+
+use super::create_query;
 
 #[derive(Debug)]
 /// Enum that represent a kinf of Sql query. It contain the available querys
@@ -19,6 +26,7 @@ pub enum QueryCql {
     Update(UpdateCql),
     Insert(InsertCql),
     Delete(DeleteCql),
+    Create(CreateTableCql),
 }
 
 fn add_spaces_around_operators(input: &str) -> GenericResult<String> {
@@ -50,6 +58,12 @@ fn add_spaces_around_operators(input: &str) -> GenericResult<String> {
         }
     }
     Ok(result)
+}
+
+fn parse_create(query: &mut [String]) -> GenericResult<CreateTableCql> {
+    let query_str = &query[2];
+    println!("query_str: {}",query_str);
+    create_query::parse_create_table(query_str)
 }
 
 fn parse_where(right: &mut [String]) -> GenericResult<String> {
@@ -297,9 +311,15 @@ pub fn parser(args: &mut [String]) -> GenericResult<QueryCql> {
     let is_valid_select = args[2].contains("SELECT") && args[2].contains("FROM");
     let is_valid_uptdate = args[2].contains("UPDATE") && args[2].contains("SET");
     let is_valid_delete = args[2].contains("DELETE") && args[2].contains("FROM");
-    let is_valid_insert =
-        args[2].contains("INSERT") && args[2].contains("INTO") && args[2].contains("VALUES");
-    if is_valid_select {
+    let is_valid_insert = args[2].contains("INSERT") && args[2].contains("INTO") && args[2].contains("VALUES");
+    let is_valid_create = args[2].contains("CREATE TABLE");
+
+    if is_valid_create {
+        match parse_create(args) {
+            Ok(create_sql) => Ok(QueryCql::Create(create_sql)),
+            Err(e) => Err(e),
+        }
+    } else if is_valid_select {
         match parse_select(args) {
             Ok(select_sql) => Ok(QueryCql::Select(select_sql)),
             Err(e) => Err(e),
@@ -453,24 +473,87 @@ pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     (headers, rows)
 }
 
-// para sacar el valor que va a ir a origin osea el aeropuerto del insert
+// para sacar el valor de las partition keys
 pub fn extract_values_insert(query: &str) -> Option<String> {
+    // nombre de la tabla, osea lo que esta despues del INTO
+    let table_name = extract_table_name(query)?;
+    
+    // leemos las partition keys del archivo metadata
+    let partition_keys = read_partition_keys(&table_name)?;
+    
+    let values = extract_values_from_query(query)?;
+    let columns = extract_columns_from_query(query)?;
+    
+    let column_value_map: HashMap<String, String> = columns.into_iter()
+        .zip(values.into_iter())
+        .collect();
+    
+    let partition_values: Vec<String> = partition_keys.iter()
+        .map(|key| column_value_map.get(key).cloned())
+        .collect::<Option<Vec<String>>>()?;
+    
+    // unimos los valores con "/", ver si esta bien esto
+    Some(partition_values.join("/"))
+}
+
+fn extract_table_name(query: &str) -> Option<String> {
+    let into_pos = query.to_uppercase().find("INTO")?;
+    let start = into_pos + 4;
+    let end = query[start..].find('(')
+        .map(|pos| start + pos)
+        .or_else(|| query[start..].find(" ").map(|pos| start + pos))
+        .unwrap_or(query.len());
+
+    Some(query[start..end].trim().to_string())
+}
+
+fn read_partition_keys(table_name: &str) -> Option<Vec<String>> {
+    let metadata_path = Path::new("tablas")
+        .join("metadata")
+        .join(format!("{}.meta", table_name));
+    
+    let contents = fs::read_to_string(metadata_path).ok()?;
+    
+    for line in contents.lines() {
+        if line.starts_with("partition_keys:") {
+            return Some(
+                line["partition_keys:".len()..]
+                    .split(',')
+                    .map(|s| s.trim().to_string())
+                    .collect()
+            );
+        }
+    }
+    
+    None
+}
+
+fn extract_values_from_query(query: &str) -> Option<Vec<String>> {
     if let Some(values_pos) = query.to_uppercase().find("VALUES") {
         let values_section = &query[values_pos..];
         if let Some(start_pos) = values_section.find('(') {
             if let Some(end_pos) = values_section.find(')') {
                 let values_str = &values_section[start_pos + 1..end_pos];
-                let values: Vec<&str> = values_str.split(',').map(|v| v.trim()).collect();
-                if values.len() >= 5 {
-                    let origin = values[2].trim_matches('\'');
-                    let date = values[4].trim_matches('\'');
-                    return Some(format!("{}/{}", origin, date));
-                }
+                return Some(values_str
+                    .split(',')
+                    .map(|v| v.trim().trim_matches('\'').to_string())
+                    .collect());
             }
         }
     }
-
     None
+}
+
+fn extract_columns_from_query(query: &str) -> Option<Vec<String>> {
+    let start = query.find('(')?;
+    let values_pos = query.to_uppercase().find("VALUES")?;
+    let end = query[..values_pos].rfind(')')?;
+    
+    let columns_str = &query[start + 1..end];
+    Some(columns_str
+        .split(',')
+        .map(|c| c.trim().to_string())
+        .collect())
 }
 
 // UNIT TESTS
