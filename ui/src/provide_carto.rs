@@ -13,7 +13,7 @@ impl TileSource for CartoMap {
     fn attribution(&self) -> Attribution { // Se debe llamar attribution
         Attribution {
             text: "Repo github",
-            url: "https://github.com/taller-1-fiuba-rust/24C1-Los-Tallerines/tree/interfaz_grafica",
+            url: "https://github.com/taller-1-fiuba-rust/24C2-Mani-Manito.git",
             logo_light: None,
             logo_dark: None,
         }

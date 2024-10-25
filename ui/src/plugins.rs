@@ -3,7 +3,7 @@ use walkers::{
     extras::{Place, Places},
     Plugin, Position, Projector,
 };
-
+//esto es el puntero que aparece cuando se hace doble click
 use crate::{icons, airport::Airport, plane::Plane};
 
 pub fn show_planes(planes: &[Plane]) -> impl Plugin {
@@ -74,7 +74,7 @@ impl Plugin for &mut ClickWatcher {
         }
 
         if let Some(position) = self.clicked_at {
-            painter.circle_filled(projector.project(position).to_pos2(), 5.0, Color32::BLUE);
+            painter.circle_filled(projector.project(position).to_pos2(), 5.0, Color32::RED);
         }
     }
 }

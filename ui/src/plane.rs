@@ -5,7 +5,7 @@ pub struct Plane<'a> {
     pub name : String,
     pub icon: &'a str,
     pub style: Style,
-}
+}//icono del avion
 impl Plane<'_> {
     pub fn new(longitude: f64, latitude: f64, name: String) -> Self {
         Self {

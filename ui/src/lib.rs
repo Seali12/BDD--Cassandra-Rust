@@ -58,6 +58,8 @@ pub struct Aplication<'a> {
 impl<'a> Aplication<'a> {
     pub fn new(context: Context) -> Self {
         egui_extras::install_image_loaders(&context);
+        
+
 
         Self {
             options_map: map_style(context.to_owned()),

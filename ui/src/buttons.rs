@@ -1,6 +1,6 @@
 use egui::{Align2, RichText, Ui, Window};
 use walkers::MapMemory;
-
+//funcionalidades de los botones
 pub fn zoom(ui: &Ui, map_memory: &mut MapMemory) {
     Window::new("Map")
         .collapsible(false)
