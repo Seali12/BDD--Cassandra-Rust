@@ -10,14 +10,14 @@ use crate::cql::errors::{ErrorCql, GenericResult};
 use crate::cql::insert_query::InsertCql;
 use crate::cql::select_query::SelectCql;
 use crate::cql::update_query::UpdateCql;
-use crate::cql::create_query::CreateTableCql;
+use crate::cql::create_table_query::CreateTableCql;
 
 use std::collections::HashMap;
 use std::error::Error;
 use std::path::Path;
 use std::fs::{self};
 
-use super::create_query;
+use super::create_table_query;
 
 #[derive(Debug)]
 /// Enum that represent a kinf of Sql query. It contain the available querys
@@ -63,7 +63,7 @@ fn add_spaces_around_operators(input: &str) -> GenericResult<String> {
 fn parse_create(query: &mut [String]) -> GenericResult<CreateTableCql> {
     let query_str = &query[2];
     println!("query_str: {}",query_str);
-    create_query::parse_create_table(query_str)
+    create_table_query::parse_create_table(query_str)
 }
 
 fn parse_where(right: &mut [String]) -> GenericResult<String> {
@@ -367,27 +367,29 @@ pub fn parse_set_clause(set: &[String]) -> GenericResult<Vec<(String, String)>> 
         .collect::<Result<Vec<_>, Box<dyn std::error::Error + Send + Sync>>>()
 }
 
-pub fn add_id_to_table_name(query: &str, id_table: &String, id_folder: &String) -> String {
+pub fn add_id_to_table_name(query: &str, id_table: &String, id_folder: &String, table_type: i32) -> String {
     let query_lower = query.to_lowercase();
     let (keyword, keyword_pos) = find_keyword(&query_lower);
-
+    
     if let Some(pos) = keyword_pos {
         let before_keyword = &query[..pos + keyword.len()];
         let after_keyword = &query[pos + keyword.len()..].trim();
 
         if let Some(space_pos) = after_keyword.find(' ') {
+            if keyword == "table" {
+                let table_name = &after_keyword[..space_pos];
+                let rest_of_query = &after_keyword[space_pos..];
+                let modified_table_name = add_type_to_new_table(table_name, table_type);
+                return format!("{} {}{}",before_keyword, modified_table_name, rest_of_query);
+            }
+            //manejo para el resto de querys
             let table_name = &after_keyword[..space_pos];
             let rest_of_query = &after_keyword[space_pos..];
-
-            let modified_table_name = format!("nodo{}/{}{}", id_folder, table_name, id_table);
-
-            format!(
-                "{} {}{}",
-                before_keyword, modified_table_name, rest_of_query
-            )
+            let modified_table_name = add_type_to_table(id_folder, table_name, id_table, table_type);
+            format!("{} {}{}",before_keyword, modified_table_name, rest_of_query)
         } else {
             let table_name = after_keyword;
-            let modified_table_name = format!("nodo{}/{}{}", id_folder, table_name, id_table);
+            let modified_table_name = add_type_to_table(id_folder, table_name, id_table, table_type);
             format!("{} {}", before_keyword, modified_table_name)
         }
     } else {
@@ -395,15 +397,33 @@ pub fn add_id_to_table_name(query: &str, id_table: &String, id_folder: &String) 
     }
 }
 
-fn find_keyword(query: &str) -> (&str, Option<usize>) {
-    let keywords = ["from", "into", "update"];
+fn add_type_to_table(id_folder: &String, table_name: &str, id_table: &String, table_type: i32) -> String {
+    let modified_table_name;
+    if table_type == 0{ 
+        modified_table_name = format!("nodo{}/{}Origen{}", id_folder, table_name, id_table);
+    }else {
+        modified_table_name = format!("nodo{}/{}Destino{}", id_folder, table_name, id_table);
+    }
+    modified_table_name
+}
 
+fn add_type_to_new_table(table_name: &str, table_type: i32) -> String {
+    let modified_table_name;
+    if table_type == 0{ 
+        modified_table_name = format!("{}Origen", table_name);
+    }else {
+        modified_table_name = format!("{}Destino", table_name);
+    }
+    modified_table_name
+}
+
+fn find_keyword(query: &str) -> (&str, Option<usize>) {
+    let keywords = ["from", "into", "update", "table"];
     for &keyword in &keywords {
         if let Some(pos) = query.find(keyword) {
             return (keyword, Some(pos));
         }
     }
-
     ("", None)
 }
 
@@ -428,33 +448,32 @@ pub fn extract_where_clause(query: &str) -> String {
 
 pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
     let mut values = Vec::new();
-    let mut in_quotes = false;
+    //condición está vacía, retornar vector vacío
+    if condition.is_empty() {
+        return values;
+    }
+    // extraer valores entre comillas simples
+    let mut inside_quotes = false;
     let mut current_value = String::new();
-    let mut origin = String::new();
-    let mut date = String::new();
 
     for c in condition.chars() {
-        if c == '\'' {
-            in_quotes = !in_quotes;
-            if !in_quotes && !current_value.is_empty() {
-                if origin.is_empty() {
-                    origin.clone_from(&current_value);
-                } else if date.is_empty() {
-                    date.clone_from(&current_value);
-                    values.push(format!("{}/{}", origin, date));
-                    origin.clear();
-                    date.clear();
-                }
+        match c {
+            '\'' if inside_quotes => {
+                values.push(current_value.clone());
                 current_value.clear();
+                inside_quotes = false;
             }
-        } else if in_quotes {
-            current_value.push(c);
-        } else if c == 'O'
-            && condition[condition.chars().position(|ch| ch == c).unwrap()..].starts_with("OR")
-        {
-            origin.clear();
-            date.clear();
+            '\'' if !inside_quotes => {
+                inside_quotes = true;
+            }
+            _ if inside_quotes => {
+                current_value.push(c);
+            }
+            _ => {}
         }
+    }
+    for value in &values {
+        println!("Extracted value from condition: {}", value);
     }
 
     values
@@ -474,18 +493,13 @@ pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
 }
 
 // para sacar el valor de las partition keys
-pub fn extract_values_insert(query: &str) -> Option<String> {
-    // nombre de la tabla, osea lo que esta despues del INTO
-    let table_name = extract_table_name(query)?;
-    
-    // leemos las partition keys del archivo metadata
-    let partition_keys = read_partition_keys(&table_name)?;
-    
+pub fn extract_values_insert(query: &str, index: i32) -> Option<String> {
+    let table_name = extract_table_name(query)?; // nombre de la tabla, osea lo que esta despues del INTO
+    let partition_keys = read_partition_keys(&table_name, index)?; // leemos las partition keys del archivo metadata
     let values = extract_values_from_query(query)?;
     let columns = extract_columns_from_query(query)?;
-    
-    let column_value_map: HashMap<String, String> = columns.into_iter()
-        .zip(values.into_iter())
+   let column_value_map: HashMap<String, String> = columns.into_iter()
+        .zip(values)
         .collect();
     
     let partition_values: Vec<String> = partition_keys.iter()
@@ -507,13 +521,20 @@ fn extract_table_name(query: &str) -> Option<String> {
     Some(query[start..end].trim().to_string())
 }
 
-fn read_partition_keys(table_name: &str) -> Option<Vec<String>> {
-    let metadata_path = Path::new("tablas")
+fn read_partition_keys(table_name: &str, index: i32) -> Option<Vec<String>> {
+    let metadata_path;
+    if index == 0 {
+        metadata_path = Path::new("tablas")
         .join("metadata")
-        .join(format!("{}.meta", table_name));
-    
+        .join(format!("{}Origen.meta", table_name));
+     
+    } else {
+        metadata_path = Path::new("tablas")
+        .join("metadata")
+        .join(format!("{}Destino.meta", table_name)); 
+    }
+
     let contents = fs::read_to_string(metadata_path).ok()?;
-    
     for line in contents.lines() {
         if line.starts_with("partition_keys:") {
             return Some(
@@ -524,7 +545,6 @@ fn read_partition_keys(table_name: &str) -> Option<Vec<String>> {
             );
         }
     }
-    
     None
 }
 

@@ -1,0 +1,4 @@
+flight_number,status,origin,destiny,date
+DD404,flying,Dublin,Paris,2024-10-19
+FF606,delayed,Frankfurt,Sydney,2024-10-18
+ZZ826,landed,Peru,San Francisco,2024-10-14

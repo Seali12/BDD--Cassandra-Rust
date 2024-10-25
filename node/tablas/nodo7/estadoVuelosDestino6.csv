@@ -1,0 +1,10 @@
+flight_number,status,origin,destiny,date
+BB202,delayed,Barcelona,Tokyo,2024-10-19
+HH808,boarding,Helsinki,Berlin,2024-10-18
+KK211,on time,Kyoto,Moscow,2024-10-17
+NN514,boarding,Nairobi,Amsterdam,2024-10-16
+ZZ826,landed,Zurich,San Francisco,2024-10-14
+ZZ826,landed,Rusia,San Francisco,2024-10-14
+ZZ826,landed,Peru,San Francisco,2024-10-14
+ZZ826,landed,Brasil,San Francisco,2024-10-14
+ZZ826,landed,Argentina,San Francisco,2024-10-14

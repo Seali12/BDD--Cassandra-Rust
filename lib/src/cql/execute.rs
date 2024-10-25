@@ -10,7 +10,7 @@ use crate::cql::insert_query::execute_insert_query;
 use crate::cql::parser::QueryCql;
 use crate::cql::select_query::execute_select_query;
 use crate::cql::update_query::execute_update_query;
-use crate::cql::create_query::execute_create_table;
+use crate::cql::create_table_query::execute_create_table;
 
 /// Returns a GenericResult after execute a query.
 ///

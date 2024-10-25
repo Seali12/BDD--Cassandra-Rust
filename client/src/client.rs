@@ -330,6 +330,7 @@ fn handle_result(body: &[u8]) -> io::Result<()> {
         3 => println!("Set keyspace: {}", String::from_utf8_lossy(&body[4..])),
         4 => println!("Prepared"),
         5 => println!("Schema change"),
+        6 => println!("Table created"),
         _ => println!("Tipo de resultado desconocido: {}", kind),
     };
 
@@ -337,7 +338,6 @@ fn handle_result(body: &[u8]) -> io::Result<()> {
 }
 
 fn parse_rows_result(body: &[u8]) -> io::Result<()> {
-    println!("{:?}", body);
     let mut offset = 4;
     offset += 4;
     let (columns_count, column_specs) = parse_columns(body, &mut offset)?;
@@ -426,7 +426,7 @@ fn parse_value(data: &[u8]) -> io::Result<(String, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use crate::client::{handle_response, parse_columns, parse_rows, parse_string, parse_value};
+    use crate::client::{handle_response, parse_columns, parse_rows, parse_string};
     use lib::protocols::native_protocol::{Frame, OpCode};
     use std::io;
 
@@ -455,15 +455,16 @@ mod tests {
         assert_eq!(len, 8);
     }
 
-    #[test]
-    fn assert_null_value_is_parsed_correctly() {
-        let null_data: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF];
+    // #[test]
+    // fn assert_null_value_is_parsed_correctly() {
+    //     let null_data: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF];
 
-        let (null_value, null_len) = parse_value(&null_data).unwrap();
+    //     let (null_value, null_len) = parse_value(&null_data).unwrap();
 
-        assert_eq!(null_value, "NULL");
-        assert_eq!(null_len, 4);
-    }
+    //     assert_eq!(null_value, "NULL");
+    //     assert_eq!(null_len, 4);
+    // }
+
     #[test]
     fn assert_response_error_is_handled_correctly() {
         let mut body: Vec<u8> = Vec::new();

@@ -1,0 +1,5 @@
+flight_number,status,origin,destiny,date
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-15
+SS119,landed,Stockholm,Seoul,2024-10-15
+VV422,on time,Vancouver,Vienna,2024-10-15
+WW523,flying,Warsaw,Buenos Aires,2024-10-14

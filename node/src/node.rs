@@ -143,8 +143,8 @@ fn replace_neighbors(
             .push(id.to_string());
     }
 }
-    /// Creates new node from id. id must be positive and should not be the same as
-    /// other node's id.
+/// Creates new node from id. id must be positive and should not be the same as
+/// other node's id.
 impl Node {
     pub fn new(id: String) -> Result<Self, Error> {
         if id.parse::<usize>().is_err() {
@@ -457,32 +457,29 @@ impl Node {
             return Frame::new(OpCode::Error, b"Query incomplete".to_vec());
         }
         let query = String::from_utf8_lossy(&body[4..4 + query_length]).to_string();
-        let condition = extract_where_clause(&query);
-        let values = extract_values_from_condition(&condition);
+
+        let mut table_type = 1;
+        if query.contains("origin") {
+            table_type = 0;
+        }
 
         if query.contains("SELECT") {
-           let frame = Self::execute_select(&query, values, &replicator_nodes);
-           frame
+            let condition = extract_where_clause(&query);
+            let values = extract_values_from_condition(&condition);
+            let frame = Self::execute_select(&query, values, &replicator_nodes, table_type);
+            frame
         } else if query.contains("INSERT") {
-            if let Some(frame) = Self::execute_insert(&query, replicator_nodes, id) {
-                frame
-            } else {
-                return Frame::new(OpCode::Error, b"Error executing insert".to_vec());
+            let mut frame = Frame::new(OpCode::Error, b"Error executing insert".to_vec());
+            if let Some(frame_) = Self::execute_insert(&query, &replicator_nodes, id, 0) {
+                //uno para la tabla de origin
+                frame = frame_
             }
+            Self::execute_insert(&query, &replicator_nodes, id, 1); //uno para la tabla de destiny
+            frame
         } else if query.contains("CREATE TABLE") {
-            let modified_query = add_id_to_table_name(&query, id, id);
-            let mut query_parts = prepare_query_for_parser(&modified_query);
-            match parser(&mut query_parts) {
-                Ok(parsed_query) => {
-                    match execute_query(parsed_query) {
-                        Ok(result) => process_query_result(result, &mut Vec::new()),
-                        Err(e) => handle_error(&format!("Error executing query: {}", e)),
-                    }
-                },
-                Err(e) => handle_error(&format!("Error parsing query: {}", e)),
-            }
-        } 
-        else {
+            let frame = Self::execute_create(&query, id);
+            frame
+        } else {
             return handle_error("Consulta no soportada");
         }
     }
@@ -491,46 +488,68 @@ impl Node {
         query: &str,
         values: Vec<String>,
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        table_type: i32,
     ) -> Frame {
         let mut result_str = String::new();
         let mut result_body = Vec::new();
-        
-            result_body.extend_from_slice(&(2i32).to_be_bytes());
+        result_body.extend_from_slice(&(2i32).to_be_bytes());
 
-            for (index, value) in values.into_iter().enumerate() {
-                println!("VALUE: {}", value);
-                let id_with_data = hashing(value);
-                println!("ID QUE DIO EL HASH: {}", id_with_data);
-                let replicators = replicator_nodes.lock().unwrap().clone();
-                let register = Self::send_query_to_node(id_with_data, query, &replicators, index); // ARGENTI/2'24-10-15
-                result_str = result_str + &register;
+        let mut combined_values = Vec::new();
+        for pair in values.chunks(2) {
+            if pair.len() == 2 {
+                let combined = format!("{}/{}", pair[0], pair[1]);
+                combined_values.push(combined);
             }
-            let frame_response = Self::handle_response(&result_str, &mut result_body);
-            frame_response
+        }
+
+        let mut processed_ids = HashSet::new(); // HashSet para almacenar los IDs procesados
+        for (index, value) in combined_values.into_iter().enumerate() {
+            let id_with_data = hashing(value);
+            println!("ID QUE DIO EL HASH: {}", id_with_data);
+            
+            if !processed_ids.insert(id_with_data) {  //si no esta id lo inserta en el hash para ver si esta repetido
+                continue;
+            }   
+            let replicators = replicator_nodes.lock().unwrap();
+            let register =
+                Self::send_query_to_node(id_with_data, query, &replicators, index, table_type);
+            result_str = result_str + &register;
+        }
+        let frame_response = Self::handle_response(&result_str, &mut result_body);
+        frame_response
     }
 
     fn execute_insert(
         query: &str,
-        replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
+        table_type: i32,
     ) -> Option<Frame> {
         let mut result_body = Vec::new();
-        match extract_values_insert(query) {
+        match extract_values_insert(query, table_type) {
             Some(value) => {
                 let id_with_data = hashing(value);
                 let replicators = replicator_nodes.lock().unwrap().clone();
                 if &id_with_data.to_string() == id {
                     // caso de que se debe insertar el nodo en el mismo id que el hash genera
-                    let frame = Self::handle_response_locally(query, &mut result_body);
-                    Self::replicate_insert(query, replicators, &id_with_data.to_string()).unwrap();
+                    let frame = Self::handle_response_locally(query, &mut result_body, table_type);
+                    Self::replicate_insert(
+                        query,
+                        replicators,
+                        &id_with_data.to_string(),
+                        table_type,
+                    )
+                    .unwrap();
                     return Some(frame);
                 }
                 println!("ID QUE DIO EL HASH: {}", id_with_data);
                 result_body.extend_from_slice(&(5i32).to_be_bytes());
-                let buffer = Self::send_query_to_node(id_with_data, query, &replicators, 0);
+                let buffer =
+                    Self::send_query_to_node(id_with_data, query, &replicators, 0, table_type);
                 let frame_response = Self::handle_response(&buffer, &mut result_body);
 
-                Self::replicate_insert(query, replicators, &id_with_data.to_string()).unwrap();
+                Self::replicate_insert(query, replicators, &id_with_data.to_string(), table_type)
+                    .unwrap();
                 return Some(frame_response);
             }
             None => println!("No se encontro valor."),
@@ -539,67 +558,124 @@ impl Node {
         Some(Frame::new(OpCode::Result, result_body))
     }
 
+    fn execute_create(query: &str, id: &String) -> Frame {
+        let mut result_body = Vec::new();
+        let mut modified_query = String::new();
+        result_body.extend_from_slice(&(6i32).to_be_bytes());
+        if let Some(pk) = query.find("PRIMARY KEY") {
+            if let Some(pk_end) = query[pk..].find(")") {
+                
+                let key = &query[pk..pk + pk_end + 1];
+                if key.contains("origin") {
+                    modified_query = add_id_to_table_name(query, id, id, 0);
+                } else {
+                    modified_query = add_id_to_table_name(query, id, id, 1);
+                }
+            }
+        }
+        let mut query_parts = prepare_query_for_parser(&modified_query);
+
+        match parser(&mut query_parts) {
+            Ok(parsed_query) => match execute_query(parsed_query) {
+                Ok(_) => Frame::new(OpCode::Result, result_body),
+                Err(e) => {
+                    if e.to_string().contains("ExistingTable") {
+                        handle_error("Table already exists")
+                    } else {
+                        handle_error(&format!("Error executing query: {}", e))
+                    }
+                }
+            },
+            Err(e) => handle_error(&format!("Error parsing query: {}", e)),
+        }
+    }
+
     fn send_query_to_node(
         id: usize,
         query: &str,
         replicator_nodes: &HashMap<String, Vec<String>>,
         index: usize,
+        table_type: i32,
     ) -> String {
         let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
-        let mut buffer = [0; 1024]; // Buffer para leer los datos de la conexión
+        let mut buffer = [0; 1024];
 
         match TcpStream::connect(address) {
             Ok(mut stream) => {
-                let message = format!("{},{},QUERY,{}", id, 0, query);
+                let message = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
                 if let Err(e) = stream.write_all(message.as_bytes()) {
                     eprintln!("Failed to send query to Node {}: {}", id, e);
-                    return String::new(); //cadena vacía en caso de error
+                    return format!("{},0,QUERY_ERROR,Failed to send query", id);
                 }
-                if let Err(e) = stream.read(&mut buffer) {
-                    eprintln!("Failed to read response from Node {}: {}", id, e);
-                    return String::new(); //una cadena vacía si hay error al leer
+                match stream.read(&mut buffer) {
+                    Ok(0) => {
+                        eprintln!("Connection closed by Node {}", id);
+                        format!("{},0,QUERY_ERROR,Connection closed", id)
+                    }
+                    Ok(_) => {
+                        let result = String::from_utf8_lossy(&buffer).to_string();
+                        // para un resultado que se arma de a partes en distintos se toma solo el primer header
+                        if index != 0 {
+                            result.lines().skip(1).collect::<Vec<&str>>().join("\n")
+                        } else {
+                            result
+                        }
+                    }
+                    Err(e) => {
+                        eprintln!("Failed to read response from Node {}: {}", id, e);
+                        format!("{},0,QUERY_ERROR,Failed to read response", id)
+                    }
                 }
             }
             Err(e) => {
                 if let Some(replicator_buffer) =
-                    Self::send_to_replicators(replicator_nodes, id, query)
+                    Self::send_to_replicators(replicator_nodes, id, query, table_type)
                 {
-                    // si el nodo no esta disponible vamos a los replicadores
-                    return String::from_utf8_lossy(&replicator_buffer).to_string();
+                    String::from_utf8_lossy(&replicator_buffer).to_string()
+                } else {
+                    eprintln!(
+                        "Failed to connect to Node {} and all its replicators: {}",
+                        id, e
+                    );
+                    format!(
+                        "{},0,QUERY_ERROR,Failed to connect to node and replicators",
+                        id
+                    )
                 }
-                eprintln!(
-                    "Failed to connect to Node {} and all its replicators: {}",
-                    id, e
-                );
-                return String::new(); // cadena vacía si falla la conexión con el nodo y replicadores
             }
         }
-        let mut result = String::from_utf8_lossy(&buffer).to_string();
-        // para un resultado que se arma de a partes en distintos se toma solo el primer header
-        if index != 0 {
-            result = result.lines().skip(1).collect::<Vec<&str>>().join("\n");
-        }
-        result
     }
 
     fn handle_response(response: &str, result_body: &mut Vec<u8>) -> Frame {
         let parts: Vec<&str> = response.split(',').collect();
-        println!("{:?}", parts);
-        if parts.len() >= 4 && parts[2] == "QUERY_RESULT" {
+
+        if parts.is_empty() || (parts.len() == 1 && parts[0].is_empty()) {
+            return handle_error("Empty or invalid response received");
+        }
+
+        if parts.len() < 4 {
+            return handle_error(&format!("Invalid response format: {:?}", parts));
+        }
+        if parts[2] == "QUERY_RESULT" {
             let result = parts[3..].join(",");
             process_query_result(result, result_body)
         } else {
-            let response_str = parts[3..].join(",");  // Une sin separadores
-            handle_error(&response_str)
+            let error_msg = if parts.len() > 3 {
+                parts[3..].join(",")
+            } else {
+                "Unknown error".to_string()
+            };
+            handle_error(&error_msg)
         }
     }
 
     //para cuando toca insertar en el mismo nodo que recibe el insert, no pide el dato a otro nodo
-    fn handle_response_locally(query: &str, result_body: &mut Vec<u8>) -> Frame {
+    fn handle_response_locally(query: &str, result_body: &mut Vec<u8>, table_type: i32) -> Frame {
         let modified_query = add_id_to_table_name(
             query,
             &std::env::args().nth(1).unwrap(),
             &std::env::args().nth(1).unwrap(),
+            table_type,
         );
         let mut query_parts = prepare_query_for_parser(&modified_query);
         match parser(&mut query_parts) {
@@ -622,11 +698,20 @@ impl Node {
         if parts.len() >= 4 {
             let node_id = parts[0].to_string();
             let message_type = parts[2];
+            let mut table_type = 0;
+            if message_type == "REPLICATE" || message_type == "QUERY" {
+                match parts.last() {
+                    Some(last_element) => {
+                        table_type = last_element.parse().expect("Cannot convert to i32")
+                    }
+                    None => println!("No hay table_type"),
+                }
+            }
 
             let mut gossip_digest_guard = gossip_digest.lock().unwrap();
             match message_type {
                 "REPLICATE" => {
-                    Self::handle_replicate(parts, &node_id, id, stream)?;
+                    Self::handle_replicate(parts, &node_id, id, stream, table_type)?;
                 }
                 "SYN" => {
                     Self::handle_syn(id, &mut gossip_digest_guard, parts, stream, gossip_digest)?;
@@ -638,7 +723,7 @@ impl Node {
                     process_gossip(&mut gossip_digest_guard, parts[3], true);
                 }
                 "QUERY" => {
-                    Self::handle_query(parts, &node_id, id, stream)?;
+                    Self::handle_query(parts, &node_id, id, stream, table_type)?;
                 }
                 _ => {
                     println!(
@@ -657,8 +742,9 @@ impl Node {
         id: &String,
         stream: &mut TcpStream,
         response_type: &str,
+        table_type: i32,
     ) -> io::Result<()> {
-        let modified_query = add_id_to_table_name(query, node_id, id);
+        let modified_query = add_id_to_table_name(query, node_id, id, table_type);
         let mut query_parts = prepare_query_for_parser(&modified_query);
 
         match parser(&mut query_parts) {
@@ -688,10 +774,13 @@ impl Node {
         node_id: &String,
         id: &String,
         stream: &mut TcpStream,
+        table_type: i32,
     ) -> io::Result<()> {
         if parts.len() >= 4 {
-            let query = parts[3..].join(",");
-            Self::execute_query(&query, node_id, id, stream, "REPLICATE")?;
+            let mut query = parts[3..].join(",");
+            query.pop();
+            query.pop();
+            Self::execute_query(&query, node_id, id, stream, "REPLICATE", table_type)?;
         } else {
             eprintln!("Invalid REPLICATE message format");
         }
@@ -703,10 +792,13 @@ impl Node {
         node_id: &String,
         id: &String,
         stream: &mut TcpStream,
+        table_type: i32,
     ) -> io::Result<()> {
         if parts.len() >= 4 {
-            let query = parts[3..].join(",");
-            Self::execute_query(&query, node_id, id, stream, "QUERY")?;
+            let mut query = parts[3..].join(",");
+            query.pop();
+            query.pop();
+            Self::execute_query(&query, node_id, id, stream, "QUERY", table_type)?;
         } else {
             eprintln!("Invalid QUERY message format from Node {}", node_id);
             let error_response = format!("{},{},QUERY_ERROR,Invalid query format", id, 0);
@@ -850,20 +942,20 @@ impl Node {
         query: &str,
         replicator_nodes: HashMap<String, Vec<String>>,
         id: &str,
+        table_type: i32,
     ) -> io::Result<()> {
         for (node_id, replicators_id) in replicator_nodes {
             if node_id == id {
                 for replicator in replicators_id {
-                    println!("REPLICATOR:{}", replicator);
                     let address = format!(
                         "{}:{}",
                         BASE_IP_ADDRESS,
                         BASE_PORT + replicator.parse::<usize>().unwrap_or(0)
                     );
-                    println!("PORT: {}", address);
                     match TcpStream::connect(address) {
                         Ok(mut stream) => {
-                            let message = format!("{},{},REPLICATE,{}", id, 0, query);
+                            let message =
+                                format!("{},{},REPLICATE,{},{}", id, 0, query, table_type);
                             stream.write_all(message.as_bytes())?;
                         }
                         Err(e) => {
@@ -881,6 +973,7 @@ impl Node {
         replicator_nodes: &HashMap<String, Vec<String>>,
         id: usize,
         query: &str,
+        table_type: i32,
     ) -> Option<[u8; 1024]> {
         for (node_id, replicators) in replicator_nodes {
             if *node_id == id.to_string() {
@@ -892,7 +985,7 @@ impl Node {
                     );
                     match TcpStream::connect(address) {
                         Ok(mut stream) => {
-                            let message = format!("{},{},QUERY,{}", id, 0, query);
+                            let message = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
                             if let Err(e) = stream.write_all(message.as_bytes()) {
                                 eprintln!("Failed to send query to Node {}: {}", replicator, e);
                                 continue;
@@ -957,7 +1050,7 @@ mod tests {
         assert_eq!(gossip_digest_node.heartbeat_state.version, 0);
         assert_eq!(gossip_digest_node.load_information, "");
     }
-   
+
     fn assert_non_seed_node_has_correct_neighbors(node: &Node, id: usize) {
         let neighbors: MutexGuard<'_, Vec<String>> = node.neighbors.lock().unwrap();
 
@@ -1017,7 +1110,7 @@ mod tests {
         replicator_map.insert("8".to_string(), vec!["7".to_string(), "1".to_string()]);
         assert_eq!(*replicator_nodes, replicator_map);
     }
-    
+
     #[test]
     fn assert_non_seed_node_is_created_successfully() {
         let id: usize = 3;
