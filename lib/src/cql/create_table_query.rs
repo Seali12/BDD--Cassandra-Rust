@@ -1,4 +1,5 @@
 use crate::cql::errors::{ErrorCql, GenericResult};
+use std::error::Error;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
@@ -40,7 +41,6 @@ fn parse_column_definition(column_def: &str) -> GenericResult<Column> {
 
 pub fn parse_create_table(query: &str) -> GenericResult<CreateTableCql> {
     let query = query.trim().trim_matches(';');
-    
     let open_paren_pos = query.find('(')
         .ok_or_else(|| ErrorCql::InvalidSyntax)?;
 
@@ -51,6 +51,27 @@ pub fn parse_create_table(query: &str) -> GenericResult<CreateTableCql> {
         .trim()
         .to_string();
 
+    let (paren_count, column_defs_end) = count_parts(query, open_paren_pos);
+    if paren_count != 0 {
+        return Err(ErrorCql::InvalidSyntax.into());
+    }
+
+    let (columns, partition_keys, clustering_keys, column_names) = parse_columns(query, open_paren_pos, column_defs_end)?;
+    for key in &clustering_keys {
+        if !column_names.contains(key) {
+            return Err(ErrorCql::InvalidColumn.into());
+        }
+    }
+    Ok(CreateTableCql {
+        path: format!("src/cql/tablas/{}.csv", table_name),
+        table_name,
+        columns,
+        partition_keys,
+        clustering_keys,
+    })
+}
+
+fn count_parts(query: &str, open_paren_pos: usize) -> (i32, usize) {
     let mut paren_count = 0;
     let mut column_defs_end = 0;
     for (i, c) in query[open_paren_pos..].chars().enumerate() {
@@ -66,17 +87,14 @@ pub fn parse_create_table(query: &str) -> GenericResult<CreateTableCql> {
             _ => continue,
         }
     }
+    (paren_count, column_defs_end)
+}
 
-    if paren_count != 0 {
-        return Err(ErrorCql::InvalidSyntax.into());
-    }
-
+fn parse_columns(query: &str, open_paren_pos: usize, column_defs_end: usize) -> Result<(Vec<Column>, Vec<String>, Vec<String>, Vec<String>), Box<dyn Error + Send + Sync>> {
     let column_defs = &query[open_paren_pos + 1..column_defs_end].trim();
-    
     let mut columns = Vec::new();
     let mut partition_keys = Vec::new();
     let mut clustering_keys = Vec::new();
-
     for def in split_outside_parentheses(column_defs) {
         let def = def.trim();
         if def.to_uppercase().starts_with("PRIMARY KEY") {
@@ -87,7 +105,6 @@ pub fn parse_create_table(query: &str) -> GenericResult<CreateTableCql> {
             columns.push(parse_column_definition(def)?);
         }
     }
-
     let column_names: Vec<String> = columns.iter().map(|c| c.name.clone()).collect();
     for key in &partition_keys {
 
@@ -95,19 +112,7 @@ pub fn parse_create_table(query: &str) -> GenericResult<CreateTableCql> {
             return Err(ErrorCql::InvalidColumn.into());
         }
     }
-    for key in &clustering_keys {
-        if !column_names.contains(key) {
-            return Err(ErrorCql::InvalidColumn.into());
-        }
-    }
-
-    Ok(CreateTableCql {
-        path: format!("src/cql/tablas/{}.csv", table_name),
-        table_name,
-        columns,
-        partition_keys,
-        clustering_keys,
-    })
+    Ok((columns, partition_keys, clustering_keys, column_names))
 }
 
 // Helper function to split by commas while respecting parentheses
@@ -159,32 +164,7 @@ fn parse_primary_key(key_def: &str) -> GenericResult<(Vec<String>, Vec<String>)>
     };
     // SI es compuesta (osea hay mas de una partition key)
     if key_content.starts_with('(') {
-        let partition_part = key_content
-            .trim()
-            .trim_start_matches('(')
-            .split(')')
-            .next()
-            .ok_or(ErrorCql::InvalidSyntax)?;
-        // partition keys
-        let partition_keys: Vec<String> = partition_part
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .collect();
-        // clustering keys (todo lo que esta despues del ")" y la ",")
-        let clustering_part = key_content
-            .split(')')
-            .nth(1)
-            .ok_or(ErrorCql::InvalidSyntax)?
-            .trim()
-            .trim_start_matches(',');
-
-        let clustering_keys: Vec<String> = clustering_part
-            .split(',')
-            .map(|s| s.trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-
-        Ok((partition_keys, clustering_keys))
+        parse_keys(key_content)
     } else {
         // SI es simple
         let keys: Vec<String> = key_content
@@ -200,24 +180,44 @@ fn parse_primary_key(key_def: &str) -> GenericResult<(Vec<String>, Vec<String>)>
     }
 }
 
-pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
+fn parse_keys(key_content: &str) -> Result<(Vec<String>, Vec<String>), Box<dyn Error + Send + Sync>> {
+    let partition_part = key_content
+        .trim()
+        .trim_start_matches('(')
+        .split(')')
+        .next()
+        .ok_or(ErrorCql::InvalidSyntax)?;
     
+    let partition_keys: Vec<String> = partition_part // partition keys
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .collect();
+    
+    let clustering_part = key_content // clustering keys (todo lo que esta despues del ")" y la ",")
+        .split(')')
+        .nth(1)
+        .ok_or(ErrorCql::InvalidSyntax)?
+        .trim()
+        .trim_start_matches(',');
+
+    let clustering_keys: Vec<String> = clustering_part
+        .split(',')
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty())
+        .collect();
+    Ok((partition_keys, clustering_keys))
+}
+pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
     if table_exists(&create.table_name) {
         return Err(Box::new(ErrorCql::ExistingTable) 
             as Box<dyn std::error::Error + Send + Sync>);
     }
-
-    // crear directorio metadata si no existe
-    let metadata_dir = Path::new("tablas").join("metadata");
+    let metadata_dir = Path::new("tablas").join("metadata"); // crear directorio metadata si no existe
     fs::create_dir_all(&metadata_dir)?;
-
-    // archivo metadata para esta tabla
-    let metadata_path = metadata_dir.join(format!("{}.meta", create.table_name));
+    let metadata_path = metadata_dir.join(format!("{}.meta", create.table_name)); // archivo metadata para esta tabla
     let mut metadata_file = File::create(metadata_path)?;
     writeln!(metadata_file, "partition_keys:{}", create.partition_keys.join(","))?;
     writeln!(metadata_file, "clustering_keys:{}", create.clustering_keys.join(","))?;
-
-    // OPTIMIZAR ESTO (CODIGO REPETIDO)
     let mut replicators = HashMap::new();
     for id_i32 in 1..=8 {
         let id = id_i32.to_string();
@@ -235,12 +235,16 @@ pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
         }
         replicators.insert(id, replicators_vec);
     }
+    add_id_to_new_table(replicators, create)?;
+    Ok(())
+}
 
-    for node_num in 1..=8 {
+fn add_id_to_new_table(replicators: HashMap<String, Vec<String>>, create: CreateTableCql) -> Result<(), Box<dyn Error + Send + Sync>> {
+    Ok(for node_num in 1..=8 {
         let node_id = node_num.to_string();
         let replicator_ids = replicators.get(&node_id).ok_or(ErrorCql::Error)?;
         let base_path = Path::new("tablas").join(format!("nodo{}", node_id));
-        
+    
         fs::create_dir_all(&base_path)?;
 
         // crear las tres tablas en el mismo directorio
@@ -250,7 +254,7 @@ pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
         for table_id in table_ids {
             let table_name = format!("{}{}.csv", create.table_name, table_id);
             let full_path = base_path.join(&table_name);
-            
+        
             // se escriben los headers
             let mut file = File::create(&full_path)?;
             let headers: Vec<String> = create.columns.iter()
@@ -258,9 +262,7 @@ pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
                 .collect();
             writeln!(file, "{}", headers.join(","))?;
         }
-    }
-
-    Ok(())
+    })
 }
 
 #[cfg(test)]

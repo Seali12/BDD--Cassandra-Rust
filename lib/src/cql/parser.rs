@@ -493,12 +493,12 @@ pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
 }
 
 // para sacar el valor de las partition keys
-pub fn extract_values_insert(query: &str, index: i32) -> Option<String> {
+pub fn extract_values_insert(query: &str, table_type: i32) -> Option<String> {
     let table_name = extract_table_name(query)?; // nombre de la tabla, osea lo que esta despues del INTO
-    let partition_keys = read_partition_keys(&table_name, index)?; // leemos las partition keys del archivo metadata
+    let partition_keys = read_partition_keys(&table_name, table_type)?; // leemos las partition keys del archivo metadata
     let values = extract_values_from_query(query)?;
     let columns = extract_columns_from_query(query)?;
-   let column_value_map: HashMap<String, String> = columns.into_iter()
+    let column_value_map: HashMap<String, String> = columns.into_iter()
         .zip(values)
         .collect();
     

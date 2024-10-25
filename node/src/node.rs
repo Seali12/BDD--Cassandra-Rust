@@ -76,7 +76,7 @@ fn initilize_node_information(
     Ok((listener, node_information_for_gossip))
 }
 
-fn initialize_replicators() -> HashMap<String, Vec<String>> {
+pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
     let mut replicators_map: HashMap<String, Vec<String>> = HashMap::new();
     for id_i32 in 1..=8 {
         let id = id_i32.to_string();
@@ -165,7 +165,8 @@ impl Node {
             &mut initial_neighbors,
             &id,
             &mut node_connections,
-        );
+        )?;
+
         let replicators = initialize_replicators();
         let node = Node {
             id: Arc::new(id.clone()),
@@ -178,7 +179,7 @@ impl Node {
             replicator_nodes: Arc::new(Mutex::new(replicators)),
         };
         if is_seed_node {
-            node.initialize_with_file_data(&id)?;
+            //node.initialize_with_file_data(&id)?;
         }
         Ok(node)
     }
@@ -188,7 +189,7 @@ impl Node {
         initial_neighbors: &mut Vec<String>,
         id: &String,
         node_connections: &mut HashMap<String, Vec<String>>,
-    ) {
+    ) -> io::Result<()> {
         if is_seed_node {
             for i in 1..=8 {
                 initial_neighbors.push(i.to_string());
@@ -203,11 +204,18 @@ impl Node {
                     && Self::can_add_connection(&*node_connections, &rand)
                 {
                     initial_neighbors.push(rand.clone());
-                    node_connections.get_mut(id).unwrap().push(rand.clone());
-                    node_connections.get_mut(&rand).unwrap().push(id.clone());
+
+                    if let Some(connections) = node_connections.get_mut(id) {
+                        connections.push(rand.clone());
+                    }
+
+                    if let Some(connections) = node_connections.get_mut(&rand) {
+                        connections.push(id.clone());
+                    }
                 }
             }
         }
+        Ok(())
     }
 
     fn initialize_with_file_data(&self, id: &String) -> Result<(), Error> {
@@ -224,11 +232,11 @@ impl Node {
                     let mut body = query_length.to_be_bytes().to_vec();
                     body.extend_from_slice(&query_bytes);
                     match Self::handle_client_query(&body, Arc::clone(&self.replicator_nodes), id) {
-                        Frame {
+                        Ok(Frame {
                             opcode: OpCode::Error,
                             body,
                             ..
-                        } => {
+                        }) => {
                             let error_message = String::from_utf8_lossy(&body);
                             println!("Error executing query {}: {}", index + 1, error_message);
                         }
@@ -251,11 +259,11 @@ impl Node {
     /// Starts node, exchanges information with nodes and prints the information
     /// about the node and the other nodes that it knows about
     pub fn run(&self) -> io::Result<()> {
-        self.start_heartbeat_increment();
-        self.start_gossip();
-        self.start_discovery();
-        self.start_periodic_print();
-        self.start_sampling();
+        self.start_heartbeat_increment()?;
+        self.start_gossip()?;
+        self.start_discovery()?;
+        self.start_periodic_print()?;
+        self.start_sampling()?;
         self.start_connection_handler()
     }
 
@@ -265,7 +273,6 @@ impl Node {
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let sender = self.message_sender.clone();
         let replicator_nodes = Arc::clone(&self.replicator_nodes);
-
         thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
@@ -293,23 +300,31 @@ impl Node {
         Ok(())
     }
 
-    fn start_heartbeat_increment(&self) {
+    fn start_heartbeat_increment(&self) -> io::Result<()> {
+
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::clone(&self.gossip_digest);
         let id: Arc<String> = Arc::clone(&self.id);
 
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(1));
-            let mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
-                gossip_digest.lock().unwrap();
-            if let Some(current_node_digest) = gossip_digest_guard.get_mut(&*id) {
-                current_node_digest.heartbeat_state.version += 1;
-                current_node_digest.last_updated = Instant::now();
+        thread::spawn(move || -> io::Result<()> {
+            loop {
+                thread::sleep(Duration::from_secs(1));
+                let mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
+                    gossip_digest.lock().map_err(|e| {
+                        io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+                    })?;
+
+                if let Some(current_node_digest) = gossip_digest_guard.get_mut(&*id) {
+                    current_node_digest.heartbeat_state.version += 1;
+                    current_node_digest.last_updated = Instant::now();
+                }
             }
         });
+
+        Ok(())
     }
 
-    fn start_gossip(&self) {
+    fn start_gossip(&self) -> io::Result<()>{
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let id = Arc::clone(&self.id);
         let neighbors = Arc::clone(&self.neighbors);
@@ -317,64 +332,69 @@ impl Node {
             thread::sleep(Duration::from_secs(1));
             let _ = send_syn_to_random_nodes(&gossip_digest, &id, &neighbors);
         });
+        Ok(())
     }
 
-    fn start_discovery(&self) {
+    fn start_discovery(&self) -> io::Result<()> {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::clone(&self.gossip_digest);
         let id: Arc<String> = Arc::clone(&self.id);
         let neighbors = Arc::clone(&self.neighbors);
         let node_connections = Arc::clone(&self.node_connections);
 
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(1));
-            Self::discover_nodes(&neighbors, &gossip_digest, &id, &node_connections);
+        thread::spawn(move || -> io::Result<()> {
+            loop {
+                thread::sleep(Duration::from_secs(1));
+                Self::discover_nodes(&neighbors, &gossip_digest, &id, &node_connections)?;
+            }
         });
+        Ok(())
     }
 
-    fn start_periodic_print(&self) {
+    fn start_periodic_print(&self)-> io::Result<()>  {
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let id = Arc::clone(&self.id);
         let is_seed_node = self.is_seed_node;
         let neighbors = Arc::clone(&self.neighbors);
 
-        thread::spawn(move || loop {
-            thread::sleep(Duration::from_secs(3));
-            Self::print_state(&gossip_digest, &id, is_seed_node, &neighbors);
+        thread::spawn(move || -> io::Result<()> {
+            loop {
+                thread::sleep(Duration::from_secs(3));
+                Self::print_state(&gossip_digest, &id, is_seed_node, &neighbors)?;
+            }
         });
+        Ok(())
     }
 
-    fn start_sampling(&self) {
+    fn start_sampling(&self) -> io::Result<()> {
         let neighbors = Arc::clone(&self.neighbors);
         let id = Arc::clone(&self.id);
         let node_connections = Arc::clone(&self.node_connections);
         let is_seed_node = self.is_seed_node;
-        thread::spawn(move || {
+        thread::spawn(move || -> io::Result<()> {
             let mut rng = rand::thread_rng();
             loop {
                 thread::sleep(Duration::from_secs(20));
                 if is_seed_node {
                     continue; // el nodo semilla (1) no actualiza sus vecinos, tiene a todos
                 }
-                let neighbors_guard = neighbors.lock().unwrap();
-                let node_connections_guard = node_connections.lock().unwrap();
+                let neighbors_guard = neighbors.lock().map_err(|e| {
+                    io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+                })?;
+                let node_connections_guard = node_connections.lock().map_err(|e| {
+                    io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+                })?;
                 let current_neighbors: HashSet<String> = neighbors_guard.iter().cloned().collect(); // los vecinos hasta el momento
                 let new_neighbors = generate_rand_neighbors(&mut rng, &id, current_neighbors); // dos vecinos nuevos random
-
                 let replaceable_neighbors: Vec<String> = neighbors_guard // elijo que vecinos switchear
                     .iter()
                     .filter(|&n| *n != *id && *n != "1")
                     .cloned()
                     .collect();
-                replace_neighbors(
-                    replaceable_neighbors,
-                    new_neighbors,
-                    neighbors_guard,
-                    node_connections_guard,
-                    &id,
-                );
+                replace_neighbors(replaceable_neighbors,new_neighbors,neighbors_guard,node_connections_guard, &id);
             }
         });
+        Ok(())
     }
 
     fn handle_connection(
@@ -409,7 +429,7 @@ impl Node {
         let response = match initial_frame.opcode {
             OpCode::Startup => handle_startup(),
             OpCode::Query => {
-                Self::handle_client_query(&initial_frame.body, Arc::clone(&replicator_nodes), id)
+                Self::handle_client_query(&initial_frame.body, Arc::clone(&replicator_nodes), id)?
             }
             _ => handle_error("Unexpected OpCode"),
         };
@@ -418,7 +438,7 @@ impl Node {
             let frame = Frame::from_reader(stream)?;
             let response = match frame.opcode {
                 OpCode::Query => {
-                    Self::handle_client_query(&frame.body, Arc::clone(&replicator_nodes), id)
+                    Self::handle_client_query(&frame.body, Arc::clone(&replicator_nodes), id)?
                 }
                 _ => handle_error("Unexpected OpCode"),
             };
@@ -451,18 +471,16 @@ impl Node {
         body: &[u8],
         replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
-    ) -> Frame {
+    ) -> io::Result<Frame> {
         let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
         if body.len() < 4 + query_length {
-            return Frame::new(OpCode::Error, b"Query incomplete".to_vec());
+            return Ok(Frame::new(OpCode::Error, b"Query incomplete".to_vec()));
         }
         let query = String::from_utf8_lossy(&body[4..4 + query_length]).to_string();
-
         let mut table_type = 1;
         if query.contains("origin") {
             table_type = 0;
         }
-
         if query.contains("SELECT") {
             let condition = extract_where_clause(&query);
             let values = extract_values_from_condition(&condition);
@@ -470,17 +488,16 @@ impl Node {
             frame
         } else if query.contains("INSERT") {
             let mut frame = Frame::new(OpCode::Error, b"Error executing insert".to_vec());
-            if let Some(frame_) = Self::execute_insert(&query, &replicator_nodes, id, 0) {
-                //uno para la tabla de origin
+            if let Ok(Some(frame_)) = Self::execute_insert(&query, &replicator_nodes, id, 0) {//uno para la tabla de origin 
                 frame = frame_
             }
-            Self::execute_insert(&query, &replicator_nodes, id, 1); //uno para la tabla de destiny
-            frame
+            Self::execute_insert(&query, &replicator_nodes, id, 1)?; //uno para la tabla de destiny
+            Ok(frame)
         } else if query.contains("CREATE TABLE") {
             let frame = Self::execute_create(&query, id);
-            frame
+            Ok(frame)
         } else {
-            return handle_error("Consulta no soportada");
+            return Ok(handle_error("Consulta no soportada"));
         }
     }
 
@@ -489,11 +506,10 @@ impl Node {
         values: Vec<String>,
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
-    ) -> Frame {
+    ) -> io::Result<Frame> {
         let mut result_str = String::new();
         let mut result_body = Vec::new();
         result_body.extend_from_slice(&(2i32).to_be_bytes());
-
         let mut combined_values = Vec::new();
         for pair in values.chunks(2) {
             if pair.len() == 2 {
@@ -501,22 +517,23 @@ impl Node {
                 combined_values.push(combined);
             }
         }
-
         let mut processed_ids = HashSet::new(); // HashSet para almacenar los IDs procesados
         for (index, value) in combined_values.into_iter().enumerate() {
             let id_with_data = hashing(value);
             println!("ID QUE DIO EL HASH: {}", id_with_data);
-            
             if !processed_ids.insert(id_with_data) {  //si no esta id lo inserta en el hash para ver si esta repetido
                 continue;
             }   
-            let replicators = replicator_nodes.lock().unwrap();
+            let replicators = replicator_nodes
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
+            .clone();
             let register =
                 Self::send_query_to_node(id_with_data, query, &replicators, index, table_type);
             result_str = result_str + &register;
         }
         let frame_response = Self::handle_response(&result_str, &mut result_body);
-        frame_response
+        Ok(frame_response)
     }
 
     fn execute_insert(
@@ -524,12 +541,17 @@ impl Node {
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
         table_type: i32,
-    ) -> Option<Frame> {
+    ) -> io::Result<Option<Frame>> {
         let mut result_body = Vec::new();
         match extract_values_insert(query, table_type) {
             Some(value) => {
                 let id_with_data = hashing(value);
-                let replicators = replicator_nodes.lock().unwrap().clone();
+                let replicators = replicator_nodes
+                    .lock()
+                    .map_err(|e| {
+                        io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+                    })?
+                    .clone();
                 if &id_with_data.to_string() == id {
                     // caso de que se debe insertar el nodo en el mismo id que el hash genera
                     let frame = Self::handle_response_locally(query, &mut result_body, table_type);
@@ -538,9 +560,8 @@ impl Node {
                         replicators,
                         &id_with_data.to_string(),
                         table_type,
-                    )
-                    .unwrap();
-                    return Some(frame);
+                    )?;
+                    return Ok(Some(frame));
                 }
                 println!("ID QUE DIO EL HASH: {}", id_with_data);
                 result_body.extend_from_slice(&(5i32).to_be_bytes());
@@ -548,14 +569,13 @@ impl Node {
                     Self::send_query_to_node(id_with_data, query, &replicators, 0, table_type);
                 let frame_response = Self::handle_response(&buffer, &mut result_body);
 
-                Self::replicate_insert(query, replicators, &id_with_data.to_string(), table_type)
-                    .unwrap();
-                return Some(frame_response);
+                Self::replicate_insert(query, replicators, &id_with_data.to_string(), table_type)?;
+                return Ok(Some(frame_response));
             }
             None => println!("No se encontro valor."),
         }
         result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind 1 (void)
-        Some(Frame::new(OpCode::Result, result_body))
+        Ok(Some(Frame::new(OpCode::Result, result_body)))
     }
 
     fn execute_create(query: &str, id: &String) -> Frame {
@@ -598,8 +618,7 @@ impl Node {
         table_type: i32,
     ) -> String {
         let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
-        let mut buffer = [0; 1024];
-
+        let buffer = [0; 1024];
         match TcpStream::connect(address) {
             Ok(mut stream) => {
                 let message = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
@@ -607,41 +626,10 @@ impl Node {
                     eprintln!("Failed to send query to Node {}: {}", id, e);
                     return format!("{},0,QUERY_ERROR,Failed to send query", id);
                 }
-                match stream.read(&mut buffer) {
-                    Ok(0) => {
-                        eprintln!("Connection closed by Node {}", id);
-                        format!("{},0,QUERY_ERROR,Connection closed", id)
-                    }
-                    Ok(_) => {
-                        let result = String::from_utf8_lossy(&buffer).to_string();
-                        // para un resultado que se arma de a partes en distintos se toma solo el primer header
-                        if index != 0 {
-                            result.lines().skip(1).collect::<Vec<&str>>().join("\n")
-                        } else {
-                            result
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("Failed to read response from Node {}: {}", id, e);
-                        format!("{},0,QUERY_ERROR,Failed to read response", id)
-                    }
-                }
+                Self::read_response(stream, buffer, id, index)
             }
             Err(e) => {
-                if let Some(replicator_buffer) =
-                    Self::send_to_replicators(replicator_nodes, id, query, table_type)
-                {
-                    String::from_utf8_lossy(&replicator_buffer).to_string()
-                } else {
-                    eprintln!(
-                        "Failed to connect to Node {} and all its replicators: {}",
-                        id, e
-                    );
-                    format!(
-                        "{},0,QUERY_ERROR,Failed to connect to node and replicators",
-                        id
-                    )
-                }
+                Self::manage_node_unavailable(replicator_nodes, id, query, table_type, e)
             }
         }
     }
@@ -673,8 +661,8 @@ impl Node {
     fn handle_response_locally(query: &str, result_body: &mut Vec<u8>, table_type: i32) -> Frame {
         let modified_query = add_id_to_table_name(
             query,
-            &std::env::args().nth(1).unwrap(),
-            &std::env::args().nth(1).unwrap(),
+            &std::env::args().nth(1).unwrap_or("".to_string()),
+            &std::env::args().nth(1).unwrap_or("".to_string()),
             table_type,
         );
         let mut query_parts = prepare_query_for_parser(&modified_query);
@@ -699,16 +687,11 @@ impl Node {
             let node_id = parts[0].to_string();
             let message_type = parts[2];
             let mut table_type = 0;
-            if message_type == "REPLICATE" || message_type == "QUERY" {
-                match parts.last() {
-                    Some(last_element) => {
-                        table_type = last_element.parse().expect("Cannot convert to i32")
-                    }
-                    None => println!("No hay table_type"),
-                }
-            }
+            Self::select_table_type(message_type, &parts, &mut table_type);
 
-            let mut gossip_digest_guard = gossip_digest.lock().unwrap();
+            let mut gossip_digest_guard = gossip_digest.lock().map_err(|e| {
+                io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+            })?;
             match message_type {
                 "REPLICATE" => {
                     Self::handle_replicate(parts, &node_id, id, stream, table_type)?;
@@ -845,45 +828,33 @@ impl Node {
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &str,
         node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-    ) {
-        let neighbors = neighbors.lock().unwrap().clone();
-        let mut node_connections = node_connections.lock().unwrap();
+    ) -> io::Result<()> {
+        let neighbors = neighbors
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
+            .clone();
+        let node_connections = node_connections
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
+            
         println!("Node {} neighbors: {:?}", id, neighbors);
 
-        for node_id in neighbors.iter() {
-            if node_id != id && Self::attempt_connection(node_id).is_ok() {
-                let mut gossip_digest_guard = gossip_digest.lock().unwrap();
-                if !gossip_digest_guard.contains_key(node_id) {
-                    gossip_digest_guard.insert(
-                        node_id.clone(),
-                        GossipDigest::new(format!(
-                            "{}:{}",
-                            BASE_IP_ADDRESS,
-                            BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-                        )),
-                    );
-                }
-                // conexión bidireccional
-                node_connections
-                    .entry(id.to_string())
-                    .or_default()
-                    .push(node_id.clone());
-                node_connections
-                    .entry(node_id.clone())
-                    .or_default()
-                    .push(id.to_string())
-            }
-        }
+        Self::connect_neighbors(neighbors, id, gossip_digest, node_connections)?;
+        Ok(())
     }
 
-    fn attempt_connection(node_id: &str) -> io::Result<()> {
+   fn attempt_connection(node_id: &str) -> io::Result<()> {
         let address: String = format!(
             "{}:{}",
             BASE_IP_ADDRESS,
             BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
         );
-        let stream: TcpStream =
-            TcpStream::connect_timeout(&address.parse().unwrap(), Duration::from_secs(1))?;
+        let stream: TcpStream = TcpStream::connect_timeout(
+            &address.parse().map_err(|e| {
+                io::Error::new(io::ErrorKind::Other, format!("Error parsing: {:?}", e))
+            })?,
+            Duration::from_secs(1),
+        )?;
         stream.set_read_timeout(Some(Duration::from_millis(100)))?;
         stream.set_write_timeout(Some(Duration::from_millis(100)))?;
         Ok(())
@@ -894,34 +865,23 @@ impl Node {
         id: &str,
         is_seed_node: bool,
         neighbors: &Arc<Mutex<Vec<String>>>,
-    ) {
+    ) -> io::Result<()>{
         println!(
             "Node {} - Seed: {} - Current cluster state:",
             id, is_seed_node
         );
-        let gossip_digest_map = gossip_digest.lock().unwrap();
-        let neighbors = neighbors.lock().unwrap();
+        let gossip_digest_map = gossip_digest
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
+        let neighbors = neighbors
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
         let neighbor_set: HashSet<String> = neighbors.iter().cloned().collect();
 
-        for (node_id, gossip_digest) in gossip_digest_map.iter() {
-            if neighbor_set.contains(node_id) || node_id == id {
-                let digest = if node_id == id
-                    || gossip_digest.last_updated.elapsed() < Duration::from_secs(15)
-                {
-                    "ALIVE"
-                } else {
-                    "DEAD"
-                };
-                println!(
-                    "Node {}: State: {}, Heartbeat: {}, Last updated: {:.2?} ago",
-                    node_id,
-                    digest,
-                    gossip_digest.heartbeat_state.version,
-                    gossip_digest.last_updated.elapsed()
-                );
-            }
-        }
+        Self::actualize_state(gossip_digest_map, neighbor_set, id);
         println!("\n");
+
+        Ok(())
     }
 
     pub fn manage_input(&self) -> io::Result<()> {
@@ -1007,7 +967,109 @@ impl Node {
         }
         None
     }
+
+    fn manage_node_unavailable(replicator_nodes: &HashMap<String, Vec<String>>, id: usize, query: &str, table_type: i32, e: Error) -> String {
+        if let Some(replicator_buffer) =
+            Self::send_to_replicators(replicator_nodes, id, query, table_type)
+        {
+            String::from_utf8_lossy(&replicator_buffer).to_string()
+        } else {
+            eprintln!(
+                "Failed to connect to Node {} and all its replicators: {}",
+                id, e
+            );
+            format!(
+                "{},0,QUERY_ERROR,Failed to connect to node and replicators",
+                id
+            )
+        }
+    }
+
+    fn actualize_state(gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>>, neighbor_set: HashSet<String>, id: &str) {
+        for (node_id, gossip_digest) in gossip_digest_map.iter() {
+            if neighbor_set.contains(node_id) || node_id == id {
+                let digest = if node_id == id
+                    || gossip_digest.last_updated.elapsed() < Duration::from_secs(15)
+                {
+                    "ALIVE"
+                } else {
+                    "DEAD"
+                };
+                println!(
+                    "Node {}: State: {}, Heartbeat: {}, Last updated: {:.2?} ago",
+                    node_id,
+                    digest,
+                    gossip_digest.heartbeat_state.version,
+                    gossip_digest.last_updated.elapsed()
+                );
+            }
+        }
+    }
+    
+    fn connect_neighbors(neighbors: Vec<String>, id: &str, gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>, mut node_connections: MutexGuard<'_, HashMap<String, Vec<String>>>) -> Result<(), Error> {
+        Ok(for node_id in neighbors.iter() {
+            if node_id != id && Self::attempt_connection(node_id).is_ok() {
+                let mut gossip_digest_guard = gossip_digest.lock().map_err(|e| {
+                    io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+                })?;
+                if !gossip_digest_guard.contains_key(node_id) {
+                    gossip_digest_guard.insert(
+                        node_id.clone(),
+                        GossipDigest::new(format!(
+                            "{}:{}",
+                            BASE_IP_ADDRESS,
+                            BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
+                        )),
+                    );
+                }
+                // conexión bidireccional
+                node_connections
+                    .entry(id.to_string())
+                    .or_default()
+                    .push(node_id.clone());
+                node_connections
+                    .entry(node_id.clone())
+                    .or_default()
+                    .push(id.to_string())
+            }
+        })
+    }
+    
+    fn select_table_type(message_type: &str, parts: &Vec<&str>, table_type: &mut i32) {
+        if message_type == "REPLICATE" || message_type == "QUERY" {
+            match parts.last() {
+                Some(last_element) => {
+                    *table_type = last_element.parse().expect("Cannot convert to i32")
+                }
+                None => println!("No hay table_type"),
+            }
+        }
+    }
+    
+    fn read_response(mut stream: TcpStream, mut buffer: [u8; 1024], id: usize, index: usize) -> String {
+        match stream.read(&mut buffer) {
+            Ok(0) => {
+                eprintln!("Connection closed by Node {}", id);
+                format!("{},0,QUERY_ERROR,Connection closed", id)
+            }
+            Ok(_) => {
+                let result = String::from_utf8_lossy(&buffer).to_string();
+                // para un resultado que se arma de a partes en distintos se toma solo el primer header
+                if index != 0 {
+                    result.lines().skip(1).collect::<Vec<&str>>().join("\n")
+                } else {
+                    result
+                }
+            }
+            Err(e) => {
+                eprintln!("Failed to read response from Node {}: {}", id, e);
+                format!("{},0,QUERY_ERROR,Failed to read response", id)
+            }
+        }
+    }
 }
+
+
 
 #[cfg(test)]
 mod tests {

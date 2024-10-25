@@ -72,7 +72,11 @@ impl Client {
 
     fn verify_reconnection(&self, nodes: Vec<u16>, reconnected: &mut bool) -> io::Result<()> {
         for &node in &nodes {
-            if node != *self.current_node.lock().unwrap() {
+            let current_node = self.current_node.lock().map_err(|e| {
+                io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+            })?;
+
+            if node != *current_node {
                 let port: u16 = BASE_PORT + node;
                 let address: String = format!("{}:{}", LOCALHOST, port);
 
@@ -109,12 +113,7 @@ impl Client {
             }
         }
 
-        let mut stream_guard: MutexGuard<'_, TcpStream> = self
-            .stream
-            .lock()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
-
-        send_startup(&mut stream_guard)
+        send_startup(&self.stream)
     }
 
     fn handle_connection_error(&self) -> io::Result<()> {
@@ -203,7 +202,7 @@ impl Client {
 pub fn client_run(port: u16) -> io::Result<()> {
     let client: Arc<Client> = Client::new(port)?;
     println!("Connected to server at {}:{}", LOCALHOST, port);
-    send_startup(&mut client.stream.lock().unwrap())?;
+    send_startup(&client.stream)?;
     let (tx, rx) = channel();
 
     let recv_client: Arc<Client> = Arc::clone(&client);
@@ -267,7 +266,7 @@ fn read_input(stdin_reader: &mut io::StdinLock) -> io::Result<String> {
 }
 
 /// Envia el startup arbitrariamente cuando se inicia una conexion
-fn send_startup(stream: &mut TcpStream) -> io::Result<()> {
+fn send_startup(stream: &Mutex<TcpStream>) -> io::Result<()> {
     let mut body: Vec<u8> = Vec::new();
 
     body.extend_from_slice(&(1u16).to_be_bytes());
@@ -280,8 +279,13 @@ fn send_startup(stream: &mut TcpStream) -> io::Result<()> {
     body.extend_from_slice(&(value.len() as u16).to_be_bytes());
     body.extend_from_slice(value.as_bytes());
     let frame: Frame = Frame::new(OpCode::Startup, body);
-    stream.write_all(&frame.to_bytes())?;
-    stream.flush()?;
+
+    let mut stream_guard: MutexGuard<'_, TcpStream> = stream.try_lock().map_err(|e| {
+        io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+    })?;
+
+    stream_guard.write_all(&frame.to_bytes())?;
+    stream_guard.flush()?;
 
     println!("Sent STARTUP message");
 
