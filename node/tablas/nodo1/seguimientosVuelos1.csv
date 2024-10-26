@@ -1,5 +1,2 @@
-flight_number,status,origin,destiny
-BO745,delayed,Caracas,Colombia
-AA123,flying,Andorra,Bolivia
-BA789,delayed,Belice,Chaco
-KL456,flying,Chubut,Alemania
+flight_number,fuel,speed,coordenates,origin,destiny,date
+EE505,25,355 km/h,-58.4020:-34.6080,Argentina,Camboya,2024-09-10

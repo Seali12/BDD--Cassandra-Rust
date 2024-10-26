@@ -61,6 +61,8 @@ pub struct Aplication {
 impl Aplication {
     pub fn new(send_command: Sender<Command>, receive_state: Receiver<State>, context: Context) -> Self {
         egui_extras::install_image_loaders(&context);
+        
+
 
         Self {
             options_map: map_style(context.to_owned()),

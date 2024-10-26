@@ -4,7 +4,7 @@ use walkers::{
     Plugin, Position, Projector,
 };
 
-use crate::{airport::Airport, plane::Plane};
+use crate::{icons, airport::Airport, plane::Plane};
 
 pub fn show_planes(planes: &[Plane]) -> impl Plugin {
     let mut places: Vec<Place> = Vec::new();
@@ -82,7 +82,7 @@ impl Plugin for &mut ClickWatcher {
         }
 
         if let Some(position) = self.clicked_at {
-            painter.circle_filled(projector.project(position).to_pos2(), 5.0, Color32::BLUE);
+            painter.circle_filled(projector.project(position).to_pos2(), 5.0, Color32::RED);
         }
     }
 }
