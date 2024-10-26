@@ -5,17 +5,17 @@
 //! Parse input and create the query.
 //!
 
+use crate::cql::create_table_query::CreateTableCql;
 use crate::cql::delete_query::DeleteCql;
 use crate::cql::errors::{ErrorCql, GenericResult};
 use crate::cql::insert_query::InsertCql;
 use crate::cql::select_query::SelectCql;
 use crate::cql::update_query::UpdateCql;
-use crate::cql::create_table_query::CreateTableCql;
 
 use std::collections::HashMap;
 use std::error::Error;
-use std::path::Path;
 use std::fs::{self};
+use std::path::Path;
 
 use super::create_table_query;
 
@@ -62,7 +62,7 @@ fn add_spaces_around_operators(input: &str) -> GenericResult<String> {
 
 fn parse_create(query: &mut [String]) -> GenericResult<CreateTableCql> {
     let query_str = &query[2];
-    println!("query_str: {}",query_str);
+    println!("query_str: {}", query_str);
     create_table_query::parse_create_table(query_str)
 }
 
@@ -311,7 +311,8 @@ pub fn parser(args: &mut [String]) -> GenericResult<QueryCql> {
     let is_valid_select = args[2].contains("SELECT") && args[2].contains("FROM");
     let is_valid_uptdate = args[2].contains("UPDATE") && args[2].contains("SET");
     let is_valid_delete = args[2].contains("DELETE") && args[2].contains("FROM");
-    let is_valid_insert = args[2].contains("INSERT") && args[2].contains("INTO") && args[2].contains("VALUES");
+    let is_valid_insert =
+        args[2].contains("INSERT") && args[2].contains("INTO") && args[2].contains("VALUES");
     let is_valid_create = args[2].contains("CREATE TABLE");
 
     if is_valid_create {
@@ -367,10 +368,15 @@ pub fn parse_set_clause(set: &[String]) -> GenericResult<Vec<(String, String)>> 
         .collect::<Result<Vec<_>, Box<dyn std::error::Error + Send + Sync>>>()
 }
 
-pub fn add_id_to_table_name(query: &str, id_table: &String, id_folder: &String, table_type: i32) -> String {
+pub fn add_id_to_table_name(
+    query: &str,
+    id_table: &String,
+    id_folder: &String,
+    table_type: i32,
+) -> String {
     let query_lower = query.to_lowercase();
     let (keyword, keyword_pos) = find_keyword(&query_lower);
-    
+
     if let Some(pos) = keyword_pos {
         let before_keyword = &query[..pos + keyword.len()];
         let after_keyword = &query[pos + keyword.len()..].trim();
@@ -380,16 +386,24 @@ pub fn add_id_to_table_name(query: &str, id_table: &String, id_folder: &String, 
                 let table_name = &after_keyword[..space_pos];
                 let rest_of_query = &after_keyword[space_pos..];
                 let modified_table_name = add_type_to_new_table(table_name, table_type);
-                return format!("{} {}{}",before_keyword, modified_table_name, rest_of_query);
+                return format!(
+                    "{} {}{}",
+                    before_keyword, modified_table_name, rest_of_query
+                );
             }
             //manejo para el resto de querys
             let table_name = &after_keyword[..space_pos];
             let rest_of_query = &after_keyword[space_pos..];
-            let modified_table_name = add_type_to_table(id_folder, table_name, id_table, table_type);
-            format!("{} {}{}",before_keyword, modified_table_name, rest_of_query)
+            let modified_table_name =
+                add_type_to_table(id_folder, table_name, id_table, table_type);
+            format!(
+                "{} {}{}",
+                before_keyword, modified_table_name, rest_of_query
+            )
         } else {
             let table_name = after_keyword;
-            let modified_table_name = add_type_to_table(id_folder, table_name, id_table, table_type);
+            let modified_table_name =
+                add_type_to_table(id_folder, table_name, id_table, table_type);
             format!("{} {}", before_keyword, modified_table_name)
         }
     } else {
@@ -397,24 +411,26 @@ pub fn add_id_to_table_name(query: &str, id_table: &String, id_folder: &String, 
     }
 }
 
-fn add_type_to_table(id_folder: &String, table_name: &str, id_table: &String, table_type: i32) -> String {
-    let modified_table_name;
-    if table_type == 0{ 
-        modified_table_name = format!("nodo{}/{}Origen{}", id_folder, table_name, id_table);
-    }else {
-        modified_table_name = format!("nodo{}/{}Destino{}", id_folder, table_name, id_table);
-    }
+fn add_type_to_table(
+    id_folder: &String,
+    table_name: &str,
+    id_table: &String,
+    table_type: i32,
+) -> String {
+    let modified_table_name: String = if table_type == 0 {
+        format!("nodo{}/{}Origen{}", id_folder, table_name, id_table)
+    } else {
+        format!("nodo{}/{}Destino{}", id_folder, table_name, id_table)
+    };
     modified_table_name
 }
 
 fn add_type_to_new_table(table_name: &str, table_type: i32) -> String {
-    let modified_table_name;
-    if table_type == 0{ 
-        modified_table_name = format!("{}Origen", table_name);
-    }else {
-        modified_table_name = format!("{}Destino", table_name);
+    if table_type == 0 {
+        format!("{}Origen", table_name)
+    } else {
+        format!("{}Destino", table_name)
     }
-    modified_table_name
 }
 
 fn find_keyword(query: &str) -> (&str, Option<usize>) {
@@ -498,14 +514,13 @@ pub fn extract_values_insert(query: &str, table_type: i32) -> Option<String> {
     let partition_keys = read_partition_keys(&table_name, table_type)?; // leemos las partition keys del archivo metadata
     let values = extract_values_from_query(query)?;
     let columns = extract_columns_from_query(query)?;
-    let column_value_map: HashMap<String, String> = columns.into_iter()
-        .zip(values)
-        .collect();
-    
-    let partition_values: Vec<String> = partition_keys.iter()
+    let column_value_map: HashMap<String, String> = columns.into_iter().zip(values).collect();
+
+    let partition_values: Vec<String> = partition_keys
+        .iter()
         .map(|key| column_value_map.get(key).cloned())
         .collect::<Option<Vec<String>>>()?;
-    
+
     // unimos los valores con "/", ver si esta bien esto
     Some(partition_values.join("/"))
 }
@@ -513,36 +528,30 @@ pub fn extract_values_insert(query: &str, table_type: i32) -> Option<String> {
 fn extract_table_name(query: &str) -> Option<String> {
     let into_pos = query.to_uppercase().find("INTO")?;
     let start = into_pos + 4;
-    let end = query[start..].find('(')
+    let end = query[start..]
+        .find('(')
         .map(|pos| start + pos)
-        .or_else(|| query[start..].find(" ").map(|pos| start + pos))
+        .or_else(|| query[start..].find(' ').map(|pos| start + pos))
         .unwrap_or(query.len());
 
     Some(query[start..end].trim().to_string())
 }
 
 fn read_partition_keys(table_name: &str, index: i32) -> Option<Vec<String>> {
-    let metadata_path;
-    if index == 0 {
-        metadata_path = Path::new("tablas")
-        .join("metadata")
-        .join(format!("{}Origen.meta", table_name));
-     
+    let metadata_path = if index == 0 {
+        Path::new("tablas")
+            .join("metadata")
+            .join(format!("{}Origen.meta", table_name))
     } else {
-        metadata_path = Path::new("tablas")
-        .join("metadata")
-        .join(format!("{}Destino.meta", table_name)); 
-    }
+        Path::new("tablas")
+            .join("metadata")
+            .join(format!("{}Destino.meta", table_name))
+    };
 
     let contents = fs::read_to_string(metadata_path).ok()?;
     for line in contents.lines() {
-        if line.starts_with("partition_keys:") {
-            return Some(
-                line["partition_keys:".len()..]
-                    .split(',')
-                    .map(|s| s.trim().to_string())
-                    .collect()
-            );
+        if let Some(stripped) = line.strip_prefix("partition_keys:") {
+            return Some(stripped.split(',').map(|s| s.trim().to_string()).collect());
         }
     }
     None
@@ -554,10 +563,12 @@ fn extract_values_from_query(query: &str) -> Option<Vec<String>> {
         if let Some(start_pos) = values_section.find('(') {
             if let Some(end_pos) = values_section.find(')') {
                 let values_str = &values_section[start_pos + 1..end_pos];
-                return Some(values_str
-                    .split(',')
-                    .map(|v| v.trim().trim_matches('\'').to_string())
-                    .collect());
+                return Some(
+                    values_str
+                        .split(',')
+                        .map(|v| v.trim().trim_matches('\'').to_string())
+                        .collect(),
+                );
             }
         }
     }
@@ -568,12 +579,14 @@ fn extract_columns_from_query(query: &str) -> Option<Vec<String>> {
     let start = query.find('(')?;
     let values_pos = query.to_uppercase().find("VALUES")?;
     let end = query[..values_pos].rfind(')')?;
-    
+
     let columns_str = &query[start + 1..end];
-    Some(columns_str
-        .split(',')
-        .map(|c| c.trim().to_string())
-        .collect())
+    Some(
+        columns_str
+            .split(',')
+            .map(|c| c.trim().to_string())
+            .collect(),
+    )
 }
 
 // UNIT TESTS
@@ -599,7 +612,10 @@ mod test {
                         "place_of_birth = 'Houston' OR place_of_birth = 'San Francisco'"
                             .to_string()
                     );
-                    assert_eq!(delete_query.path, "lib/src/cql/tablas/person.csv".to_string())
+                    assert_eq!(
+                        delete_query.path,
+                        "lib/src/cql/tablas/person.csv".to_string()
+                    )
                 }
                 _ => println!(""),
             },
@@ -622,7 +638,10 @@ mod test {
         match query {
             Ok(query) => match query {
                 QueryCql::Insert(insert_query) => {
-                    assert_eq!(insert_query.path, "lib/src/cql/tablas/ordenes.csv".to_string())
+                    assert_eq!(
+                        insert_query.path,
+                        "lib/src/cql/tablas/ordenes.csv".to_string()
+                    )
                 }
                 _ => println!(""),
             },

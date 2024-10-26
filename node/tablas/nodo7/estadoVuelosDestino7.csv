@@ -1,7 +1,1 @@
 flight_number,status,origin,destiny,date
-DD404,flying,Dublin,Paris,2024-10-19
-II909,flying,Istanbul,Madrid,2024-10-17
-JJ110,delayed,Jakarta,Cairo,2024-10-17
-MM413,flying,Melbourne,Dubai,2024-10-17
-QQ817,on time,Quebec,Bangkok,2024-10-16
-TT220,boarding,Tokyo,Los Angeles,2024-10-15

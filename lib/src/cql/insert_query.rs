@@ -97,10 +97,9 @@ mod test {
         let mut contents = String::new();
         file.read_to_string(&mut contents)?;
         let normalized_contents = contents.replace("\r\n", "\n");
-        
+
         Ok(normalized_contents)
     }
-    
 
     #[test]
     fn test_unit_insert() -> std::io::Result<()> {

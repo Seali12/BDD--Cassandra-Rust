@@ -1,13 +1,12 @@
 /*
 Correr el programa: cargo run --bin nodo id
 */
-
 use std::{
     collections::{HashMap, HashSet},
     env,
     fs::File,
     io::{self, BufRead, BufReader, Error, ErrorKind::InvalidData, Read, Write},
-    net::{SocketAddr, TcpListener, TcpStream},
+    net::{TcpListener, TcpStream},
     sync::{
         mpsc::{channel, Sender},
         Arc, Mutex, MutexGuard,
@@ -20,10 +19,13 @@ use lib::hash::hashing;
 use lib::protocols::{
     gossip_digest::GossipDigest,
     gossip_protocol::{
-        handle_ack_message, process_gossip, send_ack2, send_syn_to_random_nodes,
+        handle_ack_message, process_gossip, handle_ack2_message, send_syn_to_random_nodes,
         serialize_gossip_digest,
     },
     native_protocol::{handle_error, handle_startup, process_query_result, Frame, OpCode},
+};
+use lib::utils_node::{
+    generate_rand_neighbors, initialize_replicators, initilize_node_information, replace_neighbors,
 };
 use lib::{
     cql::execute::execute_query,
@@ -33,7 +35,6 @@ use lib::{
     },
 };
 use rand::Rng;
-
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
@@ -55,94 +56,6 @@ pub struct Node {
     replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
-fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
-    let socket_address: SocketAddr = listener.local_addr()?;
-    let string_socket_address: String = socket_address.to_string();
-    let vector_socket_address: Vec<&str> = string_socket_address.split(':').collect();
-
-    Ok(vector_socket_address[0].to_string())
-}
-
-fn initilize_node_information(
-    id: &str,
-) -> Result<(TcpListener, HashMap<String, GossipDigest>), Error> {
-    let port: usize = BASE_PORT + id.parse::<usize>().unwrap_or(0);
-    let listener: TcpListener = TcpListener::bind(format!("{}:{}", BASE_IP_ADDRESS, port))?;
-    let mut node_information_for_gossip: HashMap<String, GossipDigest> = HashMap::new();
-    let mut ip_address: String = take_ip_address_from_socket(&listener)?;
-    ip_address.pop();
-    ip_address.push_str(id);
-    node_information_for_gossip.insert(id.to_owned(), GossipDigest::new(ip_address.clone()));
-    Ok((listener, node_information_for_gossip))
-}
-
-pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
-    let mut replicators_map: HashMap<String, Vec<String>> = HashMap::new();
-    for id_i32 in 1..=8 {
-        let id = id_i32.to_string();
-        let mut replicators: Vec<String> = Vec::new();
-
-        if id_i32 == 1 {
-            replicators.push("8".to_string());
-            replicators.push("2".to_string());
-        } else if id_i32 == 8 {
-            replicators.push("7".to_string());
-            replicators.push("1".to_string());
-        } else {
-            let id_left = (id_i32 - 1).to_string(); // Nodo a la izquierda
-            let id_right = (id_i32 + 1).to_string(); // Nodo a la derecha
-            replicators.push(id_left);
-            replicators.push(id_right);
-        }
-        // Insertar los replicadores en el HashMap
-        replicators_map.insert(id, replicators);
-    }
-    replicators_map
-}
-
-fn generate_rand_neighbors(
-    rng: &mut rand::prelude::ThreadRng,
-    id: &Arc<String>,
-    current_neighbors: HashSet<String>,
-) -> Vec<String> {
-    let mut new_neighbors = Vec::new();
-    while new_neighbors.len() < 2 {
-        let rand_neighbor = rng.gen_range(2..=8).to_string();
-        if rand_neighbor != **id
-            && !current_neighbors.contains(&rand_neighbor)
-            && !new_neighbors.contains(&rand_neighbor)
-        {
-            new_neighbors.push(rand_neighbor);
-        }
-    }
-    new_neighbors
-}
-
-fn replace_neighbors(
-    replaceable_neighbors: Vec<String>,
-    new_neighbors: Vec<String>,
-    mut neighbors_guard: MutexGuard<'_, Vec<String>>,
-    mut node_connections_guard: MutexGuard<'_, HashMap<String, Vec<String>>>,
-    id: &Arc<String>,
-) {
-    for (old, new) in replaceable_neighbors.iter().zip(new_neighbors.iter()) {
-        if let Some(index) = neighbors_guard.iter().position(|x| x == old) {
-            neighbors_guard[index].clone_from(new);
-        }
-        if let Some(connections) = node_connections_guard.get_mut(&**id) {
-            if let Some(pos) = connections.iter().position(|x| x == old) {
-                connections[pos].clone_from(new);
-            }
-        }
-        if let Some(old_connections) = node_connections_guard.get_mut(old) {
-            old_connections.retain(|x| x != &**id);
-        }
-        node_connections_guard
-            .entry(new.clone())
-            .or_default()
-            .push(id.to_string());
-    }
-}
 /// Creates new node from id. id must be positive and should not be the same as
 /// other node's id.
 impl Node {
@@ -151,7 +64,6 @@ impl Node {
             return Err(Error::new(InvalidData, "Node id is not valid"));
         }
         let (listener, node_information_for_gossip) = initilize_node_information(&id)?;
-
         let (message_sender, _) = channel();
         let mut initial_neighbors = Vec::new();
         let is_seed_node: bool = id == "1";
@@ -159,7 +71,6 @@ impl Node {
         for i in 1..=8 {
             node_connections.insert(i.to_string(), Vec::new());
         }
-
         Self::initialize_neighbors(
             is_seed_node,
             &mut initial_neighbors,
@@ -179,7 +90,7 @@ impl Node {
             replicator_nodes: Arc::new(Mutex::new(replicators)),
         };
         if is_seed_node {
-            //node.initialize_with_file_data(&id)?;
+            node.initialize_with_file_data(&id)?;
         }
         Ok(node)
     }
@@ -301,7 +212,6 @@ impl Node {
     }
 
     fn start_heartbeat_increment(&self) -> io::Result<()> {
-
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::clone(&self.gossip_digest);
         let id: Arc<String> = Arc::clone(&self.id);
@@ -324,7 +234,7 @@ impl Node {
         Ok(())
     }
 
-    fn start_gossip(&self) -> io::Result<()>{
+    fn start_gossip(&self) -> io::Result<()> {
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let id = Arc::clone(&self.id);
         let neighbors = Arc::clone(&self.neighbors);
@@ -351,7 +261,7 @@ impl Node {
         Ok(())
     }
 
-    fn start_periodic_print(&self)-> io::Result<()>  {
+    fn start_periodic_print(&self) -> io::Result<()> {
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let id = Arc::clone(&self.id);
         let is_seed_node = self.is_seed_node;
@@ -391,7 +301,13 @@ impl Node {
                     .filter(|&n| *n != *id && *n != "1")
                     .cloned()
                     .collect();
-                replace_neighbors(replaceable_neighbors,new_neighbors,neighbors_guard,node_connections_guard, &id);
+                replace_neighbors(
+                    replaceable_neighbors,
+                    new_neighbors,
+                    neighbors_guard,
+                    node_connections_guard,
+                    &id,
+                );
             }
         });
         Ok(())
@@ -409,7 +325,6 @@ impl Node {
         if size == 0 {
             return Ok(());
         }
-
         // Es una conexión de cliente
         if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
             Self::handle_client_connection(&mut stream, Arc::clone(replicator_nodes), frame, id)
@@ -454,7 +369,6 @@ impl Node {
         initial_message: &str,
     ) -> io::Result<()> {
         Self::process_node_message(stream, gossip_digest, id, sender, initial_message)?;
-
         loop {
             let mut buffer = [0; 1024];
             let size = stream.read(&mut buffer)?;
@@ -484,11 +398,11 @@ impl Node {
         if query.contains("SELECT") {
             let condition = extract_where_clause(&query);
             let values = extract_values_from_condition(&condition);
-            let frame = Self::execute_select(&query, values, &replicator_nodes, table_type);
-            frame
+            Self::execute_select(&query, values, &replicator_nodes, table_type)
         } else if query.contains("INSERT") {
             let mut frame = Frame::new(OpCode::Error, b"Error executing insert".to_vec());
-            if let Ok(Some(frame_)) = Self::execute_insert(&query, &replicator_nodes, id, 0) {//uno para la tabla de origin 
+            if let Ok(Some(frame_)) = Self::execute_insert(&query, &replicator_nodes, id, 0) {
+                //uno para la tabla de origin
                 frame = frame_
             }
             Self::execute_insert(&query, &replicator_nodes, id, 1)?; //uno para la tabla de destiny
@@ -521,13 +435,14 @@ impl Node {
         for (index, value) in combined_values.into_iter().enumerate() {
             let id_with_data = hashing(value);
             println!("ID QUE DIO EL HASH: {}", id_with_data);
-            if !processed_ids.insert(id_with_data) {  //si no esta id lo inserta en el hash para ver si esta repetido
+            if !processed_ids.insert(id_with_data) {
+                //si no esta id lo inserta en el hash para ver si esta repetido
                 continue;
-            }   
+            }
             let replicators = replicator_nodes
-            .lock()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
-            .clone();
+                .lock()
+                .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
+                .clone();
             let register =
                 Self::send_query_to_node(id_with_data, query, &replicators, index, table_type);
             result_str = result_str + &register;
@@ -553,8 +468,7 @@ impl Node {
                     })?
                     .clone();
                 if &id_with_data.to_string() == id {
-                    // caso de que se debe insertar el nodo en el mismo id que el hash genera
-                    let frame = Self::handle_response_locally(query, &mut result_body, table_type);
+                    let frame = Self::handle_response_locally(query, &mut result_body, table_type); // caso de que se debe insertar el nodo en el mismo id que el hash genera
                     Self::replicate_insert(
                         query,
                         replicators,
@@ -572,7 +486,7 @@ impl Node {
                 Self::replicate_insert(query, replicators, &id_with_data.to_string(), table_type)?;
                 return Ok(Some(frame_response));
             }
-            None => println!("No se encontro valor."),
+            None => println!("No values found"),
         }
         result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind 1 (void)
         Ok(Some(Frame::new(OpCode::Result, result_body)))
@@ -582,24 +496,14 @@ impl Node {
         let mut result_body = Vec::new();
         let mut modified_query = String::new();
         result_body.extend_from_slice(&(6i32).to_be_bytes());
-        if let Some(pk) = query.find("PRIMARY KEY") {
-            if let Some(pk_end) = query[pk..].find(")") {
-                
-                let key = &query[pk..pk + pk_end + 1];
-                if key.contains("origin") {
-                    modified_query = add_id_to_table_name(query, id, id, 0);
-                } else {
-                    modified_query = add_id_to_table_name(query, id, id, 1);
-                }
-            }
-        }
+        Self::choose_table_type(query, &mut modified_query, id);
         let mut query_parts = prepare_query_for_parser(&modified_query);
 
         match parser(&mut query_parts) {
             Ok(parsed_query) => match execute_query(parsed_query) {
                 Ok(_) => Frame::new(OpCode::Result, result_body),
                 Err(e) => {
-                    if e.to_string().contains("ExistingTable") {
+                    if e.to_string().contains("Existing Table") {
                         handle_error("Table already exists")
                     } else {
                         handle_error(&format!("Error executing query: {}", e))
@@ -628,19 +532,15 @@ impl Node {
                 }
                 Self::read_response(stream, buffer, id, index)
             }
-            Err(e) => {
-                Self::manage_node_unavailable(replicator_nodes, id, query, table_type, e)
-            }
+            Err(e) => Self::manage_node_unavailable(replicator_nodes, id, query, table_type, e),
         }
     }
 
     fn handle_response(response: &str, result_body: &mut Vec<u8>) -> Frame {
         let parts: Vec<&str> = response.split(',').collect();
-
         if parts.is_empty() || (parts.len() == 1 && parts[0].is_empty()) {
             return handle_error("Empty or invalid response received");
         }
-
         if parts.len() < 4 {
             return handle_error(&format!("Invalid response format: {:?}", parts));
         }
@@ -687,7 +587,7 @@ impl Node {
             let node_id = parts[0].to_string();
             let message_type = parts[2];
             let mut table_type = 0;
-            Self::select_table_type(message_type, &parts, &mut table_type);
+            Self::read_table_type(message_type, &parts, &mut table_type);
 
             let mut gossip_digest_guard = gossip_digest.lock().map_err(|e| {
                 io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
@@ -799,7 +699,6 @@ impl Node {
     ) -> io::Result<()> {
         let outdated_nodes = process_gossip(gossip_digest_guard, parts[3], false);
 
-        // ACK
         let ack_gossip = serialize_gossip_digest(gossip_digest_guard);
         let response = format!(
             "{},{},ACK,{}",
@@ -807,12 +706,11 @@ impl Node {
         );
         stream.write_all(response.as_bytes())?;
 
-        // ACK2
         let gossip_digest_clone = Arc::clone(gossip_digest);
         let id_clone = id.to_string();
         let node_id_clone = parts[0].to_string();
         thread::spawn(move || {
-            let _ = send_ack2(
+            let _ = handle_ack2_message(
                 &gossip_digest_clone,
                 &id_clone,
                 &node_id_clone,
@@ -836,14 +734,13 @@ impl Node {
         let node_connections = node_connections
             .lock()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
-            
-        println!("Node {} neighbors: {:?}", id, neighbors);
 
+        println!("Node {} neighbors: {:?}", id, neighbors);
         Self::connect_neighbors(neighbors, id, gossip_digest, node_connections)?;
         Ok(())
     }
 
-   fn attempt_connection(node_id: &str) -> io::Result<()> {
+    fn attempt_connection(node_id: &str) -> io::Result<()> {
         let address: String = format!(
             "{}:{}",
             BASE_IP_ADDRESS,
@@ -865,7 +762,7 @@ impl Node {
         id: &str,
         is_seed_node: bool,
         neighbors: &Arc<Mutex<Vec<String>>>,
-    ) -> io::Result<()>{
+    ) -> io::Result<()> {
         println!(
             "Node {} - Seed: {} - Current cluster state:",
             id, is_seed_node
@@ -968,7 +865,13 @@ impl Node {
         None
     }
 
-    fn manage_node_unavailable(replicator_nodes: &HashMap<String, Vec<String>>, id: usize, query: &str, table_type: i32, e: Error) -> String {
+    fn manage_node_unavailable(
+        replicator_nodes: &HashMap<String, Vec<String>>,
+        id: usize,
+        query: &str,
+        table_type: i32,
+        e: Error,
+    ) -> String {
         if let Some(replicator_buffer) =
             Self::send_to_replicators(replicator_nodes, id, query, table_type)
         {
@@ -985,7 +888,13 @@ impl Node {
         }
     }
 
-    fn actualize_state(gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>>, neighbor_set: HashSet<String>, id: &str) {
+    // *********************************************************************************************************** //
+
+    fn actualize_state(
+        gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>>,
+        neighbor_set: HashSet<String>,
+        id: &str,
+    ) {
         for (node_id, gossip_digest) in gossip_digest_map.iter() {
             if neighbor_set.contains(node_id) || node_id == id {
                 let digest = if node_id == id
@@ -1005,9 +914,14 @@ impl Node {
             }
         }
     }
-    
-    fn connect_neighbors(neighbors: Vec<String>, id: &str, gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>, mut node_connections: MutexGuard<'_, HashMap<String, Vec<String>>>) -> Result<(), Error> {
-        Ok(for node_id in neighbors.iter() {
+
+    fn connect_neighbors(
+        neighbors: Vec<String>,
+        id: &str,
+        gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
+        mut node_connections: MutexGuard<'_, HashMap<String, Vec<String>>>,
+    ) -> Result<(), Error> {
+        for node_id in neighbors.iter() {
             if node_id != id && Self::attempt_connection(node_id).is_ok() {
                 let mut gossip_digest_guard = gossip_digest.lock().map_err(|e| {
                     io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
@@ -1032,10 +946,11 @@ impl Node {
                     .or_default()
                     .push(id.to_string())
             }
-        })
+        }
+        Ok(())
     }
-    
-    fn select_table_type(message_type: &str, parts: &Vec<&str>, table_type: &mut i32) {
+
+    fn read_table_type(message_type: &str, parts: &[&str], table_type: &mut i32) {
         if message_type == "REPLICATE" || message_type == "QUERY" {
             match parts.last() {
                 Some(last_element) => {
@@ -1045,8 +960,13 @@ impl Node {
             }
         }
     }
-    
-    fn read_response(mut stream: TcpStream, mut buffer: [u8; 1024], id: usize, index: usize) -> String {
+
+    fn read_response(
+        mut stream: TcpStream,
+        mut buffer: [u8; 1024],
+        id: usize,
+        index: usize,
+    ) -> String {
         match stream.read(&mut buffer) {
             Ok(0) => {
                 eprintln!("Connection closed by Node {}", id);
@@ -1067,9 +987,20 @@ impl Node {
             }
         }
     }
+
+    fn choose_table_type(query: &str, modified_query: &mut String, id: &String) {
+        if let Some(pk) = query.find("PRIMARY KEY") {
+            if let Some(pk_end) = query[pk..].find(')') {
+                let key = &query[pk..pk + pk_end + 1];
+                if key.contains("origin") {
+                    *modified_query = add_id_to_table_name(query, id, id, 0);
+                } else {
+                    *modified_query = add_id_to_table_name(query, id, id, 1);
+                }
+            }
+        }
+    }
 }
-
-
 
 #[cfg(test)]
 mod tests {
@@ -1229,4 +1160,7 @@ mod tests {
             ]
         );
     }
+
+    #[test]
+    fn test_handle_query_select() {}
 }

@@ -143,7 +143,7 @@ fn save_digest(
     }
 }
 
-fn handle_ack2_message(
+fn send_ack2(
     mut ack2_gossip: String,
     id: &str,
     gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>,
@@ -169,7 +169,7 @@ fn handle_ack2_message(
     }
 }
 
-pub fn send_ack2(
+pub fn handle_ack2_message(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     id: &str,
     node_id: &str,
@@ -189,7 +189,7 @@ pub fn send_ack2(
         save_digest(&gossip_digest_guard, node, &mut ack2_gossip);
     }
     if !ack2_gossip.is_empty() {
-        handle_ack2_message(ack2_gossip, id, gossip_digest_guard, node_id);
+        send_ack2(ack2_gossip, id, gossip_digest_guard, node_id);
     }
     Ok(())
 }
@@ -347,7 +347,7 @@ mod tests {
             gossip_map.get("1").unwrap().clone()
         };
 
-        let result: Result<(), io::Error> = send_ack2(&gossip_digest, "1", "0", outdated_nodes);
+        let result: Result<(), io::Error> = handle_ack2_message(&gossip_digest, "1", "0", outdated_nodes);
 
         assert!(result.is_ok());
 

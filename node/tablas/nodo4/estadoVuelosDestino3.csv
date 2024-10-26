@@ -1,5 +1,1 @@
 flight_number,status,origin,destiny,date
-EE505,landed,Edinburgh,Rome,2024-10-18
-FF606,delayed,Frankfurt,Sydney,2024-10-18
-GG707,on time,Geneva,London,2024-10-18
-UU321,delayed,Utrecht,Mexico City,2024-10-15

@@ -30,7 +30,7 @@ impl Client {
         let stream: TcpStream = TcpStream::connect(address)?;
         let reader: BufReader<TcpStream> = BufReader::new(stream.try_clone()?);
         let current_node: u16 = port - BASE_PORT;
-        let available_nodes: Vec<u16> = vec![1, 2, 3, 4];
+        let available_nodes: Vec<u16> = vec![1, 2, 3, 4, 5, 6, 7, 8];
 
         Ok(Arc::new(Self {
             stream: Mutex::new(stream),
@@ -72,25 +72,24 @@ impl Client {
 
     fn verify_reconnection(&self, nodes: Vec<u16>, reconnected: &mut bool) -> io::Result<()> {
         for &node in &nodes {
-            let current_node = self.current_node.lock().map_err(|e| {
-                io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
-            })?;
+            let port: u16 = BASE_PORT + node;
+            let address: String = format!("{}:{}", LOCALHOST, port);
+            println!("Attempting to connect to node {} at port {}", node, port);
 
-            if node != *current_node {
-                let port: u16 = BASE_PORT + node;
-                let address: String = format!("{}:{}", LOCALHOST, port);
-
-                match TcpStream::connect_timeout(
-                    &address.parse().map_err(|e| {
-                        io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
-                    })?,
-                    Duration::from_secs(5),
-                ) {
-                    Ok(new_stream) => {
-                        self.reconnect_node(node, port, reconnected, new_stream)?;
-                        break;
-                    }
-                    Err(_) => continue,
+            match TcpStream::connect_timeout(
+                &address.parse().map_err(|e| {
+                    io::Error::new(io::ErrorKind::Other, format!("Address parse error: {:?}", e))
+                })?,
+                Duration::from_secs(5),
+            ) {
+                Ok(new_stream) => {
+                    println!("Successfully connected to node {} at port {}", node, port);
+                    self.reconnect_node(node, port, reconnected, new_stream)?;
+                    return Ok(());  // Retornamos inmediatamente al encontrar un nodo disponible
+                }
+                Err(e) => {
+                    println!("Failed to connect to node {} at port {}: {}", node, port, e);
+                    continue;
                 }
             }
         }
@@ -115,7 +114,6 @@ impl Client {
 
         send_startup(&self.stream)
     }
-
     fn handle_connection_error(&self) -> io::Result<()> {
         println!("Connection lost. Attempting to reconnect...");
         self.reconnect()
@@ -186,14 +184,12 @@ impl Client {
                 if input == "x" {
                     break;
                 }
-
                 if let Err(e) = Self::send_command(&send_client, &input) {
                     if handle_send_error(&send_client, e)? {
                         break;
                     }
                 }
             }
-
             Ok(())
         })
     }
@@ -280,9 +276,9 @@ fn send_startup(stream: &Mutex<TcpStream>) -> io::Result<()> {
     body.extend_from_slice(value.as_bytes());
     let frame: Frame = Frame::new(OpCode::Startup, body);
 
-    let mut stream_guard: MutexGuard<'_, TcpStream> = stream.try_lock().map_err(|e| {
-        io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
-    })?;
+    let mut stream_guard: MutexGuard<'_, TcpStream> = stream
+        .try_lock()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
 
     stream_guard.write_all(&frame.to_bytes())?;
     stream_guard.flush()?;
