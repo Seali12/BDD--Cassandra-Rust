@@ -1,6 +1,3 @@
-/*
-Correr el programa: cargo run --bin nodo id
-*/
 use std::{
     collections::{HashMap, HashSet},
     env,
