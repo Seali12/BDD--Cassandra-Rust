@@ -1,20 +1,28 @@
 use egui::{Color32, Painter, Response};
 use walkers::{
-    extras::{Place, Places},
+    extras::{Place, Places, Style},
     Plugin, Position, Projector,
 };
 
-use crate::{icons, airport::Airport, plane::Plane};
+use crate::{airport::Airport, plane::Plane};
 
 pub fn show_planes(planes: &[Plane]) -> impl Plugin {
-    let mut places = Vec::new();
+    let mut places: Vec<Place> = Vec::new();
+
+    let mut state: &str = "boarding";
+
+    /*
+    if plane.flying() {
+        state = "flying";
+    }
+    */
 
     for plane in planes.iter(){
         places.push(Place {
             position: plane.position,
-            label: plane.name.clone(),
-            symbol: plane.icon.chars().next().unwrap(),
-            style: plane.style.clone(),
+            label: format!("Flight number: {}, state: {}", plane.name, state),
+            symbol: "✈️".chars().nth(0).unwrap(),
+            style: Style::default(),
         });
     }
 
@@ -22,14 +30,14 @@ pub fn show_planes(planes: &[Plane]) -> impl Plugin {
 }
 
 pub fn show_airports(airports: &[Airport]) -> impl Plugin {
-    let mut places = Vec::new();
+    let mut places: Vec<Place> = Vec::new();
 
     for airport in airports.iter(){
         places.push(Place {
             position: airport.position,
             label: airport.name.clone(),
-            symbol: airport.icon,
-            style: airport.style.clone(),
+            symbol: '🏢',
+            style: Style::default(),
         });
     }
 

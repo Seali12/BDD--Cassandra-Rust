@@ -17,7 +17,7 @@ use std::{
 const BASE_PORT: u16 = 8000;
 const LOCALHOST: &str = "127.0.0.1";
 
-struct Client {
+pub struct Client {
     stream: Mutex<TcpStream>,
     reader: Mutex<BufReader<TcpStream>>,
     current_node: Mutex<u16>,

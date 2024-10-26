@@ -1,5 +1,6 @@
 use walkers::{extras::Style, Position};
 
+#[derive(Clone)]
 pub struct Airport {
     pub position: Position,
     pub name : String,
