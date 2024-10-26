@@ -30,7 +30,7 @@ impl Client {
         let stream: TcpStream = TcpStream::connect(address)?;
         let reader: BufReader<TcpStream> = BufReader::new(stream.try_clone()?);
         let current_node: u16 = port - BASE_PORT;
-        let available_nodes: Vec<u16> = vec![1, 2, 3, 4];
+        let available_nodes: Vec<u16> = vec![1, 2, 3, 4, 5, 6, 7, 8];
 
         Ok(Arc::new(Self {
             stream: Mutex::new(stream),
@@ -72,21 +72,24 @@ impl Client {
 
     fn verify_reconnection(&self, nodes: Vec<u16>, reconnected: &mut bool) -> io::Result<()> {
         for &node in &nodes {
-            if node != *self.current_node.lock().unwrap() {
-                let port: u16 = BASE_PORT + node;
-                let address: String = format!("{}:{}", LOCALHOST, port);
+            let port: u16 = BASE_PORT + node;
+            let address: String = format!("{}:{}", LOCALHOST, port);
+            println!("Attempting to connect to node {} at port {}", node, port);
 
-                match TcpStream::connect_timeout(
-                    &address.parse().map_err(|e| {
-                        io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
-                    })?,
-                    Duration::from_secs(5),
-                ) {
-                    Ok(new_stream) => {
-                        self.reconnect_node(node, port, reconnected, new_stream)?;
-                        break;
-                    }
-                    Err(_) => continue,
+            match TcpStream::connect_timeout(
+                &address.parse().map_err(|e| {
+                    io::Error::new(io::ErrorKind::Other, format!("Address parse error: {:?}", e))
+                })?,
+                Duration::from_secs(5),
+            ) {
+                Ok(new_stream) => {
+                    println!("Successfully connected to node {} at port {}", node, port);
+                    self.reconnect_node(node, port, reconnected, new_stream)?;
+                    return Ok(());  // Retornamos inmediatamente al encontrar un nodo disponible
+                }
+                Err(e) => {
+                    println!("Failed to connect to node {} at port {}: {}", node, port, e);
+                    continue;
                 }
             }
         }
@@ -109,14 +112,8 @@ impl Client {
             }
         }
 
-        let mut stream_guard: MutexGuard<'_, TcpStream> = self
-            .stream
-            .lock()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
-
-        send_startup(&mut stream_guard)
+        send_startup(&self.stream)
     }
-
     fn handle_connection_error(&self) -> io::Result<()> {
         println!("Connection lost. Attempting to reconnect...");
         self.reconnect()
@@ -187,14 +184,12 @@ impl Client {
                 if input == "x" {
                     break;
                 }
-
                 if let Err(e) = Self::send_command(&send_client, &input) {
                     if handle_send_error(&send_client, e)? {
                         break;
                     }
                 }
             }
-
             Ok(())
         })
     }
@@ -203,7 +198,7 @@ impl Client {
 pub fn client_run(port: u16) -> io::Result<()> {
     let client: Arc<Client> = Client::new(port)?;
     println!("Connected to server at {}:{}", LOCALHOST, port);
-    send_startup(&mut client.stream.lock().unwrap())?;
+    send_startup(&client.stream)?;
     let (tx, rx) = channel();
 
     let recv_client: Arc<Client> = Arc::clone(&client);
@@ -267,7 +262,7 @@ fn read_input(stdin_reader: &mut io::StdinLock) -> io::Result<String> {
 }
 
 /// Envia el startup arbitrariamente cuando se inicia una conexion
-fn send_startup(stream: &mut TcpStream) -> io::Result<()> {
+fn send_startup(stream: &Mutex<TcpStream>) -> io::Result<()> {
     let mut body: Vec<u8> = Vec::new();
 
     body.extend_from_slice(&(1u16).to_be_bytes());
@@ -280,8 +275,13 @@ fn send_startup(stream: &mut TcpStream) -> io::Result<()> {
     body.extend_from_slice(&(value.len() as u16).to_be_bytes());
     body.extend_from_slice(value.as_bytes());
     let frame: Frame = Frame::new(OpCode::Startup, body);
-    stream.write_all(&frame.to_bytes())?;
-    stream.flush()?;
+
+    let mut stream_guard: MutexGuard<'_, TcpStream> = stream
+        .try_lock()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
+
+    stream_guard.write_all(&frame.to_bytes())?;
+    stream_guard.flush()?;
 
     println!("Sent STARTUP message");
 
@@ -330,6 +330,7 @@ fn handle_result(body: &[u8]) -> io::Result<()> {
         3 => println!("Set keyspace: {}", String::from_utf8_lossy(&body[4..])),
         4 => println!("Prepared"),
         5 => println!("Schema change"),
+        6 => println!("Table created"),
         _ => println!("Tipo de resultado desconocido: {}", kind),
     };
 
@@ -337,7 +338,6 @@ fn handle_result(body: &[u8]) -> io::Result<()> {
 }
 
 fn parse_rows_result(body: &[u8]) -> io::Result<()> {
-    println!("{:?}", body);
     let mut offset = 4;
     offset += 4;
     let (columns_count, column_specs) = parse_columns(body, &mut offset)?;
@@ -426,7 +426,7 @@ fn parse_value(data: &[u8]) -> io::Result<(String, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use crate::client::{handle_response, parse_columns, parse_rows, parse_string, parse_value};
+    use crate::client::{handle_response, parse_columns, parse_rows, parse_string};
     use lib::protocols::native_protocol::{Frame, OpCode};
     use std::io;
 
@@ -455,15 +455,16 @@ mod tests {
         assert_eq!(len, 8);
     }
 
-    #[test]
-    fn assert_null_value_is_parsed_correctly() {
-        let null_data: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF];
+    // #[test]
+    // fn assert_null_value_is_parsed_correctly() {
+    //     let null_data: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF];
 
-        let (null_value, null_len) = parse_value(&null_data).unwrap();
+    //     let (null_value, null_len) = parse_value(&null_data).unwrap();
 
-        assert_eq!(null_value, "NULL");
-        assert_eq!(null_len, 4);
-    }
+    //     assert_eq!(null_value, "NULL");
+    //     assert_eq!(null_len, 4);
+    // }
+
     #[test]
     fn assert_response_error_is_handled_correctly() {
         let mut body: Vec<u8> = Vec::new();

@@ -16,6 +16,7 @@ pub enum ErrorCql {
     InvalidTable,
     InvalidColumn,
     InvalidSyntax,
+    ExistingTable,
     Error,
 }
 
@@ -27,6 +28,10 @@ impl fmt::Display for ErrorCql {
             Self::InvalidSyntax => write!(
                 f,
                 "INVALID_SYNTAX: Wrong query syntax or wrong input(ruta <consulta>)"
+            ),
+            Self::ExistingTable => write!(
+                f,
+                "TABLE_ALREADY_EXIST: Attempt to create a table which already exists"
             ),
             Self::Error => write!(
                 f,

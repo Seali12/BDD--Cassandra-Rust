@@ -4,13 +4,11 @@ const CANTIDAD_NODOS: usize = 8;
 // *** FUNCIONES HASHING ***
 
 pub fn hashing(value: String) -> usize {
-    let id_data: usize = return_id_with_data(value /*, token_ranges*/);
+    let id_data: usize = return_id_with_data(value);
     id_data
 }
 
-fn return_id_with_data(
-    value: String, /*, token_ranges: &Arc<Mutex<HashMap<String, Vec<(String, String)>>>>*/
-) -> usize {
+fn return_id_with_data(value: String) -> usize {
     let hashed_value: usize = hash_key(&value).expect("Problem with hash");
 
     (hashed_value % CANTIDAD_NODOS) + 1
