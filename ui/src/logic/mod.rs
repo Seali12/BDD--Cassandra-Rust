@@ -81,7 +81,7 @@ impl System {
     }
 
     fn save_planes_to_file(&self) {
-        let planes: Vec<Plane> = self.state.planes();
+        //let planes: Vec<Plane> = self.state.planes();
     }
 
     fn load_airports_to_file(&mut self) -> io::Result<()> {
@@ -100,7 +100,7 @@ impl System {
     }
 
     fn save_airports_to_file(&self) {
-        let airports: Vec<Airport> = self.state.airports();
+        //let airports: Vec<Airport> = self.state.airports();
     }
 
     fn cycle(&mut self/*, client: &Client*/) -> io::Result<()> {
@@ -149,13 +149,13 @@ impl System {
         while let Ok(command) = self.receive_command.try_recv() {
             match command {
                 Command::NewPlane(plane) => {
-                    self.state.add_plane(plane);
+                    //self.state.add_plane(plane);
                     self.save_planes_to_file();
                     self.update_ui_state()
                 }
 
                 Command::NewAirport(airport) => {
-                    self.state.add_airport(airport);
+                    //self.state.add_airport(airport);
                     self.save_planes_to_file();
                     self.update_ui_state()
                 }
@@ -196,11 +196,11 @@ pub fn start_connection(
         if let Ok(command) = receive_command.try_recv() {
             match command {
                 Command::NewPlane(plane) => {
-                    state.add_plane(plane);
+                    //state.add_plane(plane);
                     let _ = send_state.send(state.clone());
                 },
                 Command::NewAirport(airport) => {
-                    state.add_airport(airport);
+                    //state.add_airport(airport);
                     let _ = send_state.send(state.clone());
                 }
             }

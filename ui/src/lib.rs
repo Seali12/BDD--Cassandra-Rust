@@ -8,12 +8,19 @@ pub mod logic;
 
 use std::{collections::HashMap, sync::mpsc::{Receiver, Sender}};
 
+use airport::Airport;
 use logic::{state::State, command::Command};
+use plane::Plane;
 use provide_carto::CartoMap;
-use egui::{Context, Ui};
+use egui::{Color32, Context, Ui};
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
 
 use crate::plugins::ClickWatcher;
+
+pub enum List{
+    Airports,
+    Planes,
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Provider {
@@ -56,13 +63,15 @@ pub struct Aplication {
     state: State,
     receive_state: Receiver<State>,
     send_command: Sender<Command>,
+    list: List,
+    selected_airport: Option<Airport>,
+    
 }
 
 impl Aplication {
     pub fn new(send_command: Sender<Command>, receive_state: Receiver<State>, context: Context) -> Self {
         egui_extras::install_image_loaders(&context);
         
-
 
         Self {
             options_map: map_style(context.to_owned()),
@@ -72,9 +81,97 @@ impl Aplication {
             state: State::new(),
             receive_state,
             send_command,
+            list: List::Airports,
+            selected_airport:None,
         }
     }
 }
+
+fn list(ui: &mut Ui, aplication: &mut Aplication){
+    egui::Window::new("📝")
+        .collapsible(false)
+        .movable(true)
+        .resizable(true)
+        .collapsible(true)
+        .anchor(egui::Align2::RIGHT_BOTTOM, [-10., -10.])
+        .show(ui.ctx(), |ui| {
+            egui::ScrollArea::horizontal().show(ui, |ui| {
+                if ui.button("Airports").clicked(){
+                    aplication.list = List::Airports;
+                }
+            });
+        });
+}
+
+fn list_planes_of_airport(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplication) {
+    if !planes.is_empty() {
+        egui::Window::new("Lista de aviones")
+            .collapsible(false)
+            .movable(true)
+            .resizable(true)
+            .collapsible(true)
+            .anchor(egui::Align2::LEFT_TOP, [-10., 10.])
+            .show(ui.ctx(), |ui| {
+
+                egui::ScrollArea::vertical().show(ui, |ui| {
+
+                    for plane in planes {
+                        let name = format!("{}: {}", plane.icon, plane.name);
+                        
+                        ui.scope(|ui| {
+                            ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
+                                Color32::TRANSPARENT;
+                            if ui
+                                .add_sized([350., 40.], |ui: &mut Ui| ui.button(name))
+                                .clicked()
+                            {
+                                //Si clickeas el aeropuerto te lleva a esa posición.
+                                aplication.memory_map.center_at(plane.position);
+                            }
+                        });
+                    }
+                });
+            });
+    }
+}
+fn list_airports(ui: &mut Ui, airports: &[Airport], aplication: &mut Aplication) {
+    if !airports.is_empty() {
+        egui::Window::new("Lista de aeropuertos")
+            .collapsible(false)
+            .movable(true)
+            .resizable(true)
+            .collapsible(true)
+            .anchor(egui::Align2::RIGHT_TOP, [-10., 10.])
+            .show(ui.ctx(), |ui| {
+                egui::ScrollArea::vertical().show(ui, |ui| {
+                    for airport in airports {
+                        let name = format!("{}: {}", airport.icon, airport.name);
+
+                        // Usamos `ui.push_id` para evitar conflictos de ID.
+                        ui.push_id(airport.name.clone(), |ui| {
+                            ui.scope(|ui| {
+                                ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
+                                    Color32::TRANSPARENT;
+                                if ui
+                                    .add_sized([350., 40.], |ui: &mut Ui| ui.button(name))
+                                    .clicked()
+                                {
+                                    // Actualizamos la posición y seleccionamos el aeropuerto
+                                    aplication.memory_map.center_at(airport.position);
+                                    aplication.selected_airport = Some(airport.clone());
+                                }
+                            });
+                        });
+                    }
+                });
+            });
+    }
+
+    if let Some(selected_airport) = aplication.selected_airport.clone() {
+        list_planes_of_airport(ui, &selected_airport.planes, aplication);
+    }
+}
+
 
 impl eframe::App for Aplication {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
@@ -102,8 +199,8 @@ impl eframe::App for Aplication {
                 let showing_map: Map<'_, '_, '_> = Map::new(Some(map), &mut self.memory_map, initial_position);
 
                 let final_map: Map<'_, '_, '_> = showing_map
-                    //.with_plugin(plugins::show_planes(&self.planes))
-                    //.with_plugin(plugins::show_airports(&self.airports))
+                    .with_plugin(plugins::show_planes(&self.state.planes))
+                    .with_plugin(plugins::show_airports(&self.state.airports))
                     .with_plugin(&mut self.clicks);
 
                 // Draw the map widget.
@@ -114,50 +211,19 @@ impl eframe::App for Aplication {
                     use buttons::*;
 
                     zoom(ui, &mut self.memory_map);
+                    go_to_initial_position(ui, &mut self.memory_map);
                     self.clicks.show_position(ui);
                 }
 
-                /*
-                if !self.state.airports.is_empty() {
-                    egui::Window::new("Lista de aeropuertos")
-                        .collapsible(false)
-                        .movable(true)
-                        .resizable(true)
-                        .collapsible(true)
-                        .anchor(egui::Align2::RIGHT_TOP, [-10., 10.])
-                        .show(ui.ctx(), |ui| {
-                            egui::ScrollArea::vertical().show(ui, |ui| {
-                                for airport in &self.state.airports() {
-                                    let name = format!("{}: {}", airport.icon, airport.name);
-                                    ui.add_sized([350., 40.], |ui: &mut Ui| {
-                                        ui.label(name)
-                                    });
-                                }
-                            });
-                        });
-                }
-                */
+                list(ui, self);
 
-                /*
-                if !self.planes.is_empty() {
-                    egui::Window::new("Lista de aviones")
-                        .collapsible(false)
-                        .movable(true)
-                        .resizable(true)
-                        .collapsible(true)
-                        .anchor(egui::Align2::RIGHT_TOP, [-10., 10.])
-                        .show(ui.ctx(), |ui| {
-                            egui::ScrollArea::vertical().show(ui, |ui| {
-                                for plane in &self.state.planes() {
-                                    let name = format!("{}: {}", plane.icon, plane.name);
-                                    ui.add_sized([350., 40.], |ui: &mut Ui| {
-                                        ui.label(name)
-                                    });
-                                }
-                            });
-                        });
+                
+                match self.list{
+                    List::Airports => list_airports(ui, &self.state.airports(), self),
+                    List::Planes => list_planes_of_airport(ui, &self.state.planes(), self),
                 }
-                */
+                
+
 
                 egui::Context::request_repaint(context)
             });
