@@ -369,7 +369,7 @@ pub fn parse_set_clause(set: &[String]) -> GenericResult<Vec<(String, String)>> 
 }
 /// Modifies a CQL query by appending an ID to the table name based .
 /// searches for a table name keyword ("table") in the query string, and when found,
-/// it either appends or modifies the table name with the provided IDs (`id_table` and `id_folder`) 
+/// it either appends or modifies the table name with the provided IDs (`id_table` and `id_folder`)
 /// based on the specified `table_type`.
 pub fn add_id_to_table_name(
     query: &str,
@@ -497,7 +497,7 @@ pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
 
     values
 }
-//takes a string representing CSV data and splits it into 
+//takes a string representing CSV data and splits it into
 /// headers and rows. Each line is split by commas, and the last row is removed
 pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     let lines: Vec<&str> = data.split('\n').collect();
@@ -511,7 +511,7 @@ pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     rows.pop();
     (headers, rows)
 }
-/// extracts the table name from a query, retrieves its partition keys 
+/// extracts the table name from a query, retrieves its partition keys
 /// from metadata, and extracts the corresponding values based on the columns in the query
 pub fn extract_values_insert(query: &str, table_type: i32) -> Option<String> {
     let table_name = extract_table_name(query)?; // nombre de la tabla, osea lo que esta despues del INTO

@@ -22,7 +22,7 @@ const BASE_PORT: u16 = 8000;
 const LOCALHOST: &str = "127.0.0.1";
 /// A struct representing a `Client` that manages a TCP connection with a
 /// specified node, including reading and sending commands to other nodes.
-/// the TCPStream is for send messages, reader is for reading messages 
+/// the TCPStream is for send messages, reader is for reading messages
 /// current_node is the Identificator of the actual node
 /// and a list of nodes available
 pub struct Client {
@@ -37,7 +37,7 @@ pub struct Client {
 }
 
 impl Client {
-     /// Creates a new `Client` instance, attempting to connect to the specified port.
+    /// Creates a new `Client` instance, attempting to connect to the specified port.
     ///
     /// # Arguments
     /// * `port` - The port number to connect to.
@@ -98,14 +98,17 @@ impl Client {
 
             match TcpStream::connect_timeout(
                 &address.parse().map_err(|e| {
-                    io::Error::new(io::ErrorKind::Other, format!("Address parse error: {:?}", e))
+                    io::Error::new(
+                        io::ErrorKind::Other,
+                        format!("Address parse error: {:?}", e),
+                    )
                 })?,
                 Duration::from_secs(5),
             ) {
                 Ok(new_stream) => {
                     println!("Successfully connected to node {} at port {}", node, port);
                     self.reconnect_node(node, port, reconnected, new_stream)?;
-                    return Ok(());  // Retornamos inmediatamente al encontrar un nodo disponible
+                    return Ok(()); // Retornamos inmediatamente al encontrar un nodo disponible
                 }
                 Err(e) => {
                     println!("Failed to connect to node {} at port {}: {}", node, port, e);
@@ -194,7 +197,7 @@ impl Client {
         Ok(())
     }
 }
-/// creates a client instance connected to the specified server port and 
+/// creates a client instance connected to the specified server port and
 /// starts several threads for managing different tasks:
 /// - It sends an initial startup command to the server.
 /// - It listens for incoming queries from the user interface on port 8999.
@@ -227,10 +230,10 @@ pub fn client_run(port: u16) -> io::Result<()> {
 }
 
 fn handle_close_connection(
-    rx: std::sync::mpsc::Receiver<()>, 
-    recv_handle: JoinHandle<Result<(), io::Error>>, 
-    socket_handle: JoinHandle<Result<(), io::Error>>, 
-    stdin_handle: JoinHandle<Result<(), io::Error>>
+    rx: std::sync::mpsc::Receiver<()>,
+    recv_handle: JoinHandle<Result<(), io::Error>>,
+    socket_handle: JoinHandle<Result<(), io::Error>>,
+    stdin_handle: JoinHandle<Result<(), io::Error>>,
 ) -> Result<(), io::Error> {
     rx.recv().map_err(|e| {
         io::Error::new(
@@ -269,7 +272,10 @@ fn handle_close_connection(
     println!("Connection closed");
     Ok(())
 }
-fn manage_command_sending_from_ui(client: &Arc<Client>, listener: TcpListener) -> JoinHandle<Result<(), io::Error>> {
+fn manage_command_sending_from_ui(
+    client: &Arc<Client>,
+    listener: TcpListener,
+) -> JoinHandle<Result<(), io::Error>> {
     let send_client_socket: Arc<Client> = Arc::clone(client);
     thread::spawn(move || -> io::Result<()> {
         for stream in listener.incoming() {
@@ -278,13 +284,13 @@ fn manage_command_sending_from_ui(client: &Arc<Client>, listener: TcpListener) -
                     let mut reader = BufReader::new(stream);
                     let mut query = String::new();
                     reader.read_line(&mut query)?;
-                
+
                     if query.ends_with('\n') {
                         query.pop();
                     }
 
                     println!("Received query from UI: {}", query);
-                
+
                     if query.to_lowercase() == "x" {
                         break;
                     }
@@ -307,25 +313,26 @@ fn manage_command_sending_from_ui(client: &Arc<Client>, listener: TcpListener) -
 
 fn manage_command_sending(client: Arc<Client>) -> JoinHandle<Result<(), io::Error>> {
     let send_client_stdin: Arc<Client> = Arc::clone(&client);
-    let stdin_handle: JoinHandle<Result<(), io::Error>> = thread::spawn(move || -> io::Result<()> {
-        let stdin: io::Stdin = io::stdin();
-        let mut stdin_reader: io::StdinLock<'_> = stdin.lock();
+    let stdin_handle: JoinHandle<Result<(), io::Error>> =
+        thread::spawn(move || -> io::Result<()> {
+            let stdin: io::Stdin = io::stdin();
+            let mut stdin_reader: io::StdinLock<'_> = stdin.lock();
 
-        loop {
-            let input: String = read_input(&mut stdin_reader)?;
+            loop {
+                let input: String = read_input(&mut stdin_reader)?;
 
-            if input.to_lowercase() == "x" {
-                break;
-            }
-
-            if let Err(e) = Client::send_command(&send_client_stdin, &input) {
-                if handle_send_error(&send_client_stdin, e)? {
+                if input.to_lowercase() == "x" {
                     break;
                 }
+
+                if let Err(e) = Client::send_command(&send_client_stdin, &input) {
+                    if handle_send_error(&send_client_stdin, e)? {
+                        break;
+                    }
+                }
             }
-        }
-        Ok(())
-    });
+            Ok(())
+        });
     stdin_handle
 }
 
@@ -550,7 +557,6 @@ mod tests {
         assert_eq!(string, "parseo");
         assert_eq!(len, 8);
     }
-
 
     #[test]
     fn assert_response_error_is_handled_correctly() {

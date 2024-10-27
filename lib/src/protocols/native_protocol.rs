@@ -116,7 +116,7 @@ pub fn handle_startup() -> Frame {
     Frame::new(OpCode::Ready, Vec::new())
 }
 
-/// Process the query result, serializin the columns and rows following the 
+/// Process the query result, serializin the columns and rows following the
 /// Native Protocolo Cassandra, use parse data to parse the query result
 pub fn process_query_result(result: String, result_body: &mut Vec<u8>) -> Frame {
     let (cols, rows) = parse_data(&result);

@@ -1,18 +1,17 @@
 //! This module defines the `GossipDigest` struct, which represents the state of a node
-//! in a gossip protocol. It includes fields for the node's endpoint, heartbeat status, 
+//! in a gossip protocol. It includes fields for the node's endpoint, heartbeat status,
 //! last update timestamp, and load information.
 //!
-//! The `GossipDigest` struct serves to track the heartbeat and load state of each node 
+//! The `GossipDigest` struct serves to track the heartbeat and load state of each node
 //! in a distributed system, allowing for efficient health checks and updates.
-//! 
+//!
 //! ## Fields:
 //! - `endpoint`: Represents the IP address of the node.
-//! - `heartbeat_state`: Tracks the node's version and generation, stored in a 
+//! - `heartbeat_state`: Tracks the node's version and generation, stored in a
 //!   `HeartBeatState` struct.
-//! - `last_updated`: Timestamp of the last update for this node, used to detect 
+//! - `last_updated`: Timestamp of the last update for this node, used to detect
 //!   recent activity and prevent stale data.
 //! - `load_information`: Information about the current load or status of the node.
-
 
 use super::heartbeat_state::HeartBeatState;
 use std::time::Instant;

@@ -79,7 +79,7 @@ pub fn generate_rand_neighbors(
     }
     new_neighbors
 }
-/// Replaces the old neighbors connections for the new ones 
+/// Replaces the old neighbors connections for the new ones
 /// in local and global data structure
 pub fn replace_neighbors(
     replaceable_neighbors: Vec<String>,

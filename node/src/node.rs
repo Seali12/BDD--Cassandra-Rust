@@ -21,7 +21,7 @@ use lib::hash::hashing;
 use lib::protocols::{
     gossip_digest::GossipDigest,
     gossip_protocol::{
-        handle_ack_message, process_gossip, handle_ack2_message, send_syn_to_random_nodes,
+        handle_ack2_message, handle_ack_message, process_gossip, send_syn_to_random_nodes,
         serialize_gossip_digest,
     },
     native_protocol::{handle_error, handle_startup, process_query_result, Frame, OpCode},

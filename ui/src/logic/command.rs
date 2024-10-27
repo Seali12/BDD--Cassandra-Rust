@@ -1,7 +1,6 @@
 use std::sync::mpsc::Sender;
 
-use crate::{plane::Plane, airport::Airport};
-
+use crate::{airport::Airport, plane::Plane};
 
 pub enum Command {
     NewPlane(Plane),

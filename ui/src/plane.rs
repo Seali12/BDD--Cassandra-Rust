@@ -3,7 +3,7 @@ use walkers::{extras::Style, Position};
 #[derive(Clone)]
 pub struct Plane {
     pub position: Position,
-    pub name : String,
+    pub name: String,
     pub icon: String,
     pub style: Style,
 }

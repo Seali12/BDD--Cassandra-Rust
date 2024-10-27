@@ -1,4 +1,7 @@
-use walkers::{sources::{Attribution, TileSource}, TileId};
+use walkers::{
+    sources::{Attribution, TileSource},
+    TileId,
+};
 
 pub struct CartoMap;
 
@@ -10,7 +13,8 @@ impl TileSource for CartoMap {
         )
     }
 
-    fn attribution(&self) -> Attribution { // Se debe llamar attribution
+    fn attribution(&self) -> Attribution {
+        // Se debe llamar attribution
         Attribution {
             text: "Repo github",
             url: "https://github.com/taller-1-fiuba-rust/24C2-Mani-Manito.git",

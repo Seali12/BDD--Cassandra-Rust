@@ -36,7 +36,7 @@ pub fn go_to_initial_position(ui: &Ui, map_memory: &mut MapMemory) {
             .show(ui.ctx(), |ui| {
                 ui.label("Centro del mapa: ");
                 ui.label(format!("{:.04} {:.04}", position.lon(), position.lat()));
-                
+
                 if ui
                     .add_sized([40., 40.], egui::Button::new(RichText::new("📍").heading()))
                     .clicked()

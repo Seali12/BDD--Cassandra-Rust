@@ -1,12 +1,13 @@
 use std::{
-    sync::mpsc::{Sender, Receiver},
-    thread, io,
+    io,
+    sync::mpsc::{Receiver, Sender},
+    thread,
 };
 
-use self::{state::State, command::Command};
+use self::{command::Command, state::State};
 
-pub mod state;
 pub mod command;
+pub mod state;
 
 pub struct System {
     pub state: State,
@@ -36,7 +37,7 @@ impl System {
         Self {
             state,
             receive_command,
-            send_state
+            send_state,
         }
     }
 
@@ -53,15 +54,12 @@ impl System {
     }
 
     fn start(&mut self) -> io::Result<()> {
-
         loop {
             self.cycle(/*&client*/)?;
         }
     }
 
-
-
-    fn cycle(&mut self/*, client: &Client*/) -> io::Result<()> {
+    fn cycle(&mut self /*, client: &Client*/) -> io::Result<()> {
         self.read_planes(/*client*/)?;
         self.read_airports(/*client*/)?;
         self.read_commands(/*client*/)?;
@@ -101,7 +99,8 @@ impl System {
         Ok(())
     }
 
-    fn read_commands(&mut self, 
+    fn read_commands(
+        &mut self,
         //client: &Client
     ) -> io::Result<()> {
         while let Ok(command) = self.receive_command.try_recv() {
@@ -156,7 +155,7 @@ pub fn start_connection(
                 Command::NewPlane(_plane) => {
                     //state.add_plane(plane);
                     let _ = send_state.send(state.clone());
-                },
+                }
                 Command::NewAirport(_airport) => {
                     //state.add_airport(airport);
                     let _ = send_state.send(state.clone());

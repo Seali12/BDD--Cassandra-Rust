@@ -1,7 +1,7 @@
 //! This module implements gossip message processing functions
 //! enabling synchronization and state updates across neighboring nodes.
 //!
- 
+
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
 use std::{
     borrow::Cow,
@@ -118,7 +118,7 @@ fn update_info(
     }
 }
 
-/// Process a messages ACK from the node, and verifies that the data in gossip_diggest 
+/// Process a messages ACK from the node, and verifies that the data in gossip_diggest
 /// is ip-to-date
 pub fn handle_ack_message(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
@@ -361,7 +361,8 @@ mod tests {
             gossip_map.get("1").unwrap().clone()
         };
 
-        let result: Result<(), io::Error> = handle_ack2_message(&gossip_digest, "1", "0", outdated_nodes);
+        let result: Result<(), io::Error> =
+            handle_ack2_message(&gossip_digest, "1", "0", outdated_nodes);
 
         assert!(result.is_ok());
 

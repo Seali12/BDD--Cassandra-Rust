@@ -4,7 +4,6 @@
 //! The created table includes primary keys, clustering keys, and is assigned unique identifiers
 //! for each node in a distributed system.
 
-
 use crate::cql::errors::{ErrorCql, GenericResult};
 use crate::utils_node::initialize_replicators;
 use std::collections::HashMap;

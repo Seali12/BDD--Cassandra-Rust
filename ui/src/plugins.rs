@@ -11,7 +11,7 @@ pub fn show_planes(planes: &[Plane]) -> impl Plugin {
 
     let state: &str = "boarding";
 
-    for plane in planes.iter(){
+    for plane in planes.iter() {
         places.push(Place {
             position: plane.position,
             label: format!("Flight number: {}, state: {}", plane.name, state),
@@ -26,7 +26,7 @@ pub fn show_planes(planes: &[Plane]) -> impl Plugin {
 pub fn show_airports(airports: &[Airport]) -> impl Plugin {
     let mut places: Vec<Place> = Vec::new();
 
-    for airport in airports.iter(){
+    for airport in airports.iter() {
         places.push(Place {
             position: airport.position,
             label: airport.name.clone(),
@@ -36,14 +36,14 @@ pub fn show_airports(airports: &[Airport]) -> impl Plugin {
     }
 
     Places::new(places)
-
 }
 #[derive(Default, Clone)]
 pub struct ClickWatcher {
     pub clicked_at: Option<Position>,
 }
 
-impl ClickWatcher { // Donde hiciste click
+impl ClickWatcher {
+    // Donde hiciste click
     pub fn show_position(&mut self, ui: &egui::Ui) {
         if let Some(clicked_at) = self.clicked_at {
             egui::Window::new("Clicked Position")

@@ -1,4 +1,3 @@
-
 use walkers::Position;
 
 // Los iconos de los lugares. Los circulos con emoji y texto. Solo pones la posición.
