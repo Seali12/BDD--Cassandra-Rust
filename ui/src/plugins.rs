@@ -4,24 +4,18 @@ use walkers::{
     Plugin, Position, Projector,
 };
 
-use crate::{icons, airport::Airport, plane::Plane};
+use crate::{airport::Airport, plane::Plane};
 
 pub fn show_planes(planes: &[Plane]) -> impl Plugin {
     let mut places: Vec<Place> = Vec::new();
 
-    let mut state: &str = "boarding";
-
-    /*
-    if plane.flying() {
-        state = "flying";
-    }
-    */
+    let state: &str = "boarding";
 
     for plane in planes.iter(){
         places.push(Place {
             position: plane.position,
             label: format!("Flight number: {}, state: {}", plane.name, state),
-            symbol: "✈️".chars().nth(0).unwrap(),
+            symbol: "✈️".chars().next().unwrap(),
             style: Style::default(),
         });
     }

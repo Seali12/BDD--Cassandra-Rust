@@ -6,15 +6,15 @@ mod airport;
 mod plane;
 pub mod logic;
 
-use std::{collections::HashMap, sync::mpsc::{Receiver, Sender}};
+use std::{collections::HashMap,os::unix::net::UnixStream, sync::mpsc::Receiver};
 
 use airport::Airport;
-use logic::{state::State, command::Command};
+use logic::state::State;
 use plane::Plane;
 use provide_carto::CartoMap;
 use egui::{Color32, Context, Ui};
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
-
+use std::io::Write; 
 use crate::plugins::ClickWatcher;
 
 pub enum List{
@@ -62,17 +62,15 @@ pub struct Aplication {
     clicks: ClickWatcher,
     state: State,
     receive_state: Receiver<State>,
-    send_command: Sender<Command>,
     list: List,
     selected_airport: Option<Airport>,
     
 }
 
 impl Aplication {
-    pub fn new(send_command: Sender<Command>, receive_state: Receiver<State>, context: Context) -> Self {
+    pub fn new(receive_state: Receiver<State>, context: Context) -> Self {
         egui_extras::install_image_loaders(&context);
         
-
         Self {
             options_map: map_style(context.to_owned()),
             chosen_style_map: Provider::CartoMaps,
@@ -80,9 +78,8 @@ impl Aplication {
             clicks: Default::default(), 
             state: State::new(),
             receive_state,
-            send_command,
             list: List::Airports,
-            selected_airport:None,
+            selected_airport: None,
         }
     }
 }
@@ -159,7 +156,19 @@ fn list_airports(ui: &mut Ui, airports: &[Airport], aplication: &mut Aplication)
                                     // Actualizamos la posición y seleccionamos el aeropuerto
                                     aplication.memory_map.center_at(airport.position);
                                     aplication.selected_airport = Some(airport.clone());
+                                
+                                    let query = format!(
+                                        "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '2024-10-28';",
+                                        airport.name
+                                    );
+                                                                
+                                    if let Ok(mut socket) = UnixStream::connect("/tmp/query.sock") {
+                                        if let Err(e) = writeln!(socket, "{}", query) {
+                                            eprintln!("Error writing to socket: {}", e);
+                                        }
+                                    }                             
                                 }
+
                             });
                         });
                     }

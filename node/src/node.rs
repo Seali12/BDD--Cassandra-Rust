@@ -179,7 +179,7 @@ impl Node {
             replicator_nodes: Arc::new(Mutex::new(replicators)),
         };
         if is_seed_node {
-            node.initialize_with_file_data(&id)?;
+            //node.initialize_with_file_data(&id)?;
         }
         Ok(node)
     }
