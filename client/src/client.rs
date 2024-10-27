@@ -1,3 +1,6 @@
+//! A struct representing a `Client` that manages a TCP connection with a
+//! specified node, including reading and sending commands to other nodes.
+
 use lib::cql::errors::ErrorCql;
 use lib::protocols::native_protocol::{Frame, OpCode};
 
@@ -17,14 +20,31 @@ use std::{
 const BASE_PORT: u16 = 8000;
 const LOCALHOST: &str = "127.0.0.1";
 
+/// A struct representing a `Client` that manages a TCP connection with a
+/// specified node, including reading and sending commands to other nodes.
+/// the TCPStream is for send messages, reader is for reading messages 
+/// current_node is the Identificator of the actual node
+/// and a list of nodes available
 struct Client {
+    /// The TCP stream for sending messages.
     stream: Mutex<TcpStream>,
+    /// A buffered reader for reading messages.
     reader: Mutex<BufReader<TcpStream>>,
+    /// The current node ID associated with this client
     current_node: Mutex<u16>,
+    /// A list of available node IDs that this client can connect to.
     available_nodes: Vec<u16>,
 }
 
 impl Client {
+     /// Creates a new `Client` instance, attempting to connect to the specified port.
+    ///
+    /// # Arguments
+    /// * `port` - The port number to connect to.
+    ///
+    /// # Returns
+    /// Returns a `Result` with an `Arc` to the `Client` instance if the connection is successful,
+    /// or an `io::Error` if the connection fails.
     fn new(port: u16) -> io::Result<Arc<Self>> {
         let address: String = format!("{}:{}", LOCALHOST, port);
         let stream: TcpStream = TcpStream::connect(address)?;
@@ -195,6 +215,14 @@ impl Client {
     }
 }
 
+
+/// Connects to the specified node on the given `port`.
+/// Sends a STARTUP message to initiate the connection.
+/// Spawns two threads:
+///     - A thread to handle and process responses from the node.
+///     - A thread to manage sending queries to the node.
+/// Waits for the receiver thread to finish before closing the connection.
+
 pub fn client_run(port: u16) -> io::Result<()> {
     let client: Arc<Client> = Client::new(port)?;
     println!("Connected to server at {}:{}", LOCALHOST, port);
@@ -261,7 +289,7 @@ fn read_input(stdin_reader: &mut io::StdinLock) -> io::Result<String> {
     Ok(input.trim().to_string())
 }
 
-/// Envia el startup arbitrariamente cuando se inicia una conexion
+
 fn send_startup(stream: &Mutex<TcpStream>) -> io::Result<()> {
     let mut body: Vec<u8> = Vec::new();
 
@@ -454,16 +482,6 @@ mod tests {
         assert_eq!(string, "parseo");
         assert_eq!(len, 8);
     }
-
-    // #[test]
-    // fn assert_null_value_is_parsed_correctly() {
-    //     let null_data: Vec<u8> = vec![0xFF, 0xFF, 0xFF, 0xFF];
-
-    //     let (null_value, null_len) = parse_value(&null_data).unwrap();
-
-    //     assert_eq!(null_value, "NULL");
-    //     assert_eq!(null_len, 4);
-    // }
 
     #[test]
     fn assert_response_error_is_handled_correctly() {

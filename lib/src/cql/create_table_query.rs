@@ -1,3 +1,10 @@
+//! Representation of the CQL `CREATE TABLE` command.
+//! This module provides functionality to parse the `CREATE TABLE` query,
+//! verify table existence, and create the table along with its metadata if it doesn't already exist.
+//! The created table includes primary keys, clustering keys, and is assigned unique identifiers
+//! for each node in a distributed system.
+
+
 use crate::cql::errors::{ErrorCql, GenericResult};
 use crate::utils_node::initialize_replicators;
 use std::collections::HashMap;
@@ -8,12 +15,14 @@ use std::path::Path;
 
 type ColumnParseResult = (Vec<Column>, Vec<String>, Vec<String>, Vec<String>);
 
+/// Represents a column in the table schema.
 #[derive(Debug)]
 pub struct Column {
     name: String,
     _column_type: String,
 }
-
+/// Represents a `CREATE TABLE` query parsed from a CQL statement.
+/// This struct includes the table path, name, columns, partition keys, and clustering keys.
 #[derive(Debug)]
 pub struct CreateTableCql {
     pub path: String,
@@ -41,7 +50,11 @@ fn parse_column_definition(column_def: &str) -> GenericResult<Column> {
         _column_type: parts[1].to_string(),
     })
 }
-
+/// Parses a `CREATE TABLE` CQL query into a `CreateTableCql` struct.
+///
+/// This function processes the syntax, validates primary and clustering keys, and constructs
+/// a `CreateTableCql` structure representing the parsed query.
+///
 pub fn parse_create_table(query: &str) -> GenericResult<CreateTableCql> {
     let query = query.trim().trim_matches(';');
     let open_paren_pos = query.find('(').ok_or(ErrorCql::InvalidSyntax)?;
@@ -215,7 +228,11 @@ fn parse_keys(
         .collect();
     Ok((partition_keys, clustering_keys))
 }
-
+/// Executes the `CREATE TABLE` command by creating necessary files and metadata for the table.
+///
+/// If the table already exists, an error is returned. Otherwise, it creates metadata, paths for
+/// replicators, and initializes table files for each node in a distributed system.
+///
 pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
     if table_exists(&create.table_name) {
         return Err(Box::new(ErrorCql::ExistingTable) as Box<dyn std::error::Error + Send + Sync>);
