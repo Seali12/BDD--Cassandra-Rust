@@ -6,7 +6,7 @@ mod airport;
 mod plane;
 pub mod logic;
 
-use std::{collections::HashMap,os::unix::net::UnixStream, sync::mpsc::Receiver};
+use std::{collections::HashMap, net::TcpStream, sync::mpsc::Receiver};
 
 use airport::Airport;
 use logic::state::State;
@@ -161,12 +161,12 @@ fn list_airports(ui: &mut Ui, airports: &[Airport], aplication: &mut Aplication)
                                         "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '2024-10-28';",
                                         airport.name
                                     );
-                                                                
-                                    if let Ok(mut socket) = UnixStream::connect("/tmp/query.sock") {
-                                        if let Err(e) = writeln!(socket, "{}", query) {
-                                            eprintln!("Error writing to socket: {}", e);
+                                                                                        
+                                    if let Ok(mut stream) = TcpStream::connect("127.0.0.1:8999") {
+                                        if let Err(e) = writeln!(stream, "{}", query) {
+                                            eprintln!("Error sending query: {}", e);
                                         }
-                                    }                             
+                                    }                            
                                 }
 
                             });
