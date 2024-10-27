@@ -92,7 +92,7 @@ mod test {
 
     #[test]
     fn test_unit_delete() -> std::io::Result<()> {
-        let original_path = "tablas/clientes.csv";
+        let original_path = "src/cql/tablas/clientes.csv";
         let temp_output_file = create_temp_file(original_path)?;
         let file_name = temp_output_file.file_stem().unwrap().to_str().unwrap();
         let mut directory_path = temp_output_file
@@ -123,7 +123,7 @@ mod test {
 
     #[test]
     fn test_unit_delete_condition() -> std::io::Result<()> {
-        let original_path = "tablas/empleados.csv";
+        let original_path = "src/cql/tablas/empleados.csv";
 
         let temp_output_file = create_temp_file(original_path)?;
         let file_name = temp_output_file.file_stem().unwrap().to_str().unwrap();

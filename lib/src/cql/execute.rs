@@ -4,6 +4,7 @@
 //! Using pattern matching execute the correct query
 //!
 
+use crate::cql::create_table_query::execute_create_table;
 use crate::cql::delete_query::execute_delete_query;
 use crate::cql::errors::GenericResult;
 use crate::cql::insert_query::execute_insert_query;
@@ -33,6 +34,10 @@ pub fn execute_query(query: QueryCql) -> GenericResult<String> {
         QueryCql::Delete(delete_query) => {
             execute_delete_query(delete_query)?;
             Ok("Delete executed successfully".to_string())
+        }
+        QueryCql::Create(create_query) => {
+            execute_create_table(create_query)?;
+            Ok("Table created successfully".to_string())
         }
     }
 }

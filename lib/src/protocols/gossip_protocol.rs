@@ -143,7 +143,7 @@ fn save_digest(
     }
 }
 
-fn handle_ack2_message(
+fn send_ack2(
     mut ack2_gossip: String,
     id: &str,
     gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>,
@@ -169,7 +169,7 @@ fn handle_ack2_message(
     }
 }
 
-pub fn send_ack2(
+pub fn handle_ack2_message(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     id: &str,
     node_id: &str,
@@ -189,7 +189,7 @@ pub fn send_ack2(
         save_digest(&gossip_digest_guard, node, &mut ack2_gossip);
     }
     if !ack2_gossip.is_empty() {
-        handle_ack2_message(ack2_gossip, id, gossip_digest_guard, node_id);
+        send_ack2(ack2_gossip, id, gossip_digest_guard, node_id);
     }
     Ok(())
 }
@@ -347,7 +347,7 @@ mod tests {
             gossip_map.get("1").unwrap().clone()
         };
 
-        let result: Result<(), io::Error> = send_ack2(&gossip_digest, "1", "0", outdated_nodes);
+        let result: Result<(), io::Error> = handle_ack2_message(&gossip_digest, "1", "0", outdated_nodes);
 
         assert!(result.is_ok());
 
@@ -452,21 +452,6 @@ mod tests {
             );
         }
     }
-
-    // Revisar qué comportamiento deberia tener este test
-    /*
-    #[test]
-    fn assert_node_sends_syn_message_with_neighbors_and_updates_gossip_digest_information() {
-        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> = assert_correct_sending_syn_message(vec!["1".to_string(), "2".to_string(), "3".to_string(), "4".to_string()]);
-
-        {
-            let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest.lock().unwrap();
-            let updated_digest: &GossipDigest = gossip_map.get("1").unwrap();
-
-            assert_correct_digest_information(updated_digest, "127.0.0.1", "", 0, 0);
-        }
-    }
-    */
 
     #[test]
     fn assert_node_sends_syn_message_with_no_neighbors_and_does_not_update_gossip_digest_information(

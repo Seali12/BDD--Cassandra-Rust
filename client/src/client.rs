@@ -2,7 +2,7 @@ use lib::cql::errors::ErrorCql;
 use lib::protocols::native_protocol::{Frame, OpCode};
 
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
-use std::os::unix::net::UnixListener;
+use std::net::TcpListener;
 use std::{
     convert::TryInto,
     io::{self, BufRead, BufReader, Write},
@@ -181,34 +181,36 @@ pub fn client_run(port: u16) -> io::Result<()> {
     send_startup(&client.stream)?;
     let (tx, rx) = channel();
 
-    // Socket para recibir queries desde la UI
-    let socket_path = "/tmp/query.sock";
-    if std::path::Path::new(socket_path).exists() {
-        std::fs::remove_file(socket_path)?;
-    }
-    let listener = UnixListener::bind(socket_path)?;
-    println!("Listening for queries on Unix socket at {}", socket_path);
+    // TCP listener para recibir queries desde la UI (puerto 8999)
+    let listener = TcpListener::bind("127.0.0.1:8999")?;
+    println!("Listening for queries from UI on port 8999");
 
     let recv_client: Arc<Client> = Arc::clone(&client);
     let recv_handle: JoinHandle<Result<(), io::Error>> = client.manage_reading(recv_client, tx);
 
-    // Thread para leer del socket Unix
+    // Thread para leer del socket TCP
     let socket_handle = manage_command_sending_from_ui(&client, listener);
 
     // Thread para leer de stdin
     let stdin_handle = manage_command_sending(client);
 
-    handle_close_connection(rx, recv_handle, socket_handle, stdin_handle, socket_path)?;
+    handle_close_connection(rx, recv_handle, socket_handle, stdin_handle)?;
     Ok(())
 }
 
-fn handle_close_connection(rx: std::sync::mpsc::Receiver<()>, recv_handle: JoinHandle<Result<(), io::Error>>, socket_handle: JoinHandle<Result<(), io::Error>>, stdin_handle: JoinHandle<Result<(), io::Error>>, socket_path: &str) -> Result<(), io::Error> {
+fn handle_close_connection(
+    rx: std::sync::mpsc::Receiver<()>, 
+    recv_handle: JoinHandle<Result<(), io::Error>>, 
+    socket_handle: JoinHandle<Result<(), io::Error>>, 
+    stdin_handle: JoinHandle<Result<(), io::Error>>
+) -> Result<(), io::Error> {
     rx.recv().map_err(|e| {
         io::Error::new(
             io::ErrorKind::Other,
             format!("Error while waiting to receive a value: {:?}", e),
         )
     })?;
+
     if let Err(e) = recv_handle.join().map_err(|e| {
         io::Error::new(
             io::ErrorKind::Other,
@@ -217,6 +219,7 @@ fn handle_close_connection(rx: std::sync::mpsc::Receiver<()>, recv_handle: JoinH
     })? {
         eprintln!("Error in receive thread: {}", e);
     }
+
     if let Err(e) = socket_handle.join().map_err(|e| {
         io::Error::new(
             io::ErrorKind::Other,
@@ -225,6 +228,7 @@ fn handle_close_connection(rx: std::sync::mpsc::Receiver<()>, recv_handle: JoinH
     })? {
         eprintln!("Error in socket thread: {}", e);
     }
+
     if let Err(e) = stdin_handle.join().map_err(|e| {
         io::Error::new(
             io::ErrorKind::Other,
@@ -233,14 +237,13 @@ fn handle_close_connection(rx: std::sync::mpsc::Receiver<()>, recv_handle: JoinH
     })? {
         eprintln!("Error in stdin thread: {}", e);
     }
-    std::fs::remove_file(socket_path)?;
+
     println!("Connection closed");
     Ok(())
 }
-
-fn manage_command_sending_from_ui(client: &Arc<Client>, listener: UnixListener) -> JoinHandle<Result<(), io::Error>> {
+fn manage_command_sending_from_ui(client: &Arc<Client>, listener: TcpListener) -> JoinHandle<Result<(), io::Error>> {
     let send_client_socket: Arc<Client> = Arc::clone(client);
-    let socket_handle: JoinHandle<Result<(), io::Error>> = thread::spawn(move || -> io::Result<()> {
+    thread::spawn(move || -> io::Result<()> {
         for stream in listener.incoming() {
             match stream {
                 Ok(stream) => {
@@ -271,8 +274,7 @@ fn manage_command_sending_from_ui(client: &Arc<Client>, listener: UnixListener) 
             }
         }
         Ok(())
-    });
-    socket_handle
+    })
 }
 
 fn manage_command_sending(client: Arc<Client>) -> JoinHandle<Result<(), io::Error>> {

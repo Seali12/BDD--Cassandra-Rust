@@ -5,12 +5,19 @@
 //! Parse input and create the query.
 //!
 
+use crate::cql::create_table_query::CreateTableCql;
 use crate::cql::delete_query::DeleteCql;
 use crate::cql::errors::{ErrorCql, GenericResult};
 use crate::cql::insert_query::InsertCql;
 use crate::cql::select_query::SelectCql;
 use crate::cql::update_query::UpdateCql;
+
+use std::collections::HashMap;
 use std::error::Error;
+use std::fs::{self};
+use std::path::Path;
+
+use super::create_table_query;
 
 #[derive(Debug)]
 /// Enum that represent a kinf of Sql query. It contain the available querys
@@ -19,6 +26,7 @@ pub enum QueryCql {
     Update(UpdateCql),
     Insert(InsertCql),
     Delete(DeleteCql),
+    Create(CreateTableCql),
 }
 
 fn add_spaces_around_operators(input: &str) -> GenericResult<String> {
@@ -50,6 +58,12 @@ fn add_spaces_around_operators(input: &str) -> GenericResult<String> {
         }
     }
     Ok(result)
+}
+
+fn parse_create(query: &mut [String]) -> GenericResult<CreateTableCql> {
+    let query_str = &query[2];
+    println!("query_str: {}", query_str);
+    create_table_query::parse_create_table(query_str)
 }
 
 fn parse_where(right: &mut [String]) -> GenericResult<String> {
@@ -299,7 +313,14 @@ pub fn parser(args: &mut [String]) -> GenericResult<QueryCql> {
     let is_valid_delete = args[2].contains("DELETE") && args[2].contains("FROM");
     let is_valid_insert =
         args[2].contains("INSERT") && args[2].contains("INTO") && args[2].contains("VALUES");
-    if is_valid_select {
+    let is_valid_create = args[2].contains("CREATE TABLE");
+
+    if is_valid_create {
+        match parse_create(args) {
+            Ok(create_sql) => Ok(QueryCql::Create(create_sql)),
+            Err(e) => Err(e),
+        }
+    } else if is_valid_select {
         match parse_select(args) {
             Ok(select_sql) => Ok(QueryCql::Select(select_sql)),
             Err(e) => Err(e),
@@ -346,8 +367,16 @@ pub fn parse_set_clause(set: &[String]) -> GenericResult<Vec<(String, String)>> 
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error + Send + Sync>>>()
 }
-
-pub fn add_id_to_table_name(query: &str, id_table: &String, id_folder: &String) -> String {
+/// Modifies a CQL query by appending an ID to the table name based .
+/// searches for a table name keyword ("table") in the query string, and when found,
+/// it either appends or modifies the table name with the provided IDs (`id_table` and `id_folder`) 
+/// based on the specified `table_type`.
+pub fn add_id_to_table_name(
+    query: &str,
+    id_table: &String,
+    id_folder: &String,
+    table_type: i32,
+) -> String {
     let query_lower = query.to_lowercase();
     let (keyword, keyword_pos) = find_keyword(&query_lower);
 
@@ -356,18 +385,28 @@ pub fn add_id_to_table_name(query: &str, id_table: &String, id_folder: &String) 
         let after_keyword = &query[pos + keyword.len()..].trim();
 
         if let Some(space_pos) = after_keyword.find(' ') {
+            if keyword == "table" {
+                let table_name = &after_keyword[..space_pos];
+                let rest_of_query = &after_keyword[space_pos..];
+                let modified_table_name = add_type_to_new_table(table_name, table_type);
+                return format!(
+                    "{} {}{}",
+                    before_keyword, modified_table_name, rest_of_query
+                );
+            }
+            //manejo para el resto de querys
             let table_name = &after_keyword[..space_pos];
             let rest_of_query = &after_keyword[space_pos..];
-
-            let modified_table_name = format!("nodo{}/{}{}", id_folder, table_name, id_table);
-
+            let modified_table_name =
+                add_type_to_table(id_folder, table_name, id_table, table_type);
             format!(
                 "{} {}{}",
                 before_keyword, modified_table_name, rest_of_query
             )
         } else {
             let table_name = after_keyword;
-            let modified_table_name = format!("nodo{}/{}{}", id_folder, table_name, id_table);
+            let modified_table_name =
+                add_type_to_table(id_folder, table_name, id_table, table_type);
             format!("{} {}", before_keyword, modified_table_name)
         }
     } else {
@@ -375,18 +414,38 @@ pub fn add_id_to_table_name(query: &str, id_table: &String, id_folder: &String) 
     }
 }
 
-fn find_keyword(query: &str) -> (&str, Option<usize>) {
-    let keywords = ["from", "into", "update"];
+fn add_type_to_table(
+    id_folder: &String,
+    table_name: &str,
+    id_table: &String,
+    table_type: i32,
+) -> String {
+    let modified_table_name: String = if table_type == 0 {
+        format!("nodo{}/{}Origen{}", id_folder, table_name, id_table)
+    } else {
+        format!("nodo{}/{}Destino{}", id_folder, table_name, id_table)
+    };
+    modified_table_name
+}
 
+fn add_type_to_new_table(table_name: &str, table_type: i32) -> String {
+    if table_type == 0 {
+        format!("{}Origen", table_name)
+    } else {
+        format!("{}Destino", table_name)
+    }
+}
+
+fn find_keyword(query: &str) -> (&str, Option<usize>) {
+    let keywords = ["from", "into", "update", "table"];
     for &keyword in &keywords {
         if let Some(pos) = query.find(keyword) {
             return (keyword, Some(pos));
         }
     }
-
     ("", None)
 }
-
+/// Prepares a line argument vector to be used by the parser.
 pub fn prepare_query_for_parser(input: &str) -> Vec<String> {
     vec![
         "cargo run".to_string(),
@@ -394,7 +453,7 @@ pub fn prepare_query_for_parser(input: &str) -> Vec<String> {
         input.to_string(),
     ]
 }
-
+/// Extracts the WHERE clause from a given query.
 pub fn extract_where_clause(query: &str) -> String {
     let query_string = query.to_string();
     let query_ready = query_string.replace(';', "");
@@ -405,41 +464,41 @@ pub fn extract_where_clause(query: &str) -> String {
         String::new()
     }
 }
-
+/// Extracts values enclosed within single quotes from a given condition string
 pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
     let mut values = Vec::new();
-    let mut in_quotes = false;
+    //condición está vacía, retornar vector vacío
+    if condition.is_empty() {
+        return values;
+    }
+    // extraer valores entre comillas simples
+    let mut inside_quotes = false;
     let mut current_value = String::new();
-    let mut origin = String::new();
-    let mut date = String::new();
 
     for c in condition.chars() {
-        if c == '\'' {
-            in_quotes = !in_quotes;
-            if !in_quotes && !current_value.is_empty() {
-                if origin.is_empty() {
-                    origin.clone_from(&current_value);
-                } else if date.is_empty() {
-                    date.clone_from(&current_value);
-                    values.push(format!("{}/{}", origin, date));
-                    origin.clear();
-                    date.clear();
-                }
+        match c {
+            '\'' if inside_quotes => {
+                values.push(current_value.clone());
                 current_value.clear();
+                inside_quotes = false;
             }
-        } else if in_quotes {
-            current_value.push(c);
-        } else if c == 'O'
-            && condition[condition.chars().position(|ch| ch == c).unwrap()..].starts_with("OR")
-        {
-            origin.clear();
-            date.clear();
+            '\'' if !inside_quotes => {
+                inside_quotes = true;
+            }
+            _ if inside_quotes => {
+                current_value.push(c);
+            }
+            _ => {}
         }
+    }
+    for value in &values {
+        println!("Extracted value from condition: {}", value);
     }
 
     values
 }
-
+//takes a string representing CSV data and splits it into 
+/// headers and rows. Each line is split by commas, and the last row is removed
 pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     let lines: Vec<&str> = data.split('\n').collect();
     let headers: Vec<&str> = lines[0].split(',').collect();
@@ -452,25 +511,86 @@ pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     rows.pop();
     (headers, rows)
 }
+/// extracts the table name from a query, retrieves its partition keys 
+/// from metadata, and extracts the corresponding values based on the columns in the query
+pub fn extract_values_insert(query: &str, table_type: i32) -> Option<String> {
+    let table_name = extract_table_name(query)?; // nombre de la tabla, osea lo que esta despues del INTO
+    let partition_keys = read_partition_keys(&table_name, table_type)?; // leemos las partition keys del archivo metadata
+    let values = extract_values_from_query(query)?;
+    let columns = extract_columns_from_query(query)?;
+    let column_value_map: HashMap<String, String> = columns.into_iter().zip(values).collect();
 
-// para sacar el valor que va a ir a origin osea el aeropuerto del insert
-pub fn extract_values_insert(query: &str) -> Option<String> {
+    let partition_values: Vec<String> = partition_keys
+        .iter()
+        .map(|key| column_value_map.get(key).cloned())
+        .collect::<Option<Vec<String>>>()?;
+
+    // unimos los valores con "/", ver si esta bien esto
+    Some(partition_values.join("/"))
+}
+
+fn extract_table_name(query: &str) -> Option<String> {
+    let into_pos = query.to_uppercase().find("INTO")?;
+    let start = into_pos + 4;
+    let end = query[start..]
+        .find('(')
+        .map(|pos| start + pos)
+        .or_else(|| query[start..].find(' ').map(|pos| start + pos))
+        .unwrap_or(query.len());
+
+    Some(query[start..end].trim().to_string())
+}
+
+fn read_partition_keys(table_name: &str, index: i32) -> Option<Vec<String>> {
+    let metadata_path = if index == 0 {
+        Path::new("tablas")
+            .join("metadata")
+            .join(format!("{}Origen.meta", table_name))
+    } else {
+        Path::new("tablas")
+            .join("metadata")
+            .join(format!("{}Destino.meta", table_name))
+    };
+
+    let contents = fs::read_to_string(metadata_path).ok()?;
+    for line in contents.lines() {
+        if let Some(stripped) = line.strip_prefix("partition_keys:") {
+            return Some(stripped.split(',').map(|s| s.trim().to_string()).collect());
+        }
+    }
+    None
+}
+
+fn extract_values_from_query(query: &str) -> Option<Vec<String>> {
     if let Some(values_pos) = query.to_uppercase().find("VALUES") {
         let values_section = &query[values_pos..];
         if let Some(start_pos) = values_section.find('(') {
             if let Some(end_pos) = values_section.find(')') {
                 let values_str = &values_section[start_pos + 1..end_pos];
-                let values: Vec<&str> = values_str.split(',').map(|v| v.trim()).collect();
-                if values.len() >= 5 {
-                    let origin = values[2].trim_matches('\'');
-                    let date = values[4].trim_matches('\'');
-                    return Some(format!("{}/{}", origin, date));
-                }
+                return Some(
+                    values_str
+                        .split(',')
+                        .map(|v| v.trim().trim_matches('\'').to_string())
+                        .collect(),
+                );
             }
         }
     }
-
     None
+}
+
+fn extract_columns_from_query(query: &str) -> Option<Vec<String>> {
+    let start = query.find('(')?;
+    let values_pos = query.to_uppercase().find("VALUES")?;
+    let end = query[..values_pos].rfind(')')?;
+
+    let columns_str = &query[start + 1..end];
+    Some(
+        columns_str
+            .split(',')
+            .map(|c| c.trim().to_string())
+            .collect(),
+    )
 }
 
 // UNIT TESTS
@@ -482,7 +602,7 @@ mod test {
     fn test_unit_parse_delete() {
         let mut input = vec![
             "".to_string(),
-            "tablas".to_string(),
+            "lib/src/cql/tablas".to_string(),
             "DELETE FROM person WHERE place_of_birth='Houston' OR place_of_birth='San Francisco';"
                 .to_string(),
         ];
@@ -496,7 +616,10 @@ mod test {
                         "place_of_birth = 'Houston' OR place_of_birth = 'San Francisco'"
                             .to_string()
                     );
-                    assert_eq!(delete_query.path, "tablas/person.csv".to_string())
+                    assert_eq!(
+                        delete_query.path,
+                        "lib/src/cql/tablas/person.csv".to_string()
+                    )
                 }
                 _ => println!(""),
             },
@@ -510,7 +633,7 @@ mod test {
     fn test_unit_parse_path() {
         let mut input = vec![
         "".to_string(),
-        "tablas".to_string(),
+        "lib/src/cql/tablas".to_string(),
         "INSERT INTO ordenes (id, id_cliente, producto, cantidad) VALUES (111, 6, 'Laptop', 3);"
             .to_string(),
     ];
@@ -519,7 +642,10 @@ mod test {
         match query {
             Ok(query) => match query {
                 QueryCql::Insert(insert_query) => {
-                    assert_eq!(insert_query.path, "tablas/ordenes.csv".to_string())
+                    assert_eq!(
+                        insert_query.path,
+                        "lib/src/cql/tablas/ordenes.csv".to_string()
+                    )
                 }
                 _ => println!(""),
             },
@@ -533,7 +659,7 @@ mod test {
     fn test_unit_parse_insert() {
         let mut input = vec![
         "".to_string(),
-        "tablas".to_string(),
+        "lib/src/cql/tablas".to_string(),
         "INSERT INTO ordenes (id, id_cliente, producto, cantidad) VALUES (111, 6, 'Laptop', 3);"
             .to_string(),
     ];
@@ -573,7 +699,7 @@ mod test {
     fn test_unit_parse_columns() {
         let mut input = vec![
             "".to_string(),
-            "tablas".to_string(),
+            "lib/src/cql/tablas".to_string(),
             "SELECT id, producto, id_cliente FROM ordenes WHERE cantidad > 1;".to_string(),
         ];
         let query = parser(&mut input);
@@ -601,7 +727,7 @@ mod test {
     fn test_unit_parse_conditions() {
         let mut input = vec![
         "".to_string(),
-        "tablas".to_string(),
+        "lib/src/cql/tablas".to_string(),
         "SELECT id, producto, id_cliente FROM ordenes WHERE cantidad > 1 ORDER BY cantidad DESC;"
             .to_string(),
     ];
@@ -626,7 +752,7 @@ mod test {
     fn test_unit_parse_update() {
         let mut input = vec![
             "".to_string(),
-            "tablas".to_string(),
+            "lib/src/cql/tablas".to_string(),
             "UPDATE clientes SET email = 'mrodriguez@hotmail.com' WHERE id = 4;".to_string(),
         ];
         let query = parser(&mut input);
@@ -652,7 +778,7 @@ mod test {
     fn test_unit_parse_select() {
         let mut input = vec![
             "".to_string(),
-            "tablas".to_string(),
+            "lib/src/cql/tablas".to_string(),
             "SELECT id, producto, id_cliente FROM ordenes WHERE cantidad > 1 ORDER BY cantidad DESC;".to_string(),
         ];
 
@@ -662,7 +788,7 @@ mod test {
                 "producto".to_string(),
                 "id_cliente".to_string(),
             ],
-            path: "tablas/ordenes.csv".to_string(),
+            path: "lib/src/cql/tablas/ordenes.csv".to_string(),
             where_condition: "cantidad  >  1".to_string(),
             order_by: Some(vec![("cantidad".to_string(), true)]),
         };

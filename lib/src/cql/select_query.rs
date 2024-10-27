@@ -299,7 +299,7 @@ mod test {
 
     #[test]
     fn test_unit_select() -> std::io::Result<()> {
-        let directory_path = "tablas/clientes.csv";
+        let directory_path = "src/cql/tablas/clientes.csv";
         let select = SelectCql {
             path: directory_path.to_string(),
             columns: vec!["*".to_string()],
@@ -317,7 +317,7 @@ mod test {
 
     #[test]
     fn test_unit_select_headers() -> GenericResult<()> {
-        let directory_path = "tablas/materias.csv";
+        let directory_path = "src/cql/tablas/materias.csv";
         let select = SelectCql {
             path: directory_path.to_string(),
             columns: vec!["departamento".to_string(), "nombre".to_string()],
@@ -342,7 +342,7 @@ mod test {
 
     #[test]
     fn test_unit_select_where() -> GenericResult<()> {
-        let directory_path = "tablas/autos.csv";
+        let directory_path = "src/cql/tablas/autos.csv";
         let sel = SelectCql {
             path: directory_path.to_string(),
             columns: vec!["*".to_string()],
@@ -367,7 +367,7 @@ mod test {
 
     #[test]
     fn test_unit_select_order() -> GenericResult<()> {
-        let directory_path = "tablas/ordenes.csv";
+        let directory_path = "src/cql/tablas/ordenes.csv";
         let sel = SelectCql {
             path: directory_path.to_string(),
             columns: vec!["*".to_string()],

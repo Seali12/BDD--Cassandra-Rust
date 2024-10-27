@@ -96,12 +96,14 @@ mod test {
         let mut file = File::open(path)?;
         let mut contents = String::new();
         file.read_to_string(&mut contents)?;
-        Ok(contents)
+        let normalized_contents = contents.replace("\r\n", "\n");
+
+        Ok(normalized_contents)
     }
 
     #[test]
     fn test_unit_insert() -> std::io::Result<()> {
-        let original_path = "tablas/person.csv";
+        let original_path = "src/cql/tablas/person.csv";
         let temp_output_file = create_temp_file(original_path)?;
         let file_name = temp_output_file.file_stem().unwrap().to_str().unwrap();
         let mut directory_path = temp_output_file
@@ -158,7 +160,7 @@ mod test {
 
     #[test]
     fn test_unit_insert_two() -> std::io::Result<()> {
-        let original_path = "tablas/alumnos.csv";
+        let original_path = "src/cql/tablas/alumnos.csv";
 
         let temp_output_file = create_temp_file(original_path)?;
         let file_name = temp_output_file.file_stem().unwrap().to_str().unwrap();
@@ -216,7 +218,7 @@ mod test {
 
     #[test]
     fn test_unit_insert_invalid_syntax() -> std::io::Result<()> {
-        let original_path = "tablas/ordenes.csv";
+        let original_path = "src/cql/tablas/ordenes.csv";
         let temp_output_file = create_temp_file(original_path)?;
         let file_name = temp_output_file.file_stem().unwrap().to_str().unwrap();
         let mut directory_path = temp_output_file

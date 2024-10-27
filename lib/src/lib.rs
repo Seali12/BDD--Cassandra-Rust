@@ -1,4 +1,5 @@
 pub mod hash;
+pub mod utils_node;
 pub mod protocols {
     pub mod gossip_digest;
     pub mod gossip_protocol;
@@ -7,6 +8,7 @@ pub mod protocols {
 }
 pub mod cql {
     pub mod conditions;
+    pub mod create_table_query;
     pub mod delete_query;
     pub mod errors;
     pub mod execute;
