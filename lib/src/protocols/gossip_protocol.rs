@@ -1,3 +1,7 @@
+//! This module implements gossip message processing functions
+//! enabling synchronization and state updates across neighboring nodes.
+//!
+ 
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
 use std::{
     borrow::Cow,
@@ -16,6 +20,8 @@ use std::io::Write;
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
+/// Represents basic information about a remote node, including its id,
+///  endpoint address, generation, version, last update time, and additional information.
 struct RemoteNodeInfo {
     id: String,
     endpoint: String,
@@ -25,7 +31,9 @@ struct RemoteNodeInfo {
     information: String,
 }
 
-// Borrar esta función porque está en el archivo gossip_digest
+/// Converts a `HashMap` containing node digests into a serialized string
+/// This format enables messages to be transmitted and parsed easily at the other
+/// end of the gossip protocol.
 pub fn serialize_gossip_digest(gossip_digest: &HashMap<String, GossipDigest>) -> String {
     gossip_digest
         .iter()
@@ -44,7 +52,8 @@ pub fn serialize_gossip_digest(gossip_digest: &HashMap<String, GossipDigest>) ->
         .join("|")
 }
 
-// Borrar esta función porque está en el archivo gossip_digest
+/// Processes a serialized gossip message, updating node states in the `HashMap`
+/// and returning outdated nodes.
 pub fn process_gossip(
     gossip_digest: &mut HashMap<String, GossipDigest>,
     serialized_gossip: &str,
@@ -109,6 +118,8 @@ fn update_info(
     }
 }
 
+/// Process a messages ACK from the node, and verifies that the data in gossip_diggest 
+/// is ip-to-date
 pub fn handle_ack_message(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     message: &str,
@@ -169,6 +180,8 @@ fn send_ack2(
     }
 }
 
+/// handles a messages ACK2 from the node, and verifies that the node have
+/// correct inforamtion
 pub fn handle_ack2_message(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     id: &str,
@@ -247,6 +260,7 @@ fn send_syn_to_node(
     Ok(())
 }
 
+/// Send SYN gossip message to a randomly select nodes fron the neighbors
 pub fn send_syn_to_random_nodes(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     id: &str,

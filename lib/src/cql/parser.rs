@@ -20,7 +20,7 @@ use std::path::Path;
 use super::create_table_query;
 
 #[derive(Debug)]
-/// Enum that represent a kinf of Sql query. It contain the available querys
+/// Enum that represent a kinf of Cql query. It contain the available querys
 pub enum QueryCql {
     Select(SelectCql),
     Update(UpdateCql),
