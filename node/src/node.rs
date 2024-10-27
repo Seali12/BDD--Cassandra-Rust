@@ -1,3 +1,8 @@
+//!This modulo Creates the node, initialize the neighbors , replicators,
+//! and data from the csv
+//! also start the 8 threads like start_heartbear_increment, start_gossip
+//! discover_node, etc
+
 use std::{
     collections::{HashMap, HashSet},
     env,
@@ -777,7 +782,7 @@ impl Node {
 
         Ok(())
     }
-
+    /// Handle the input  exit to cut the execution
     pub fn manage_input(&self) -> io::Result<()> {
         loop {
             let mut input = String::new();

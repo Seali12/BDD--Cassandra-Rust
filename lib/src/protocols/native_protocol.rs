@@ -1,9 +1,14 @@
+//! This module defines constants, structs, and functions for handling CQL protocol frames
+//! and various operation codes (OpCodes) in a binary format for database communication.
+//!
 const VERSION: u8 = 0x03;
 const HEADER_SIZE: usize = 9;
 
 use crate::cql::parser::parse_data;
 use std::io::{self, Read};
 
+
+/// enum that contains the Opcode in binary format
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum OpCode {
     Error = 0x00,
@@ -38,6 +43,7 @@ impl TryFrom<u8> for OpCode {
     }
 }
 
+/// Struct represent a frame in the protocol, each frame encapsulate an ´Opcode´
 #[derive(Debug)]
 pub struct Frame {
     version: u8,
@@ -49,6 +55,7 @@ pub struct Frame {
 }
 
 impl Frame {
+    /// Creates a new instance with a specified opcode and body
     pub fn new(opcode: OpCode, body: Vec<u8>) -> Self {
         Frame {
             version: VERSION,
@@ -59,7 +66,7 @@ impl Frame {
             body,
         }
     }
-
+///  Serializes the frame including header and body, into a byte vector.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(HEADER_SIZE + self.body.len());
         bytes.push(self.version);
@@ -71,6 +78,7 @@ impl Frame {
         bytes
     }
 
+    /// Reads a frame from reader, and parse the header and body according protocol Native Cassandra
     pub fn from_reader<R: Read>(reader: &mut R) -> io::Result<Self> {
         let mut header = [0u8; HEADER_SIZE];
         reader.read_exact(&mut header)?;
@@ -94,7 +102,7 @@ impl Frame {
         })
     }
 }
-
+/// Create a frame with the Opcode Error
 pub fn handle_error(message: &str) -> Frame {
     let mut body = Vec::new();
     body.extend_from_slice(&(0x0000i16).to_be_bytes()); // error code
@@ -103,12 +111,15 @@ pub fn handle_error(message: &str) -> Frame {
     Frame::new(OpCode::Error, body)
 }
 
+/// Handle the message STARTUP that the client send when connect with any node
+/// and return an Opcode Ready
 pub fn handle_startup() -> Frame {
     println!("A client has connected!");
     Frame::new(OpCode::Ready, Vec::new())
 }
 
-// serailizacion native protocol
+/// Process the query result, serializin the columns and rows following the 
+/// Native Protocolo Cassandra, use parse data to parse the query result
 pub fn process_query_result(result: String, result_body: &mut Vec<u8>) -> Frame {
     let (cols, rows) = parse_data(&result);
     let flags: i32 = 0;
