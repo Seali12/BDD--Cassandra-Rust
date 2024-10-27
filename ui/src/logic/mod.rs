@@ -11,7 +11,7 @@ use client::client::{Client, client_run};
 
 pub mod state;
 pub mod command;
-
+//PARTE DEL BACK, esto seeria la parte de lciente, se llamarian las funciones de cliente aca
 pub struct System {
     pub state: State,
     send_state: Sender<State>,
