@@ -1,8 +1,12 @@
+//! This module processes values from the `WHERE` clause of a query,
+//! hashes values based on specific fields origin/date or destination/date
+//! and maps these hashed values to node IDs
 use murmur3::murmur3_32;
 use std::io::{self, Cursor};
 const CANTIDAD_NODOS: usize = 8;
 // *** FUNCIONES HASHING ***
 
+/// Return the value of the node who has the value hash
 pub fn hashing(value: String) -> usize {
     let id_data: usize = return_id_with_data(value);
     id_data
@@ -14,6 +18,8 @@ fn return_id_with_data(value: String) -> usize {
     (hashed_value % CANTIDAD_NODOS) + 1
 }
 
+/// Hash the value using the create murmur3
+/// the key generated represents the id of a node
 pub fn hash_key(key: &str) -> io::Result<usize> {
     let mut buffer: Cursor<&[u8]> = Cursor::new(key.as_bytes());
 

@@ -1,3 +1,10 @@
+
+//!This modulo Creates the node, initialize the neighbors , replicators,
+//! and data from the csv
+//! also start the 8 threads like start_heartbear_increment, start_gossip
+//! discover_node, etc
+
+
 use std::{
     collections::{HashMap, HashSet},
     env,
@@ -16,7 +23,9 @@ use lib::hash::hashing;
 use lib::protocols::{
     gossip_digest::GossipDigest,
     gossip_protocol::{
-        handle_ack_message, process_gossip, handle_ack2_message, send_syn_to_random_nodes,
+
+        handle_ack2_message, handle_ack_message, process_gossip, send_syn_to_random_nodes,
+
         serialize_gossip_digest,
     },
     native_protocol::{handle_error, handle_startup, process_query_result, Frame, OpCode},
@@ -32,6 +41,13 @@ use lib::{
     },
 };
 use rand::Rng;
+
+
+// Type para simplificar los tipos complejos
+type GossipMap = HashMap<String, GossipDigest>;
+type GossipGuard<'a> = MutexGuard<'a, GossipMap>;
+type GossipArc = Arc<Mutex<GossipMap>>;
+
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
@@ -53,9 +69,16 @@ pub struct Node {
     replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
-/// Creates new node from id. id must be positive and should not be the same as
-/// other node's id.
+
 impl Node {
+    /// Creates a new `Node` instance, attempting to connect to the specified port.
+    ///
+    /// # Arguments
+    /// * `id` - The id to generate the port number according to 8000 + id
+    ///
+    /// # Returns
+    /// Returns a Node initialize and functional with its neighbors and replicators
+
     pub fn new(id: String) -> Result<Self, Error> {
         if id.parse::<usize>().is_err() {
             return Err(Error::new(InvalidData, "Node id is not valid"));
@@ -165,7 +188,9 @@ impl Node {
     }
 
     /// Starts node, exchanges information with nodes and prints the information
-    /// about the node and the other nodes that it knows about
+    /// about the node and the other nodes that it knows about.
+    /// Changes the neighbors each twenty.
+    /// It is the central function.
     pub fn run(&self) -> io::Result<()> {
         self.start_heartbeat_increment()?;
         self.start_gossip()?;
@@ -322,11 +347,13 @@ impl Node {
         if size == 0 {
             return Ok(());
         }
-        // Es una conexión de cliente
+
+        // conexión de cliente
+
         if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
             Self::handle_client_connection(&mut stream, Arc::clone(replicator_nodes), frame, id)
         } else {
-            // Es una conexión de nodo
+            // conexión de nodo
             let message = String::from_utf8_lossy(&buffer[..size]);
             Self::handle_node_connection(&mut stream, gossip_digest, id, sender, &message)
         }
@@ -464,6 +491,9 @@ impl Node {
                         io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                     })?
                     .clone();
+
+                result_body.extend_from_slice(&(5i32).to_be_bytes());
+
                 if &id_with_data.to_string() == id {
                     let frame = Self::handle_response_locally(query, &mut result_body, table_type); // caso de que se debe insertar el nodo en el mismo id que el hash genera
                     Self::replicate_insert(
@@ -475,7 +505,8 @@ impl Node {
                     return Ok(Some(frame));
                 }
                 println!("ID QUE DIO EL HASH: {}", id_with_data);
-                result_body.extend_from_slice(&(5i32).to_be_bytes());
+
+
                 let buffer =
                     Self::send_query_to_node(id_with_data, query, &replicators, 0, table_type);
                 let frame_response = Self::handle_response(&buffer, &mut result_body);
@@ -554,7 +585,9 @@ impl Node {
         }
     }
 
-    //para cuando toca insertar en el mismo nodo que recibe el insert, no pide el dato a otro nodo
+
+    //para cuando toca insertar en el mismo nodo que recibe el insert, no pide el dato a otro nodo ya que es si mismo
+
     fn handle_response_locally(query: &str, result_body: &mut Vec<u8>, table_type: i32) -> Frame {
         let modified_query = add_id_to_table_name(
             query,
@@ -586,32 +619,16 @@ impl Node {
             let mut table_type = 0;
             Self::read_table_type(message_type, &parts, &mut table_type);
 
-            let mut gossip_digest_guard = gossip_digest.lock().map_err(|e| {
+            let gossip_digest_guard = gossip_digest.lock().map_err(|e| {
                 io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
             })?;
-            match message_type {
-                "REPLICATE" => {
-                    Self::handle_replicate(parts, &node_id, id, stream, table_type)?;
-                }
-                "SYN" => {
-                    Self::handle_syn(id, &mut gossip_digest_guard, parts, stream, gossip_digest)?;
-                }
-                "ACK" => {
-                    let _ = handle_ack_message(gossip_digest, message);
-                }
-                "ACK2" => {
-                    process_gossip(&mut gossip_digest_guard, parts[3], true);
-                }
-                "QUERY" => {
-                    Self::handle_query(parts, &node_id, id, stream, table_type)?;
-                }
-                _ => {
-                    println!(
-                        "Tipo de mensaje desconocido del nodo {}: {}",
-                        node_id, message_type
-                    );
-                }
-            }
+            Self::handle_message_type(
+                (message_type, parts, message),
+                (node_id, id),
+                (stream, table_type),
+                (gossip_digest_guard, gossip_digest),
+            )?;
+
         }
         Ok(())
     }
@@ -775,9 +792,13 @@ impl Node {
         Self::actualize_state(gossip_digest_map, neighbor_set, id);
         println!("\n");
 
+
+
         Ok(())
     }
-
+    /// Handle the input exit to cut the execution
+    /// This is to stop current run without
+    /// closin the terminal.
     pub fn manage_input(&self) -> io::Result<()> {
         loop {
             let mut input = String::new();
@@ -997,6 +1018,45 @@ impl Node {
             }
         }
     }
+
+
+    fn handle_message_type(
+        message_info: (&str, Vec<&str>, &str),
+        ids: (String, &String),
+        shared_resources: (&mut TcpStream, i32),
+        gossip_data: (GossipGuard<'_>, &GossipArc),
+    ) -> Result<(), Error> {
+        let (message_type, parts, message) = message_info;
+        let (node_id, id) = ids;
+        let (stream, table_type) = shared_resources;
+        let (mut gossip_digest_guard, gossip_digest) = gossip_data;
+
+        match message_type {
+            "REPLICATE" => {
+                Self::handle_replicate(parts, &node_id, id, stream, table_type)?;
+            }
+            "SYN" => {
+                Self::handle_syn(id, &mut gossip_digest_guard, parts, stream, gossip_digest)?;
+            }
+            "ACK" => {
+                let _ = handle_ack_message(gossip_digest, message);
+            }
+            "ACK2" => {
+                process_gossip(&mut gossip_digest_guard, parts[3], true);
+            }
+            "QUERY" => {
+                Self::handle_query(parts, &node_id, id, stream, table_type)?;
+            }
+            _ => {
+                println!(
+                    "Tipo de mensaje desconocido del nodo {}: {}",
+                    node_id, message_type
+                );
+            }
+        };
+        Ok(())
+    }
+
 }
 
 #[cfg(test)]
@@ -1158,6 +1218,5 @@ mod tests {
         );
     }
 
-    #[test]
-    fn test_handle_query_select() {}
+
 }
