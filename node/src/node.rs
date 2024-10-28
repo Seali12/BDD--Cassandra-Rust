@@ -473,6 +473,7 @@ impl Node {
         table_type: i32,
     ) -> io::Result<Option<Frame>> {
         let mut result_body = Vec::new();
+        result_body.extend_from_slice(&(5i32).to_be_bytes());
         match extract_values_insert(query, table_type) {
             Some(value) => {
                 let id_with_data = hashing(value);
@@ -493,7 +494,6 @@ impl Node {
                     return Ok(Some(frame));
                 }
                 println!("ID QUE DIO EL HASH: {}", id_with_data);
-                result_body.extend_from_slice(&(5i32).to_be_bytes());
                 let buffer =
                     Self::send_query_to_node(id_with_data, query, &replicators, 0, table_type);
                 let frame_response = Self::handle_response(&buffer, &mut result_body);
