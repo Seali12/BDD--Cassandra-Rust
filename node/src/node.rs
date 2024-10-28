@@ -1,7 +1,9 @@
+
 //!This modulo Creates the node, initialize the neighbors , replicators,
 //! and data from the csv
 //! also start the 8 threads like start_heartbear_increment, start_gossip
 //! discover_node, etc
+
 
 use std::{
     collections::{HashMap, HashSet},
@@ -21,7 +23,9 @@ use lib::hash::hashing;
 use lib::protocols::{
     gossip_digest::GossipDigest,
     gossip_protocol::{
+
         handle_ack2_message, handle_ack_message, process_gossip, send_syn_to_random_nodes,
+
         serialize_gossip_digest,
     },
     native_protocol::{handle_error, handle_startup, process_query_result, Frame, OpCode},
@@ -37,6 +41,7 @@ use lib::{
     },
 };
 use rand::Rng;
+
 
 // Type para simplificar los tipos complejos
 type GossipMap = HashMap<String, GossipDigest>;
@@ -64,6 +69,7 @@ pub struct Node {
     replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
+
 impl Node {
     /// Creates a new `Node` instance, attempting to connect to the specified port.
     ///
@@ -72,6 +78,7 @@ impl Node {
     ///
     /// # Returns
     /// Returns a Node initialize and functional with its neighbors and replicators
+
     pub fn new(id: String) -> Result<Self, Error> {
         if id.parse::<usize>().is_err() {
             return Err(Error::new(InvalidData, "Node id is not valid"));
@@ -340,7 +347,9 @@ impl Node {
         if size == 0 {
             return Ok(());
         }
+
         // conexión de cliente
+
         if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
             Self::handle_client_connection(&mut stream, Arc::clone(replicator_nodes), frame, id)
         } else {
@@ -482,7 +491,9 @@ impl Node {
                         io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                     })?
                     .clone();
+
                 result_body.extend_from_slice(&(5i32).to_be_bytes());
+
                 if &id_with_data.to_string() == id {
                     let frame = Self::handle_response_locally(query, &mut result_body, table_type); // caso de que se debe insertar el nodo en el mismo id que el hash genera
                     Self::replicate_insert(
@@ -494,6 +505,8 @@ impl Node {
                     return Ok(Some(frame));
                 }
                 println!("ID QUE DIO EL HASH: {}", id_with_data);
+
+
                 let buffer =
                     Self::send_query_to_node(id_with_data, query, &replicators, 0, table_type);
                 let frame_response = Self::handle_response(&buffer, &mut result_body);
@@ -572,7 +585,9 @@ impl Node {
         }
     }
 
+
     //para cuando toca insertar en el mismo nodo que recibe el insert, no pide el dato a otro nodo ya que es si mismo
+
     fn handle_response_locally(query: &str, result_body: &mut Vec<u8>, table_type: i32) -> Frame {
         let modified_query = add_id_to_table_name(
             query,
@@ -613,6 +628,7 @@ impl Node {
                 (stream, table_type),
                 (gossip_digest_guard, gossip_digest),
             )?;
+
         }
         Ok(())
     }
@@ -775,6 +791,8 @@ impl Node {
 
         Self::actualize_state(gossip_digest_map, neighbor_set, id);
         println!("\n");
+
+
 
         Ok(())
     }
@@ -1001,6 +1019,7 @@ impl Node {
         }
     }
 
+
     fn handle_message_type(
         message_info: (&str, Vec<&str>, &str),
         ids: (String, &String),
@@ -1037,6 +1056,7 @@ impl Node {
         };
         Ok(())
     }
+
 }
 
 #[cfg(test)]
@@ -1197,4 +1217,6 @@ mod tests {
             ]
         );
     }
+
+
 }
