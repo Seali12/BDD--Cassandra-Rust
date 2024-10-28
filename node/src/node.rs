@@ -473,7 +473,6 @@ impl Node {
         table_type: i32,
     ) -> io::Result<Option<Frame>> {
         let mut result_body = Vec::new();
-        result_body.extend_from_slice(&(5i32).to_be_bytes());
         match extract_values_insert(query, table_type) {
             Some(value) => {
                 let id_with_data = hashing(value);
@@ -483,6 +482,7 @@ impl Node {
                         io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                     })?
                     .clone();
+                result_body.extend_from_slice(&(5i32).to_be_bytes());
                 if &id_with_data.to_string() == id {
                     let frame = Self::handle_response_locally(query, &mut result_body, table_type); // caso de que se debe insertar el nodo en el mismo id que el hash genera
                     Self::replicate_insert(

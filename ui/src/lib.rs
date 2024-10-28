@@ -30,7 +30,6 @@ pub enum Provider {
     CartoMaps,
 }
 
-
 fn http_options() -> HttpOptions {
     HttpOptions {
         cache: if cfg!(target_os = "android") || std::env::var("NO_HTTP_CACHE").is_ok() {
@@ -88,8 +87,8 @@ impl Aplication {
 fn list(ui: &mut Ui, aplication: &mut Aplication) {
     use std::cell::RefCell;
     thread_local! {
-        static SHOW_INSERT_DIALOG: RefCell<bool> = RefCell::new(false);
-        static NEW_FLIGHT: RefCell<Option<NewFlight>> = RefCell::new(None);
+        static SHOW_INSERT_DIALOG: RefCell<bool> = const { RefCell::new(false) };
+        static NEW_FLIGHT: RefCell<Option<NewFlight>> = const { RefCell::new(None) };
     }
 
     NEW_FLIGHT.with(|flight| {
@@ -121,7 +120,7 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                 if let Some(new_flight) = flight.as_mut() {
                     SHOW_INSERT_DIALOG.with(|show| {
                         let mut show = show.borrow_mut();
-                        if let Some(submitted_flight) = buttons::insert_flight_dialog(ui, &mut *show, new_flight) {
+                        if let Some(submitted_flight) = buttons::insert_flight_dialog(ui, &mut show, new_flight) {
                             let query = format!(
                                 "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) VALUES ('{}', '{}', '{}', '{}', '{}');",
                                 submitted_flight.flight_number,
