@@ -37,6 +37,12 @@ use lib::{
     },
 };
 use rand::Rng;
+
+// Type para simplificar los tipos complejos
+type GossipMap = HashMap<String, GossipDigest>;
+type GossipGuard<'a> = MutexGuard<'a, GossipMap>;
+type GossipArc = Arc<Mutex<GossipMap>>;
+
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
@@ -591,32 +597,15 @@ impl Node {
             let mut table_type = 0;
             Self::read_table_type(message_type, &parts, &mut table_type);
 
-            let mut gossip_digest_guard = gossip_digest.lock().map_err(|e| {
+            let gossip_digest_guard = gossip_digest.lock().map_err(|e| {
                 io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
             })?;
-            match message_type {
-                "REPLICATE" => {
-                    Self::handle_replicate(parts, &node_id, id, stream, table_type)?;
-                }
-                "SYN" => {
-                    Self::handle_syn(id, &mut gossip_digest_guard, parts, stream, gossip_digest)?;
-                }
-                "ACK" => {
-                    let _ = handle_ack_message(gossip_digest, message);
-                }
-                "ACK2" => {
-                    process_gossip(&mut gossip_digest_guard, parts[3], true);
-                }
-                "QUERY" => {
-                    Self::handle_query(parts, &node_id, id, stream, table_type)?;
-                }
-                _ => {
-                    println!(
-                        "Tipo de mensaje desconocido del nodo {}: {}",
-                        node_id, message_type
-                    );
-                }
-            }
+            Self::handle_message_type(
+                (message_type, parts, message),
+                (node_id, id),
+                (stream, table_type),
+                (gossip_digest_guard, gossip_digest),
+            )?;
         }
         Ok(())
     }
@@ -1001,6 +990,46 @@ impl Node {
                 }
             }
         }
+    }
+
+    fn handle_message_type(
+        message_info: (&str, Vec<&str>, &str),
+
+        ids: (String, &String),
+
+        shared_resources: (&mut TcpStream, i32),
+
+        gossip_data: (GossipGuard<'_>, &GossipArc),
+    ) -> Result<(), Error> {
+        let (message_type, parts, message) = message_info;
+        let (node_id, id) = ids;
+        let (stream, table_type) = shared_resources;
+        let (mut gossip_digest_guard, gossip_digest) = gossip_data;
+
+        match message_type {
+            "REPLICATE" => {
+                Self::handle_replicate(parts, &node_id, id, stream, table_type)?;
+            }
+            "SYN" => {
+                Self::handle_syn(id, &mut gossip_digest_guard, parts, stream, gossip_digest)?;
+            }
+            "ACK" => {
+                let _ = handle_ack_message(gossip_digest, message);
+            }
+            "ACK2" => {
+                process_gossip(&mut gossip_digest_guard, parts[3], true);
+            }
+            "QUERY" => {
+                Self::handle_query(parts, &node_id, id, stream, table_type)?;
+            }
+            _ => {
+                println!(
+                    "Tipo de mensaje desconocido del nodo {}: {}",
+                    node_id, message_type
+                );
+            }
+        };
+        Ok(())
     }
 }
 
