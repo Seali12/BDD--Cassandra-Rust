@@ -64,7 +64,6 @@ pub struct Node {
     replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
-
 impl Node {
     /// Creates a new `Node` instance, attempting to connect to the specified port.
     ///
@@ -1004,11 +1003,8 @@ impl Node {
 
     fn handle_message_type(
         message_info: (&str, Vec<&str>, &str),
-
         ids: (String, &String),
-
         shared_resources: (&mut TcpStream, i32),
-
         gossip_data: (GossipGuard<'_>, &GossipArc),
     ) -> Result<(), Error> {
         let (message_type, parts, message) = message_info;

@@ -2,7 +2,6 @@
 //! to how much time it has been alive.
 //! It starts at zero.
 
-
 /// Information about whether the node is dead or alive
 /// Version is update every second. Generation should be different for each time
 /// the node is restarted.

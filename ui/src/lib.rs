@@ -10,11 +10,13 @@ use std::{collections::HashMap, net::TcpStream, sync::mpsc::Receiver};
 
 use crate::plugins::ClickWatcher;
 use airport::Airport;
+use buttons::NewFlight;
 use egui::{Color32, Context, Ui};
 use logic::state::State;
 use plane::Plane;
 use provide_carto::CartoMap;
 use std::io::Write;
+use std::ptr::addr_of_mut;
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
 
 pub enum List {
@@ -84,6 +86,15 @@ impl Aplication {
 }
 
 fn list(ui: &mut Ui, aplication: &mut Aplication) {
+    static mut SHOW_INSERT_DIALOG: bool = false;
+    static mut NEW_FLIGHT: Option<NewFlight> = None;
+
+    unsafe {
+        if NEW_FLIGHT.is_none() {
+            NEW_FLIGHT = Some(NewFlight::default());
+        }
+    }
+
     egui::Window::new("📝")
         .collapsible(false)
         .movable(true)
@@ -92,10 +103,34 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
         .anchor(egui::Align2::RIGHT_BOTTOM, [-10., -10.])
         .show(ui.ctx(), |ui| {
             egui::ScrollArea::horizontal().show(ui, |ui| {
-                if ui.button("Airports").clicked() {
-                    aplication.list = List::Airports;
-                }
+                ui.horizontal(|ui| {
+                    if ui.button("Airports").clicked() {
+                        aplication.list = List::Airports;
+                    }
+                    if ui.button("New").clicked() {
+                        unsafe { SHOW_INSERT_DIALOG = true; }
+                    }
+                });
             });
+            if let Some(new_flight) = unsafe { &mut *addr_of_mut!(NEW_FLIGHT) } {
+                if let Some(submitted_flight) = buttons::insert_flight_dialog(ui, unsafe { &mut *addr_of_mut!(SHOW_INSERT_DIALOG) }, new_flight) {
+                    let query = format!(
+                        "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) VALUES ('{}', '{}', '{}', '{}', '{}');",
+                        submitted_flight.flight_number,
+                        submitted_flight.status,
+                        submitted_flight.origin,
+                        submitted_flight.destiny,
+                        submitted_flight.date
+                    );
+                    if let Ok(mut stream) = TcpStream::connect("127.0.0.1:8999") {
+                        if let Err(e) = writeln!(stream, "{}", query) {
+                            eprintln!("Error sending query: {}", e);
+                        }
+                    }
+                    // reseteamos el formulario
+                    *new_flight = NewFlight::default();
+                }
+            }
         });
 }
 
