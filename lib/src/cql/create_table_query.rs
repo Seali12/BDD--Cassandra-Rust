@@ -16,7 +16,9 @@ type ColumnParseResult = (Vec<Column>, Vec<String>, Vec<String>, Vec<String>);
 /// Represents a column in the table schema.
 #[derive(Debug)]
 pub struct Column {
+    /// Column name
     name: String,
+    /// Columna type(String, bool, etc)
     _column_type: String,
 }
 

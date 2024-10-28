@@ -1,4 +1,5 @@
-//! This module defines constants, structs, and functions for handling CQL protocol frames
+//! This module defines The Native Protocol 3.0 From Cassandra.
+//! It has constants, structs, and functions for handling CQL protocol frames
 //! and various operation codes (OpCodes) in a binary format for database communication.
 //!
 const VERSION: u8 = 0x03;
@@ -43,6 +44,7 @@ impl TryFrom<u8> for OpCode {
 }
 
 /// Struct represent a frame in the protocol, each frame encapsulate an ´Opcode´
+/// it has the version, flags stream length and the body also.
 #[derive(Debug)]
 pub struct Frame {
     version: u8,
@@ -55,6 +57,7 @@ pub struct Frame {
 
 impl Frame {
     /// Creates a new instance with a specified opcode and body
+    /// the rest of atributes with zero.
     pub fn new(opcode: OpCode, body: Vec<u8>) -> Self {
         Frame {
             version: VERSION,
@@ -66,6 +69,7 @@ impl Frame {
         }
     }
     ///  Serializes the frame including header and body, into a byte vector.
+    /// This seializatio is the one from Native Protocol 3.0 from Cassandra
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = Vec::with_capacity(HEADER_SIZE + self.body.len());
         bytes.push(self.version);
@@ -76,7 +80,7 @@ impl Frame {
         bytes.extend_from_slice(&self.body);
         bytes
     }
-    /// Reads a frame from reader, and parse the header and body according protocol Native Cassandra
+    /// Reads a frame from reader, and parse the header and body according Native Protocol Cassandra
     pub fn from_reader<R: Read>(reader: &mut R) -> io::Result<Self> {
         let mut header = [0u8; HEADER_SIZE];
         reader.read_exact(&mut header)?;
@@ -116,8 +120,9 @@ pub fn handle_startup() -> Frame {
     Frame::new(OpCode::Ready, Vec::new())
 }
 
-/// Process the query result, serializin the columns and rows following the
-/// Native Protocolo Cassandra, use parse data to parse the query result
+/// Process the query result, serializing the columns and rows following the
+/// Native Protocolo From Cassandra, use parse data to parse the query result
+/// so it can be serialized.
 pub fn process_query_result(result: String, result_body: &mut Vec<u8>) -> Frame {
     let (cols, rows) = parse_data(&result);
     let flags: i32 = 0;

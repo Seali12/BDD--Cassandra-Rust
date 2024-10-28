@@ -142,7 +142,7 @@ impl Client {
         self.reconnect()
     }
     /// Spawns a new thread to handle reading data from the client connection.
-    ///
+    /// If the node dies it handle the connection to a new available node.
     pub fn manage_reading(
         &self,
         recv_client: Arc<Self>,
@@ -197,7 +197,7 @@ impl Client {
         Ok(())
     }
 }
-/// creates a client instance connected to the specified server port and
+/// Creates a client instance connected to the specified server port and
 /// starts several threads for managing different tasks:
 /// - It sends an initial startup command to the server.
 /// - It listens for incoming queries from the user interface on port 8999.

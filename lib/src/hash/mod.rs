@@ -19,6 +19,7 @@ fn return_id_with_data(value: String) -> usize {
 }
 
 /// Hash the value using the create murmur3
+/// the key generated represents the id of a node
 pub fn hash_key(key: &str) -> io::Result<usize> {
     let mut buffer: Cursor<&[u8]> = Cursor::new(key.as_bytes());
 

@@ -1,5 +1,5 @@
 //! This module provides functions and utilities to initialize nodes and manage network
-//! connections in a gossip protocol. It includes neighbor generation, connection
+//! connections. It includes neighbor generation, connection
 //! replacement, and configuration settings for IP and port management.
 use super::protocols::gossip_digest::GossipDigest;
 use rand::Rng;
@@ -12,8 +12,8 @@ use std::{
 
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
-///Extracts the IP address from a `TcpListener` socket and returned as a string
 
+///Extracts the IP address from a `TcpListener` socket and returned as a string
 pub fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
     let socket_address: SocketAddr = listener.local_addr()?;
     let string_socket_address: String = socket_address.to_string();
@@ -36,7 +36,7 @@ pub fn initilize_node_information(
     Ok((listener, node_information_for_gossip))
 }
 ///  Assing to each node the replicators
-
+///  this replicators are constants during the run.
 pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
     let mut replicators_map: HashMap<String, Vec<String>> = HashMap::new();
     for id_i32 in 1..=8 {
@@ -61,7 +61,8 @@ pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
     replicators_map
 }
 /// Generate a random neighbors for a node, they are diferent from
-/// the actual node
+/// the actual node. This is for Sampling Protocol, the neighbors changes
+/// each twenty seconds.
 pub fn generate_rand_neighbors(
     rng: &mut rand::prelude::ThreadRng,
     id: &Arc<String>,

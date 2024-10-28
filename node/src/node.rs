@@ -64,9 +64,15 @@ pub struct Node {
     replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
 }
 
-/// Creates new node from id. id must be positive and should not be the same as
-/// other node's id.
+
 impl Node {
+    /// Creates a new `Node` instance, attempting to connect to the specified port.
+    ///
+    /// # Arguments
+    /// * `id` - The id to generate the port number according to 8000 + id
+    ///
+    /// # Returns
+    /// Returns a Node initialize and functional with its neighbors and replicators
     pub fn new(id: String) -> Result<Self, Error> {
         if id.parse::<usize>().is_err() {
             return Err(Error::new(InvalidData, "Node id is not valid"));
@@ -176,7 +182,9 @@ impl Node {
     }
 
     /// Starts node, exchanges information with nodes and prints the information
-    /// about the node and the other nodes that it knows about
+    /// about the node and the other nodes that it knows about.
+    /// Changes the neighbors each twenty.
+    /// It is the central function.
     pub fn run(&self) -> io::Result<()> {
         self.start_heartbeat_increment()?;
         self.start_gossip()?;
@@ -333,11 +341,11 @@ impl Node {
         if size == 0 {
             return Ok(());
         }
-        // Es una conexión de cliente
+        // conexión de cliente
         if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
             Self::handle_client_connection(&mut stream, Arc::clone(replicator_nodes), frame, id)
         } else {
-            // Es una conexión de nodo
+            // conexión de nodo
             let message = String::from_utf8_lossy(&buffer[..size]);
             Self::handle_node_connection(&mut stream, gossip_digest, id, sender, &message)
         }
@@ -565,7 +573,7 @@ impl Node {
         }
     }
 
-    //para cuando toca insertar en el mismo nodo que recibe el insert, no pide el dato a otro nodo
+    //para cuando toca insertar en el mismo nodo que recibe el insert, no pide el dato a otro nodo ya que es si mismo
     fn handle_response_locally(query: &str, result_body: &mut Vec<u8>, table_type: i32) -> Frame {
         let modified_query = add_id_to_table_name(
             query,
@@ -771,7 +779,9 @@ impl Node {
 
         Ok(())
     }
-    /// Handle the input  exit to cut the execution
+    /// Handle the input exit to cut the execution
+    /// This is to stop current run without
+    /// closin the terminal.
     pub fn manage_input(&self) -> io::Result<()> {
         loop {
             let mut input = String::new();

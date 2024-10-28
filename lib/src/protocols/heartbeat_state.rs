@@ -1,3 +1,8 @@
+//! This module implements a Hear Beat State from a node
+//! to how much time it has been alive.
+//! It starts at zero.
+
+
 /// Information about whether the node is dead or alive
 /// Version is update every second. Generation should be different for each time
 /// the node is restarted.
@@ -8,6 +13,8 @@ pub struct HeartBeatState {
 }
 
 impl HeartBeatState {
+    /// Initialize a Heart Beat State with is generation and version both
+    /// at zero.
     pub fn new() -> Self {
         Self {
             generation: 0,

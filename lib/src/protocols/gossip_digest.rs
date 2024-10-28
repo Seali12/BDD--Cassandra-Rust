@@ -17,6 +17,10 @@ use super::heartbeat_state::HeartBeatState;
 use std::time::Instant;
 
 #[derive(Debug, PartialEq, Clone)]
+/// Data type representing an Gossip Digest statement from Gossip Protocol.
+///
+/// Where its attributes store the endpoint , heatbeat state and 
+/// the information from a node.
 pub struct GossipDigest {
     pub endpoint: String,
     pub heartbeat_state: HeartBeatState,
