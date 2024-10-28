@@ -1162,7 +1162,4 @@ mod tests {
             ]
         );
     }
-
-    #[test]
-    fn test_handle_query_select() {}
 }
