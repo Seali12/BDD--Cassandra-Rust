@@ -1,14 +1,1 @@
 flight_number,status,origin,destiny,date
-CC303,boarding,Canberra,New York,2024-10-28
-TT220,boarding,Tokyo,Los Angeles,2024-10-28
-CC303,boarding,Canberra,New York,2024-10-28
-TT220,boarding,Tokyo,Los Angeles,2024-10-28
-CC303,boarding,Canberra,New York,2024-10-28
-TT220,on time,Tokyo,Los Angeles,1945-01-09
-CC303,boarding,Canberra,New York,2024-10-28
-TT220,boarding,Tokyo,Los Angeles,2024-10-28
-XTF,on time,bolivia,peru,2024-10-18
-CC303,boarding,Canberra,New York,2024-10-28
-TT220,boarding,Tokyo,Los Angeles,2024-10-28
-CC303,boarding,Canberra,New York,2024-10-28
-TT220,boarding,Tokyo,Los Angeles,2024-10-28
