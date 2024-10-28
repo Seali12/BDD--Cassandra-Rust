@@ -16,7 +16,6 @@ use logic::state::State;
 use plane::Plane;
 use provide_carto::CartoMap;
 use std::io::Write;
-use std::ptr::addr_of_mut;
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
 
 pub enum List {
@@ -30,6 +29,7 @@ pub enum Provider {
     Geoportal,
     CartoMaps,
 }
+
 
 fn http_options() -> HttpOptions {
     HttpOptions {
@@ -86,15 +86,17 @@ impl Aplication {
 }
 
 fn list(ui: &mut Ui, aplication: &mut Aplication) {
-    static mut SHOW_INSERT_DIALOG: bool = false;
-    static mut NEW_FLIGHT: Option<NewFlight> = None;
-
-    unsafe {
-        if NEW_FLIGHT.is_none() {
-            NEW_FLIGHT = Some(NewFlight::default());
-        }
+    use std::cell::RefCell;
+    thread_local! {
+        static SHOW_INSERT_DIALOG: RefCell<bool> = RefCell::new(false);
+        static NEW_FLIGHT: RefCell<Option<NewFlight>> = RefCell::new(None);
     }
 
+    NEW_FLIGHT.with(|flight| {
+        if flight.borrow().is_none() {
+            *flight.borrow_mut() = Some(NewFlight::default());
+        }
+    });
     egui::Window::new("📝")
         .collapsible(false)
         .movable(true)
@@ -108,29 +110,37 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                         aplication.list = List::Airports;
                     }
                     if ui.button("New").clicked() {
-                        unsafe { SHOW_INSERT_DIALOG = true; }
+                        SHOW_INSERT_DIALOG.with(|show| {
+                            *show.borrow_mut() = true;
+                        });
                     }
                 });
             });
-            if let Some(new_flight) = unsafe { &mut *addr_of_mut!(NEW_FLIGHT) } {
-                if let Some(submitted_flight) = buttons::insert_flight_dialog(ui, unsafe { &mut *addr_of_mut!(SHOW_INSERT_DIALOG) }, new_flight) {
-                    let query = format!(
-                        "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) VALUES ('{}', '{}', '{}', '{}', '{}');",
-                        submitted_flight.flight_number,
-                        submitted_flight.status,
-                        submitted_flight.origin,
-                        submitted_flight.destiny,
-                        submitted_flight.date
-                    );
-                    if let Ok(mut stream) = TcpStream::connect("127.0.0.1:8999") {
-                        if let Err(e) = writeln!(stream, "{}", query) {
-                            eprintln!("Error sending query: {}", e);
+            NEW_FLIGHT.with(|flight| {
+                let mut flight = flight.borrow_mut();
+                if let Some(new_flight) = flight.as_mut() {
+                    SHOW_INSERT_DIALOG.with(|show| {
+                        let mut show = show.borrow_mut();
+                        if let Some(submitted_flight) = buttons::insert_flight_dialog(ui, &mut *show, new_flight) {
+                            let query = format!(
+                                "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) VALUES ('{}', '{}', '{}', '{}', '{}');",
+                                submitted_flight.flight_number,
+                                submitted_flight.status,
+                                submitted_flight.origin,
+                                submitted_flight.destiny,
+                                submitted_flight.date
+                            );
+                            if let Ok(mut stream) = TcpStream::connect("127.0.0.1:8999") {
+                                if let Err(e) = writeln!(stream, "{}", query) {
+                                    eprintln!("Error sending query: {}", e);
+                                }
+                            }
+                            // reseteamos el formulario
+                            *new_flight = NewFlight::default();
                         }
-                    }
-                    // reseteamos el formulario
-                    *new_flight = NewFlight::default();
+                    });
                 }
-            }
+            });
         });
 }
 
