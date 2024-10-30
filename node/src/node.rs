@@ -402,7 +402,7 @@ impl Node {
 
     fn handle_client_query(
         body: &[u8],
-        replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
+        rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
     ) -> io::Result<Frame> {
         let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
@@ -417,35 +417,31 @@ impl Node {
         if query.contains("SELECT") {
             let condition = extract_where_clause(&query);
             let values = extract_values_from_condition(&condition);
-            let result = Self::execute_select(&query, &values, &replicator_nodes, table_type);
+            let result = Self::execute_select(&query, &values, &rep_nodes, table_type);
             Ok(result?.0)
         } else if query.contains("INSERT") {
             let mut frame = Frame::new(OpCode::Error, b"Error executing insert".to_vec());
-            if let Ok(Some(frame_)) = Self::execute_insert(&query, &replicator_nodes, id, 0) {
+            if let Ok(Some(frame_)) = Self::execute_insert(&query, &rep_nodes, id, 0) {
                 //uno para la tabla de origin
                 frame = frame_
             }
-            Self::execute_insert(&query, &replicator_nodes, id, 1)?; //uno para la tabla de destiny
+            Self::execute_insert(&query, &rep_nodes, id, 1)?; //uno para la tabla de destiny
             Ok(frame)
         } else if query.contains("CREATE TABLE") {
             let frame = Self::execute_create(&query, id);
             Ok(frame)
         } else if query.contains("DELETE") {
             if !query.contains("WHERE") {
-                Self::clear_db(id, &query, &replicator_nodes)?;
+                return Self::clear_db(id, &query, &rep_nodes);
             }
             let mut frame = Frame::new(OpCode::Error, b"Error executing delete".to_vec());
             let condition = extract_where_clause(&query);
             let mut values = extract_values_from_condition(&condition);
-            Self::look_for_register(&query, &mut values, &replicator_nodes, table_type)?;
-            if let Ok(Some(frame_)) =
-                Self::execute_delete(&query, &replicator_nodes, id, &values, 0)
-            {
+            Self::look_for_register(&query, &mut values, &rep_nodes, table_type)?;
+            if let Ok(Some(frame_)) = Self::execute_delete(&query, &rep_nodes, id, &values, 0) {
                 frame = frame_
             }
-            if let Ok(Some(frame_)) =
-                Self::execute_delete(&query, &replicator_nodes, id, &values, 1)
-            {
+            if let Ok(Some(frame_)) = Self::execute_delete(&query, &rep_nodes, id, &values, 1) {
                 frame = frame_
             }
             Ok(frame)
@@ -497,6 +493,7 @@ impl Node {
         table_type: i32,
     ) -> io::Result<Option<Frame>> {
         let mut result_body = Vec::new();
+        let mut frame = Frame::new(OpCode::Error, b"Error executing delete".to_vec());
         match extract_values_insert(query, table_type) {
             Some(value) => {
                 let id_with_data = hashing(value);
@@ -506,30 +503,21 @@ impl Node {
                         io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                     })?
                     .clone();
-
                 result_body.extend_from_slice(&(5i32).to_be_bytes());
-                if &id_with_data.to_string() == id {
-                    let frame = Self::handle_response_locally(query, &mut result_body, table_type); // caso de que se debe insertar el nodo en el mismo id que el hash genera
-                    Self::replicate_insert(
-                        query,
-                        replicators,
-                        &id_with_data.to_string(),
-                        table_type,
-                    )?;
-                    return Ok(Some(frame));
-                }
-                println!("ID QUE DIO EL HASH: {}", id_with_data);
-                let buffer =
-                    Self::send_query_to_node(id_with_data, query, &replicators, 0, table_type);
-                let frame_response = Self::handle_response(&buffer, &mut result_body);
-
-                Self::replicate_insert(query, replicators, &id_with_data.to_string(), table_type)?;
-                return Ok(Some(frame_response));
+                frame = Self::manage_query_exe(
+                    id_with_data,
+                    id,
+                    query,
+                    &mut result_body,
+                    table_type,
+                    &replicators,
+                )?
+                .expect("No Valid Frame, return None");
             }
             None => println!("No values found"),
         }
         result_body.extend_from_slice(&(1i32).to_be_bytes()); // kind 1 (void)
-        Ok(Some(Frame::new(OpCode::Result, result_body)))
+        Ok(Some(frame))
     }
 
     fn execute_create(query: &str, id: &String) -> Frame {
@@ -582,59 +570,17 @@ impl Node {
                 .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
                 .clone();
             result_body.extend_from_slice(&(5i32).to_be_bytes());
-            if &id_with_data.to_string() == id {
-                frame = Self::handle_response_locally(query, &mut result_body, table_type);
-                Self::replicate_delete(
-                    query,
-                    replicators.clone(),
-                    &id_with_data.to_string(),
-                    table_type,
-                )?;
-            } else {
-                println!("ID QUE DIO EL HASH: {}", id_with_data);
-                let buffer =
-                    Self::send_query_to_node(id_with_data, query, &replicators, 0, table_type);
-                frame = Self::handle_response(&buffer, &mut result_body);
-                Self::replicate_delete(
-                    query,
-                    replicators.clone(),
-                    &id_with_data.to_string(),
-                    table_type,
-                )?;
-            }
+            frame = Self::manage_query_exe(
+                id_with_data,
+                id,
+                query,
+                &mut result_body,
+                table_type,
+                &replicators,
+            )?
+            .expect("No Valid Frame, return None");
         }
         Ok(Some(frame))
-    }
-
-    fn replicate_delete(
-        query: &str,
-        replicator_nodes: HashMap<String, Vec<String>>,
-        id: &str,
-        table_type: i32,
-    ) -> io::Result<()> {
-        for (node_id, replicators_id) in replicator_nodes {
-            if node_id == id {
-                for replicator in replicators_id {
-                    let address = format!(
-                        "{}:{}",
-                        BASE_IP_ADDRESS,
-                        BASE_PORT + replicator.parse::<usize>().unwrap_or(0)
-                    );
-                    match TcpStream::connect(address) {
-                        Ok(mut stream) => {
-                            let message =
-                                format!("{},{},REPLICATE,{},{}", id, 0, query, table_type);
-                            stream.write_all(message.as_bytes())?;
-                        }
-                        Err(e) => {
-                            println!("Failed to connect to replicator Node {}: {}", replicator, e);
-                        }
-                    }
-                }
-                break;
-            }
-        }
-        Ok(())
     }
 
     fn send_query_to_node(
@@ -902,10 +848,9 @@ impl Node {
     }
 
     // *** FUNCIONES READ REPAIR Y PASAJE DE DATOS ***
-
-    fn replicate_insert(
+    fn replicate_query(
         query: &str,
-        replicator_nodes: HashMap<String, Vec<String>>,
+        replicator_nodes: &HashMap<String, Vec<String>>,
         id: &str,
         table_type: i32,
     ) -> io::Result<()> {
@@ -1151,39 +1096,23 @@ impl Node {
         query: &str,
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) -> io::Result<Frame> {
-        let mut frame = Frame::new(OpCode::Error, b"Error executing delete".to_vec());
-        let mut result_body = Vec::new();
+        let result_body = &mut Vec::new();
+        result_body.extend_from_slice(&(5i32).to_be_bytes());
+        let frame = Frame::new(OpCode::Result, result_body.to_vec());
         let replicators = replicator_nodes
             .lock()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
             .clone();
 
         let mut handle_node = |node_id: usize, table_type: i32| -> io::Result<()> {
-            if &node_id.to_string() == id {
-                frame = Self::handle_response_locally(query, &mut result_body, table_type);
-                Self::replicate_delete(
-                    query,
-                    replicators.clone(),
-                    &node_id.to_string(),
-                    table_type,
-                )?;
-            } else {
-                let buffer = Self::send_query_to_node(node_id, query, &replicators, 0, table_type);
-                frame = Self::handle_response(&buffer, &mut result_body);
-                Self::replicate_delete(
-                    query,
-                    replicators.clone(),
-                    &node_id.to_string(),
-                    table_type,
-                )?;
-            }
+            Self::manage_query_exe(node_id, id, query, result_body, table_type, &replicators)?
+                .expect("No Valid Frame, return None");
             Ok(())
         };
         for node_id in 1..=8 {
             handle_node(node_id, 0)?; // table origin
             handle_node(node_id, 1)?; // table destiny
         }
-        result_body.extend_from_slice(&(7i32).to_be_bytes());
         Ok(frame)
     }
 
@@ -1208,6 +1137,26 @@ impl Node {
             values.push(date.clone());
         }
         Ok(())
+    }
+
+    fn manage_query_exe(
+        id_with_data: usize,
+        id: &String,
+        query: &str,
+        result_body: &mut Vec<u8>,
+        table_type: i32,
+        replicators: &HashMap<String, Vec<String>>,
+    ) -> io::Result<Option<Frame>> {
+        if &id_with_data.to_string() == id {
+            let frame = Self::handle_response_locally(query, result_body, table_type); // caso de que se debe insertar el nodo en el mismo id que el hash genera
+            Self::replicate_query(query, replicators, &id_with_data.to_string(), table_type)?;
+            return Ok(Some(frame));
+        }
+        println!("ID QUE DIO EL HASH: {}", id_with_data);
+        let buffer = Self::send_query_to_node(id_with_data, query, replicators, 0, table_type);
+        let frame_response = Self::handle_response(&buffer, result_body);
+        Self::replicate_query(query, replicators, &id_with_data.to_string(), table_type)?;
+        Ok(Some(frame_response))
     }
 }
 
