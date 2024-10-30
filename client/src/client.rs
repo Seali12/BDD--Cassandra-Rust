@@ -5,6 +5,7 @@ use lib::cql::errors::ErrorCql;
 use lib::protocols::native_protocol::{Frame, OpCode};
 
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
+use std::net::TcpListener;
 use std::{
     convert::TryInto,
     io::{self, BufRead, BufReader, Write},
@@ -19,13 +20,12 @@ use std::{
 
 const BASE_PORT: u16 = 8000;
 const LOCALHOST: &str = "127.0.0.1";
-
 /// A struct representing a `Client` that manages a TCP connection with a
 /// specified node, including reading and sending commands to other nodes.
-/// the TCPStream is for send messages, reader is for reading messages 
+/// the TCPStream is for send messages, reader is for reading messages
 /// current_node is the Identificator of the actual node
 /// and a list of nodes available
-struct Client {
+pub struct Client {
     /// The TCP stream for sending messages.
     stream: Mutex<TcpStream>,
     /// A buffered reader for reading messages.
@@ -37,7 +37,7 @@ struct Client {
 }
 
 impl Client {
-     /// Creates a new `Client` instance, attempting to connect to the specified port.
+    /// Creates a new `Client` instance, attempting to connect to the specified port.
     ///
     /// # Arguments
     /// * `port` - The port number to connect to.
@@ -45,7 +45,7 @@ impl Client {
     /// # Returns
     /// Returns a `Result` with an `Arc` to the `Client` instance if the connection is successful,
     /// or an `io::Error` if the connection fails.
-    fn new(port: u16) -> io::Result<Arc<Self>> {
+    pub fn new(port: u16) -> io::Result<Arc<Self>> {
         let address: String = format!("{}:{}", LOCALHOST, port);
         let stream: TcpStream = TcpStream::connect(address)?;
         let reader: BufReader<TcpStream> = BufReader::new(stream.try_clone()?);
@@ -98,14 +98,17 @@ impl Client {
 
             match TcpStream::connect_timeout(
                 &address.parse().map_err(|e| {
-                    io::Error::new(io::ErrorKind::Other, format!("Address parse error: {:?}", e))
+                    io::Error::new(
+                        io::ErrorKind::Other,
+                        format!("Address parse error: {:?}", e),
+                    )
                 })?,
                 Duration::from_secs(5),
             ) {
                 Ok(new_stream) => {
                     println!("Successfully connected to node {} at port {}", node, port);
                     self.reconnect_node(node, port, reconnected, new_stream)?;
-                    return Ok(());  // Retornamos inmediatamente al encontrar un nodo disponible
+                    return Ok(()); // Retornamos inmediatamente al encontrar un nodo disponible
                 }
                 Err(e) => {
                     println!("Failed to connect to node {} at port {}: {}", node, port, e);
@@ -138,8 +141,9 @@ impl Client {
         println!("Connection lost. Attempting to reconnect...");
         self.reconnect()
     }
-
-    fn manage_reading(
+    /// Spawns a new thread to handle reading data from the client connection.
+    /// If the node dies it handle the connection to a new available node.
+    pub fn manage_reading(
         &self,
         recv_client: Arc<Self>,
         tx: Sender<()>,
@@ -181,8 +185,8 @@ impl Client {
             Ok(())
         })
     }
-
-    fn send_command(send_client: &Arc<Self>, input: &str) -> io::Result<()> {
+    /// Process a query and send it to the node
+    pub fn send_command(send_client: &Arc<Self>, input: &str) -> io::Result<()> {
         let mut stream: MutexGuard<'_, TcpStream> = send_client
             .stream
             .lock()
@@ -192,49 +196,45 @@ impl Client {
 
         Ok(())
     }
-
-    fn manage_command_sending(send_client: Arc<Self>) -> JoinHandle<Result<(), io::Error>> {
-        thread::spawn(move || -> io::Result<()> {
-            let stdin: io::Stdin = io::stdin();
-            let mut stdin_reader: io::StdinLock<'_> = stdin.lock();
-
-            loop {
-                let input: String = read_input(&mut stdin_reader)?;
-
-                if input == "x" {
-                    break;
-                }
-                if let Err(e) = Self::send_command(&send_client, &input) {
-                    if handle_send_error(&send_client, e)? {
-                        break;
-                    }
-                }
-            }
-            Ok(())
-        })
-    }
 }
-
-
-/// Connects to the specified node on the given `port`.
-/// Sends a STARTUP message to initiate the connection.
-/// Spawns two threads:
-///     - A thread to handle and process responses from the node.
-///     - A thread to manage sending queries to the node.
-/// Waits for the receiver thread to finish before closing the connection.
-
+/// Creates a client instance connected to the specified server port and
+/// starts several threads for managing different tasks:
+/// - It sends an initial startup command to the server.
+/// - It listens for incoming queries from the user interface on port 8999.
+/// - It sets up a thread to handle reading responses from the server.
+/// - It sets up separate threads to manage commands from the user interface and from standard input (stdin).
+///
+/// Once all tasks are set up, it manages the closure of these threads gracefully.
+///
 pub fn client_run(port: u16) -> io::Result<()> {
     let client: Arc<Client> = Client::new(port)?;
     println!("Connected to server at {}:{}", LOCALHOST, port);
     send_startup(&client.stream)?;
     let (tx, rx) = channel();
 
+    // TCP listener para recibir queries desde la UI (puerto 8999)
+    let listener = TcpListener::bind("127.0.0.1:8999")?;
+    println!("Listening for queries from UI on port 8999");
+
     let recv_client: Arc<Client> = Arc::clone(&client);
     let recv_handle: JoinHandle<Result<(), io::Error>> = client.manage_reading(recv_client, tx);
-    let send_client: Arc<Client> = Arc::clone(&client);
-    let send_handle: JoinHandle<Result<(), io::Error>> =
-        Client::manage_command_sending(send_client);
 
+    // Thread para leer del socket TCP
+    let socket_handle = manage_command_sending_from_ui(&client, listener);
+
+    // Thread para leer de stdin
+    let stdin_handle = manage_command_sending(client);
+
+    handle_close_connection(rx, recv_handle, socket_handle, stdin_handle)?;
+    Ok(())
+}
+
+fn handle_close_connection(
+    rx: std::sync::mpsc::Receiver<()>,
+    recv_handle: JoinHandle<Result<(), io::Error>>,
+    socket_handle: JoinHandle<Result<(), io::Error>>,
+    stdin_handle: JoinHandle<Result<(), io::Error>>,
+) -> Result<(), io::Error> {
     rx.recv().map_err(|e| {
         io::Error::new(
             io::ErrorKind::Other,
@@ -249,16 +249,89 @@ pub fn client_run(port: u16) -> io::Result<()> {
     })? {
         eprintln!("Error in receive thread: {}", e);
     }
-    if let Err(e) = send_handle.join().map_err(|e| {
+
+    if let Err(e) = socket_handle.join().map_err(|e| {
         io::Error::new(
             io::ErrorKind::Other,
-            format!("Error in sender handler: {:?}", e),
+            format!("Error in socket handler: {:?}", e),
         )
     })? {
-        eprintln!("Error in send thread: {}", e);
+        eprintln!("Error in socket thread: {}", e);
+    }
+
+    if let Err(e) = stdin_handle.join().map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::Other,
+            format!("Error in stdin handler: {:?}", e),
+        )
+    })? {
+        eprintln!("Error in stdin thread: {}", e);
     }
     println!("Connection closed");
     Ok(())
+}
+fn manage_command_sending_from_ui(
+    client: &Arc<Client>,
+    listener: TcpListener,
+) -> JoinHandle<Result<(), io::Error>> {
+    let send_client_socket: Arc<Client> = Arc::clone(client);
+    thread::spawn(move || -> io::Result<()> {
+        for stream in listener.incoming() {
+            match stream {
+                Ok(stream) => {
+                    let mut reader = BufReader::new(stream);
+                    let mut query = String::new();
+                    reader.read_line(&mut query)?;
+
+                    if query.ends_with('\n') {
+                        query.pop();
+                    }
+
+                    println!("Received query from UI: {}", query);
+
+                    if query.to_lowercase() == "x" {
+                        break;
+                    }
+
+                    if let Err(e) = Client::send_command(&send_client_socket, &query) {
+                        if handle_send_error(&send_client_socket, e)? {
+                            break;
+                        }
+                    }
+                }
+                Err(e) => {
+                    eprintln!("Error accepting connection: {}", e);
+                    continue;
+                }
+            }
+        }
+        Ok(())
+    })
+}
+
+fn manage_command_sending(client: Arc<Client>) -> JoinHandle<Result<(), io::Error>> {
+    let send_client_stdin: Arc<Client> = Arc::clone(&client);
+    let stdin_handle: JoinHandle<Result<(), io::Error>> =
+        thread::spawn(move || -> io::Result<()> {
+            let stdin: io::Stdin = io::stdin();
+            let mut stdin_reader: io::StdinLock<'_> = stdin.lock();
+
+            loop {
+                let input: String = read_input(&mut stdin_reader)?;
+
+                if input.to_lowercase() == "x" {
+                    break;
+                }
+
+                if let Err(e) = Client::send_command(&send_client_stdin, &input) {
+                    if handle_send_error(&send_client_stdin, e)? {
+                        break;
+                    }
+                }
+            }
+            Ok(())
+        });
+    stdin_handle
 }
 
 fn handle_send_error(send_client: &Arc<Client>, error: io::Error) -> io::Result<bool> {
@@ -289,7 +362,7 @@ fn read_input(stdin_reader: &mut io::StdinLock) -> io::Result<String> {
     Ok(input.trim().to_string())
 }
 
-
+/// Envia el startup arbitrariamente cuando se inicia una conexion
 fn send_startup(stream: &Mutex<TcpStream>) -> io::Result<()> {
     let mut body: Vec<u8> = Vec::new();
 

@@ -4,7 +4,6 @@
 //! The created table includes primary keys, clustering keys, and is assigned unique identifiers
 //! for each node in a distributed system.
 
-
 use crate::cql::errors::{ErrorCql, GenericResult};
 use crate::utils_node::initialize_replicators;
 use std::collections::HashMap;
@@ -14,13 +13,15 @@ use std::io::Write;
 use std::path::Path;
 
 type ColumnParseResult = (Vec<Column>, Vec<String>, Vec<String>, Vec<String>);
-
 /// Represents a column in the table schema.
 #[derive(Debug)]
 pub struct Column {
+    /// Column name
     name: String,
+    /// Columna type(String, bool, etc)
     _column_type: String,
 }
+
 /// Represents a `CREATE TABLE` query parsed from a CQL statement.
 /// This struct includes the table path, name, columns, partition keys, and clustering keys.
 #[derive(Debug)]

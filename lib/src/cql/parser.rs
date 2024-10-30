@@ -12,7 +12,7 @@ use crate::cql::insert_query::InsertCql;
 use crate::cql::select_query::SelectCql;
 use crate::cql::update_query::UpdateCql;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fs::{self};
 use std::path::Path;
@@ -20,7 +20,7 @@ use std::path::Path;
 use super::create_table_query;
 
 #[derive(Debug)]
-/// Enum that represent a kinf of Sql query. It contain the available querys
+/// Enum that represent a kinf of Cql query. It contain the available querys
 pub enum QueryCql {
     Select(SelectCql),
     Update(UpdateCql),
@@ -369,7 +369,7 @@ pub fn parse_set_clause(set: &[String]) -> GenericResult<Vec<(String, String)>> 
 }
 /// Modifies a CQL query by appending an ID to the table name based .
 /// searches for a table name keyword ("table") in the query string, and when found,
-/// it either appends or modifies the table name with the provided IDs (`id_table` and `id_folder`) 
+/// it either appends or modifies the table name with the provided IDs (`id_table` and `id_folder`)
 /// based on the specified `table_type`.
 pub fn add_id_to_table_name(
     query: &str,
@@ -497,7 +497,7 @@ pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
 
     values
 }
-//takes a string representing CSV data and splits it into 
+//takes a string representing CSV data and splits it into
 /// headers and rows. Each line is split by commas, and the last row is removed
 pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     let lines: Vec<&str> = data.split('\n').collect();
@@ -511,7 +511,7 @@ pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     rows.pop();
     (headers, rows)
 }
-/// extracts the table name from a query, retrieves its partition keys 
+/// extracts the table name from a query, retrieves its partition keys
 /// from metadata, and extracts the corresponding values based on the columns in the query
 pub fn extract_values_insert(query: &str, table_type: i32) -> Option<String> {
     let table_name = extract_table_name(query)?; // nombre de la tabla, osea lo que esta despues del INTO
@@ -591,6 +591,53 @@ fn extract_columns_from_query(query: &str) -> Option<Vec<String>> {
             .map(|c| c.trim().to_string())
             .collect(),
     )
+}
+
+pub fn extract_unique_column_values(
+    csv_data: &str,
+    column_name: &str,
+) -> HashSet<(String, String)> {
+    let mut unique_values = HashSet::new();
+    let mut lines = csv_data.lines();
+    let headers = lines.next().unwrap_or("").split(',').collect::<Vec<&str>>();
+
+    let column_index = headers.iter().position(|&header| header == column_name);
+    let date_index = headers.iter().position(|&header| header == "date");
+
+    if let (Some(index), Some(date_idx)) = (column_index, date_index) {
+        for line in lines {
+            let values: Vec<&str> = line.split(',').collect();
+            if let (Some(value), Some(date)) = (values.get(index), values.get(date_idx)) {
+                unique_values.insert((value.to_string(), date.to_string()));
+            }
+        }
+    }
+    unique_values
+}
+
+pub fn delete_to_select(delete_query: &str) -> String {
+    if !delete_query
+        .trim_start()
+        .to_uppercase()
+        .starts_with("DELETE")
+    {
+        return delete_query.to_string();
+    }
+    if let Some(from_part) = delete_query.to_uppercase().find("FROM") {
+        let after_from = &delete_query[from_part..];
+        format!("SELECT * {}", after_from)
+    } else {
+        delete_query.to_string() // Retornar original si no encuentra FROM
+    }
+}
+
+pub fn clear_data(input: &str) -> String {
+    let start = input
+        .find("flight_number,status,origin,destiny,date")
+        .unwrap_or_default();
+    let mut result = input[start..].to_string();
+    result = result.replace('\0', "");
+    result
 }
 
 // UNIT TESTS
