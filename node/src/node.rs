@@ -32,9 +32,9 @@ use lib::utils_node::{
 use lib::{
     cql::execute::execute_query,
     cql::parser::{
-        add_id_to_table_name, clear_data, delete_to_select, extract_unique_column_values,
+        add_id_to_table_name, clear_data, extract_unique_column_values,
         extract_values_from_condition, extract_values_insert, extract_where_clause, parser,
-        prepare_query_for_parser,
+        prepare_query_for_parser, query_to_select,
     },
 };
 use rand::Rng;
@@ -445,6 +445,19 @@ impl Node {
                 frame = frame_
             }
             Ok(frame)
+        } else if query.contains("UPDATE") {
+            let mut frame = Frame::new(OpCode::Error, b"Error executing insert".to_vec());
+            let condition = extract_where_clause(&query);
+            let mut values = extract_values_from_condition(&condition);
+            Self::look_for_register(&query, &mut values, &rep_nodes, table_type)?;
+
+            println!("VALUES AFTER SEL{:?}", values);
+
+            if let Ok(Some(frame_)) = Self::execute_update(&query, &rep_nodes, id, &values, 0) {
+                frame = frame_
+            }
+            Self::execute_update(&query, &rep_nodes, id, &values, 1)?; //uno para la tabla de destiny
+            Ok(frame)
         } else {
             return Ok(handle_error("Consulta no soportada"));
         }
@@ -549,6 +562,41 @@ impl Node {
         values: &[String],
         table_type: i32,
     ) -> io::Result<Option<Frame>> {
+        Self::execute_changes(
+            query,
+            replicator_nodes,
+            id,
+            values,
+            table_type,
+            b"Error executing delete",
+        )
+    }
+
+    fn execute_update(
+        query: &str,
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: &String,
+        values: &[String],
+        table_type: i32,
+    ) -> io::Result<Option<Frame>> {
+        Self::execute_changes(
+            query,
+            replicator_nodes,
+            id,
+            values,
+            table_type,
+            b"Error executing update",
+        )
+    }
+
+    fn execute_changes(
+        query: &str,
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: &String,
+        values: &[String],
+        table_type: i32,
+        error_msg: &[u8],
+    ) -> io::Result<Option<Frame>> {
         let mut result_body = Vec::new();
         let mut combined_values = Vec::new();
         let mut processed_nodes = HashSet::new();
@@ -559,7 +607,7 @@ impl Node {
                 combined_values.push(combined);
             }
         }
-        let mut frame = Frame::new(OpCode::Error, b"Error executing delete".to_vec());
+        let mut frame = Frame::new(OpCode::Error, error_msg.to_vec());
         for value in combined_values {
             let id_with_data = hashing(value);
             if !processed_nodes.insert(id_with_data) {
@@ -1122,10 +1170,13 @@ impl Node {
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
     ) -> Result<(), Error> {
-        let query_select = delete_to_select(query);
+        let query_select = query_to_select(query);
+        println!("QUERY_SELECT: {}", query_select);
         let select_result_frame =
             Self::execute_select(&query_select, &*values, replicator_nodes, table_type);
         let result_str = clear_data(&select_result_frame?.1);
+
+        println!("RESULT SEL: {}", result_str);
 
         let values_hash = if query.contains("origin") {
             extract_unique_column_values(&result_str, "destiny")

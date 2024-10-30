@@ -615,20 +615,28 @@ pub fn extract_unique_column_values(
     unique_values
 }
 
-pub fn delete_to_select(delete_query: &str) -> String {
-    if !delete_query
-        .trim_start()
-        .to_uppercase()
-        .starts_with("DELETE")
-    {
-        return delete_query.to_string();
+pub fn query_to_select(query: &str) -> String {
+    let trimmed_query = query.trim_start().to_uppercase();
+    if trimmed_query.starts_with("DELETE") {
+        if let Some(from_part) = trimmed_query.find("FROM") {
+            let after_from = &query[from_part..];
+            return format!("SELECT * {}", after_from);
+        }
     }
-    if let Some(from_part) = delete_query.to_uppercase().find("FROM") {
-        let after_from = &delete_query[from_part..];
-        format!("SELECT * {}", after_from)
-    } else {
-        delete_query.to_string() // Retornar original si no encuentra FROM
+    // Handle UPDATE queries
+    else if trimmed_query.starts_with("UPDATE") {
+        if let Some(set_part) = trimmed_query.find("SET") {
+            let table_name_end = set_part; // The end index of 'SET'
+            let table_name = &query[7..table_name_end].trim(); // 'UPDATE ' is 7 chars long
+            if let Some(where_part) = trimmed_query.find("WHERE") {
+                let where_clause = &query[where_part..];
+                return format!("SELECT * FROM {} {}", table_name, where_clause);
+            } else {
+                return query.to_string();
+            }
+        }
     }
+    query.to_string()
 }
 
 pub fn clear_data(input: &str) -> String {
