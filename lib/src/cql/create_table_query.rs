@@ -1,4 +1,3 @@
-
 //! Representation of the CQL `CREATE TABLE` command.
 //! This module provides functionality to parse the `CREATE TABLE` query,
 //! verify table existence, and create the table along with its metadata if it doesn't already exist.

@@ -47,11 +47,11 @@ impl TryFrom<u8> for OpCode {
 /// it has the version, flags stream length and the body also.
 #[derive(Debug)]
 pub struct Frame {
-    version: u8,
-    flags: u8,
-    stream: i16,
+    pub version: u8,
+    pub flags: u8,
+    pub stream: i16,
     pub opcode: OpCode,
-    length: i32,
+    pub length: i32,
     pub body: Vec<u8>,
 }
 

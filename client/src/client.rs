@@ -98,12 +98,10 @@ impl Client {
 
             match TcpStream::connect_timeout(
                 &address.parse().map_err(|e| {
-
                     io::Error::new(
                         io::ErrorKind::Other,
                         format!("Address parse error: {:?}", e),
                     )
-
                 })?,
                 Duration::from_secs(5),
             ) {
@@ -111,7 +109,6 @@ impl Client {
                     println!("Successfully connected to node {} at port {}", node, port);
                     self.reconnect_node(node, port, reconnected, new_stream)?;
                     return Ok(()); // Retornamos inmediatamente al encontrar un nodo disponible
-
                 }
                 Err(e) => {
                     println!("Failed to connect to node {} at port {}: {}", node, port, e);
@@ -199,7 +196,6 @@ impl Client {
 
         Ok(())
     }
-
 }
 /// Creates a client instance connected to the specified server port and
 /// starts several threads for managing different tasks:
@@ -223,10 +219,8 @@ pub fn client_run(port: u16) -> io::Result<()> {
     let recv_client: Arc<Client> = Arc::clone(&client);
     let recv_handle: JoinHandle<Result<(), io::Error>> = client.manage_reading(recv_client, tx);
 
-
     // Thread para leer del socket TCP
     let socket_handle = manage_command_sending_from_ui(&client, listener);
-
 
     // Thread para leer de stdin
     let stdin_handle = manage_command_sending(client);
@@ -256,7 +250,6 @@ fn handle_close_connection(
         eprintln!("Error in receive thread: {}", e);
     }
 
-
     if let Err(e) = socket_handle.join().map_err(|e| {
 
         io::Error::new(
@@ -265,6 +258,15 @@ fn handle_close_connection(
         )
     })? {
         eprintln!("Error in socket thread: {}", e);
+    }
+
+    if let Err(e) = stdin_handle.join().map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::Other,
+            format!("Error in stdin handler: {:?}", e),
+        )
+    })? {
+        eprintln!("Error in stdin thread: {}", e);
     }
 
 

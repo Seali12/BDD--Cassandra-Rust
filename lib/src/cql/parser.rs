@@ -12,7 +12,7 @@ use crate::cql::insert_query::InsertCql;
 use crate::cql::select_query::SelectCql;
 use crate::cql::update_query::UpdateCql;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fs::{self};
 use std::path::Path;
@@ -62,7 +62,6 @@ fn add_spaces_around_operators(input: &str) -> GenericResult<String> {
 
 fn parse_create(query: &mut [String]) -> GenericResult<CreateTableCql> {
     let query_str = &query[2];
-    println!("query_str: {}", query_str);
     create_table_query::parse_create_table(query_str)
 }
 
@@ -120,7 +119,6 @@ fn parse_order_by(query_parts: &mut [String]) -> GenericResult<Option<Vec<(Strin
 
 fn parse_path(path: &mut String, right: &mut [String], type_q: &str) {
     path.push('/'); // Añado una / por si la tabla no viene con / al final en la ruta
-
     if type_q == "select" || type_q == "delete" {
         //leo la parte del from, osea el nombre del arch
         let from_clause = right[0].split("WHERE").collect::<Vec<&str>>()[0]
@@ -526,7 +524,7 @@ pub fn extract_values_insert(query: &str, table_type: i32) -> Option<String> {
         .map(|key| column_value_map.get(key).cloned())
         .collect::<Option<Vec<String>>>()?;
 
-    // unimos los valores con "/", ver si esta bien esto
+    // unimos los valores con "/"
     Some(partition_values.join("/"))
 }
 
@@ -593,6 +591,61 @@ fn extract_columns_from_query(query: &str) -> Option<Vec<String>> {
             .map(|c| c.trim().to_string())
             .collect(),
     )
+}
+
+pub fn extract_unique_column_values(
+    csv_data: &str,
+    column_name: &str,
+) -> HashSet<(String, String)> {
+    let mut unique_values = HashSet::new();
+    let mut lines = csv_data.lines();
+    let headers = lines.next().unwrap_or("").split(',').collect::<Vec<&str>>();
+
+    let column_index = headers.iter().position(|&header| header == column_name);
+    let date_index = headers.iter().position(|&header| header == "date");
+
+    if let (Some(index), Some(date_idx)) = (column_index, date_index) {
+        for line in lines {
+            let values: Vec<&str> = line.split(',').collect();
+            if let (Some(value), Some(date)) = (values.get(index), values.get(date_idx)) {
+                unique_values.insert((value.to_string(), date.to_string()));
+            }
+        }
+    }
+    unique_values
+}
+
+pub fn query_to_select(query: &str) -> String {
+    let trimmed_query = query.trim_start().to_uppercase();
+    if trimmed_query.starts_with("DELETE") {
+        if let Some(from_part) = trimmed_query.find("FROM") {
+            let after_from = &query[from_part..];
+            return format!("SELECT * {}", after_from);
+        }
+    }
+    // Handle UPDATE queries
+    else if trimmed_query.starts_with("UPDATE") {
+        if let Some(set_part) = trimmed_query.find("SET") {
+            let table_name_end = set_part; // The end index of 'SET'
+            let table_name = &query[7..table_name_end].trim(); // 'UPDATE ' is 7 chars long
+            if let Some(where_part) = trimmed_query.find("WHERE") {
+                let where_clause = &query[where_part..];
+                return format!("SELECT * FROM {} {}", table_name, where_clause);
+            } else {
+                return query.to_string();
+            }
+        }
+    }
+    query.to_string()
+}
+
+pub fn clear_data(input: &str) -> String {
+    let start = input
+        .find("flight_number,status,origin,destiny,date")
+        .unwrap_or_default();
+    let mut result = input[start..].to_string();
+    result = result.replace('\0', "");
+    result
 }
 
 // UNIT TESTS
