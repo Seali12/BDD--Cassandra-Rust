@@ -1,1 +1,5 @@
 flight_number,status,origin,destiny,date
+DD404,delayed,Dublin,Paris,2024-10-28
+FF606,canceled,Frankfurt,Sydney,2024-10-28
+SS119,landed,Gran Canaria,Seoul,2024-10-28
+ZZ826,landed,Zurich,San Francisco,2024-10-28

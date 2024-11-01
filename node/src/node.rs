@@ -400,7 +400,7 @@ impl Node {
         Ok(())
     }
 
-    fn handle_client_query(
+    pub fn handle_client_query(
         body: &[u8],
         rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
@@ -450,8 +450,6 @@ impl Node {
             let condition = extract_where_clause(&query);
             let mut values = extract_values_from_condition(&condition);
             Self::look_for_register(&query, &mut values, &rep_nodes, table_type)?;
-
-            println!("VALUES AFTER SEL{:?}", values);
 
             if let Ok(Some(frame_)) = Self::execute_update(&query, &rep_nodes, id, &values, 0) {
                 frame = frame_
@@ -675,13 +673,13 @@ impl Node {
     }
 
     //para cuando toca insertar en el mismo nodo que recibe el insert, no pide el dato a otro nodo ya que es si mismo
-    fn handle_response_locally(query: &str, result_body: &mut Vec<u8>, table_type: i32) -> Frame {
-        let modified_query = add_id_to_table_name(
-            query,
-            &std::env::args().nth(1).unwrap_or("".to_string()),
-            &std::env::args().nth(1).unwrap_or("".to_string()),
-            table_type,
-        );
+    fn handle_response_locally(
+        query: &str,
+        result_body: &mut Vec<u8>,
+        table_type: i32,
+        id: &String,
+    ) -> Frame {
+        let modified_query = add_id_to_table_name(query, id, id, table_type);
         let mut query_parts = prepare_query_for_parser(&modified_query);
         match parser(&mut query_parts) {
             Ok(parsed_query) => match execute_query(parsed_query) {
@@ -1139,7 +1137,7 @@ impl Node {
         Ok(())
     }
 
-    fn clear_db(
+    pub fn clear_db(
         id: &String,
         query: &str,
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
@@ -1171,12 +1169,9 @@ impl Node {
         table_type: i32,
     ) -> Result<(), Error> {
         let query_select = query_to_select(query);
-        println!("QUERY_SELECT: {}", query_select);
         let select_result_frame =
             Self::execute_select(&query_select, &*values, replicator_nodes, table_type);
         let result_str = clear_data(&select_result_frame?.1);
-
-        println!("RESULT SEL: {}", result_str);
 
         let values_hash = if query.contains("origin") {
             extract_unique_column_values(&result_str, "destiny")
@@ -1199,7 +1194,8 @@ impl Node {
         replicators: &HashMap<String, Vec<String>>,
     ) -> io::Result<Option<Frame>> {
         if &id_with_data.to_string() == id {
-            let frame = Self::handle_response_locally(query, result_body, table_type); // caso de que se debe insertar el nodo en el mismo id que el hash genera
+            let frame = Self::handle_response_locally(query, result_body, table_type, id); // caso de que se debe insertar el nodo en el mismo id que el hash genera
+
             Self::replicate_query(query, replicators, &id_with_data.to_string(), table_type)?;
             return Ok(Some(frame));
         }

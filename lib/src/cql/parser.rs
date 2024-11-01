@@ -62,7 +62,6 @@ fn add_spaces_around_operators(input: &str) -> GenericResult<String> {
 
 fn parse_create(query: &mut [String]) -> GenericResult<CreateTableCql> {
     let query_str = &query[2];
-    println!("query_str: {}", query_str);
     create_table_query::parse_create_table(query_str)
 }
 
@@ -120,7 +119,6 @@ fn parse_order_by(query_parts: &mut [String]) -> GenericResult<Option<Vec<(Strin
 
 fn parse_path(path: &mut String, right: &mut [String], type_q: &str) {
     path.push('/'); // Añado una / por si la tabla no viene con / al final en la ruta
-
     if type_q == "select" || type_q == "delete" {
         //leo la parte del from, osea el nombre del arch
         let from_clause = right[0].split("WHERE").collect::<Vec<&str>>()[0]
@@ -525,7 +523,7 @@ pub fn extract_values_insert(query: &str, table_type: i32) -> Option<String> {
         .map(|key| column_value_map.get(key).cloned())
         .collect::<Option<Vec<String>>>()?;
 
-    // unimos los valores con "/", ver si esta bien esto
+    // unimos los valores con "/"
     Some(partition_values.join("/"))
 }
 
