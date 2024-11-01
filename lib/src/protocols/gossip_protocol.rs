@@ -363,7 +363,6 @@ mod tests {
 
         let result: Result<(), io::Error> =
             handle_ack2_message(&gossip_digest, "1", "0", outdated_nodes);
-
         assert!(result.is_ok());
 
         (gossip_digest, initial_digest)

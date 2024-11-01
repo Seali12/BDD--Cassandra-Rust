@@ -251,6 +251,7 @@ fn handle_close_connection(
     }
 
     if let Err(e) = socket_handle.join().map_err(|e| {
+
         io::Error::new(
             io::ErrorKind::Other,
             format!("Error in socket handler: {:?}", e),
@@ -267,6 +268,18 @@ fn handle_close_connection(
     })? {
         eprintln!("Error in stdin thread: {}", e);
     }
+
+
+    if let Err(e) = stdin_handle.join().map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::Other,
+            format!("Error in stdin handler: {:?}", e),
+        )
+    })? {
+        eprintln!("Error in stdin thread: {}", e);
+    }
+
+
     println!("Connection closed");
     Ok(())
 }

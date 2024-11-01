@@ -876,6 +876,8 @@ impl Node {
         Self::actualize_state(gossip_digest_map, neighbor_set, id);
         println!("\n");
 
+
+
         Ok(())
     }
     /// Handle the input exit to cut the execution
@@ -1137,7 +1139,7 @@ impl Node {
         Ok(())
     }
 
-    pub fn clear_db(
+    fn clear_db(
         id: &String,
         query: &str,
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,

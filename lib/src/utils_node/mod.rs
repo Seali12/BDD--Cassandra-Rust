@@ -1,6 +1,7 @@
 //! This module provides functions and utilities to initialize nodes and manage network
 //! connections. It includes neighbor generation, connection
 //! replacement, and configuration settings for IP and port management.
+
 use super::protocols::gossip_digest::GossipDigest;
 use rand::Rng;
 use std::{
@@ -23,6 +24,7 @@ pub fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String>
 }
 /// Initializes a node's listener on a specific port based on its id
 /// and assign a gossip_digest
+
 pub fn initilize_node_information(
     id: &str,
 ) -> Result<(TcpListener, HashMap<String, GossipDigest>), Error> {
@@ -37,6 +39,7 @@ pub fn initilize_node_information(
 }
 ///  Assing to each node the replicators
 ///  this replicators are constants during the run.
+
 pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
     let mut replicators_map: HashMap<String, Vec<String>> = HashMap::new();
     for id_i32 in 1..=8 {
@@ -63,6 +66,7 @@ pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
 /// Generate a random neighbors for a node, they are diferent from
 /// the actual node. This is for Sampling Protocol, the neighbors changes
 /// each twenty seconds.
+
 pub fn generate_rand_neighbors(
     rng: &mut rand::prelude::ThreadRng,
     id: &Arc<String>,
@@ -82,6 +86,7 @@ pub fn generate_rand_neighbors(
 }
 /// Replaces the old neighbors connections for the new ones
 /// in local and global data structure
+
 pub fn replace_neighbors(
     replaceable_neighbors: Vec<String>,
     new_neighbors: Vec<String>,

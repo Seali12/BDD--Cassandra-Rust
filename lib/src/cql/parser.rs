@@ -365,6 +365,7 @@ pub fn parse_set_clause(set: &[String]) -> GenericResult<Vec<(String, String)>> 
         })
         .collect::<Result<Vec<_>, Box<dyn std::error::Error + Send + Sync>>>()
 }
+
 /// Modifies a CQL query by appending an ID to the table name based .
 /// searches for a table name keyword ("table") in the query string, and when found,
 /// it either appends or modifies the table name with the provided IDs (`id_table` and `id_folder`)
@@ -558,6 +559,7 @@ fn read_partition_keys(table_name: &str, index: i32) -> Option<Vec<String>> {
     }
     None
 }
+
 
 fn extract_values_from_query(query: &str) -> Option<Vec<String>> {
     if let Some(values_pos) = query.to_uppercase().find("VALUES") {
