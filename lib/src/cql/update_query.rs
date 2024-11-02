@@ -14,6 +14,7 @@ use std::error::Error;
 use std::fs::{self, File};
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug)]
 /// Data type representing an SQL Update statement.
@@ -38,6 +39,13 @@ fn evaluate_where_condition(
     condition.evaluate(headers, &record_refs) // evaluo la condicion usando Condition
 }
 
+fn get_current_timestamp() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
+}
+
 fn update_value(
     record: &mut [String],
     updated_set: &[(String, String)],
@@ -50,6 +58,11 @@ fn update_value(
             return Err(Box::new(ErrorCql::InvalidColumn));
         }
     }
+
+    if let Some(timestamp_idx) = headers.iter().position(|&h| h == "last_updated") {
+        record[timestamp_idx] = get_current_timestamp().to_string();
+    }
+
     Ok(())
 }
 /// Returns Ok(()) or an Error of GenericResult

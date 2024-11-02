@@ -11,6 +11,7 @@ use std::error::Error;
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, Read, Seek, SeekFrom, Write};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 #[derive(Debug)]
 /// Data type representing an SQL Insert statement.
@@ -24,6 +25,13 @@ pub struct InsertCql {
     pub into: Vec<String>,
     /// List of records to insert
     pub values: Vec<Vec<String>>,
+}
+
+fn get_current_timestamp() -> u64 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_secs()
 }
 
 /// Returns Ok(()) or an Error of GenericResult
@@ -50,6 +58,11 @@ pub fn execute_insert_query(insert: InsertCql) -> GenericResult<()> {
                 new_record[header_idx] = column_value.to_string();
             }
         }
+
+        if let Some(timestamp_idx) = headers.iter().position(|&h| h == "last_updated") {
+            new_record[timestamp_idx] = get_current_timestamp().to_string();
+        }
+
         let mut new_record_line = new_record.join(",");
         new_record_line = new_record_line.replace('\'', "");
         writeln!(file, "{}", new_record_line)?;
