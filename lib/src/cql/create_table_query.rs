@@ -302,7 +302,8 @@ fn add_id_to_new_table(
 
             // se escriben los headers
             let mut file = File::create(&full_path)?;
-            let mut headers: Vec<String> = create.columns.iter().map(|col| col.name.clone()).collect();
+            let mut headers: Vec<String> =
+                create.columns.iter().map(|col| col.name.clone()).collect();
 
             if !headers.contains(&"last_updated".to_string()) {
                 headers.push("last_updated".to_string());

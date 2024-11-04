@@ -528,16 +528,29 @@ pub fn extract_values_insert(query: &str, table_type: i32) -> Option<String> {
     Some(partition_values.join("/"))
 }
 
-fn extract_table_name(query: &str) -> Option<String> {
-    let into_pos = query.to_uppercase().find("INTO")?;
-    let start = into_pos + 4;
-    let end = query[start..]
-        .find('(')
-        .map(|pos| start + pos)
-        .or_else(|| query[start..].find(' ').map(|pos| start + pos))
-        .unwrap_or(query.len());
+pub fn extract_table_name(query: &str) -> Option<String> {
+    let upper_query = query.to_uppercase();
+    if let Some(into_pos) = upper_query.find("INTO") {
+        let start = into_pos + 4;
+        let end = query[start..]
+            .find('(')
+            .map(|pos| start + pos)
+            .or_else(|| query[start..].find(' ').map(|pos| start + pos))
+            .unwrap_or(query.len());
 
-    Some(query[start..end].trim().to_string())
+        return Some(query[start..end].trim().to_string());
+    }
+    if let Some(from_pos) = upper_query.find("FROM") {
+        let start = from_pos + 4;
+        let end = query[start..]
+            .find("WHERE")
+            .map(|pos| start + pos)
+            .or_else(|| query[start..].find(' ').map(|pos| start + pos))
+            .unwrap_or(query.len());
+
+        return Some(query[start..end].trim().to_string());
+    }
+    None
 }
 
 fn read_partition_keys(table_name: &str, index: i32) -> Option<Vec<String>> {
@@ -559,7 +572,6 @@ fn read_partition_keys(table_name: &str, index: i32) -> Option<Vec<String>> {
     }
     None
 }
-
 
 fn extract_values_from_query(query: &str) -> Option<Vec<String>> {
     if let Some(values_pos) = query.to_uppercase().find("VALUES") {
