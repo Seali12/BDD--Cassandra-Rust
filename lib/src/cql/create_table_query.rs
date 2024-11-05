@@ -59,16 +59,6 @@ fn parse_column_definition(column_def: &str) -> GenericResult<Column> {
 /// This function processes the syntax, validates primary and clustering keys, and constructs
 /// a `CreateTableCql` structure representing the parsed query.
 ///
-
-fn validate_column_names(columns: &[Column]) -> GenericResult<()> {
-    for column in columns {
-        if column.name == "last_updated" {
-            return Err(ErrorCql::InvalidSyntax.into());
-        }
-    }
-    Ok(())
-}
-
 pub fn parse_create_table(query: &str) -> GenericResult<CreateTableCql> {
     let query = query.trim().trim_matches(';');
     let open_paren_pos = query.find('(').ok_or(ErrorCql::InvalidSyntax)?;

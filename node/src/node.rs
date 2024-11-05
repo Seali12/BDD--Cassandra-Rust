@@ -9,7 +9,6 @@ use std::{
     fs::File,
     io::{self, BufRead, BufReader, Error, ErrorKind::InvalidData, Read, Write},
     net::{TcpListener, TcpStream},
-    result,
     sync::{
         mpsc::{channel, Sender},
         Arc, Mutex, MutexGuard,
@@ -1234,68 +1233,41 @@ impl Node {
     //READ REAPAIR
     fn handle_read_repair(
         primary_data: String,
-        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        node_id: usize,
+        rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: usize,
         query: &str,
-        table_type: i32,
+        t_type: i32,
     ) -> io::Result<()> {
-        let replicator_map = {
-            let guard = replicator_nodes.lock().map_err(|e| {
+        let rep_map = {
+            let guard = rep_nodes.lock().map_err(|e| {
                 io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
             })?;
             guard.clone()
         };
-
-        let replicator_ids = replicator_map
-            .get(&node_id.to_string())
+        let rep_ids = rep_map
+            .get(&id.to_string())
             .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "No replicators found"))?;
-        // headers
-        let lines: Vec<&str> = primary_data.lines().collect();
+        let lines: Vec<&str> = primary_data.lines().collect(); // headers
         if lines.is_empty() {
             return Ok(());
         }
-        //  headers, después de QUERY_RESULT
-        let header_parts: Vec<&str> = lines[0].split(',').collect();
+
+        let header_parts: Vec<&str> = lines[0].split(',').collect(); //  headers, después de QUERY_RESULT
         let headers_start = header_parts
             .iter()
             .position(|&h| h == "QUERY_RESULT")
             .map(|pos| pos + 1)
             .unwrap_or(0);
 
-        let real_headers: Vec<&str> = header_parts[headers_start..].to_vec();
-        let primary_records = Self::parse_records(&primary_data)?;
-        let mut table_name = String::new();
-
+        let hdrs: Vec<&str> = header_parts[headers_start..].to_vec();
+        let p_rec = Self::parse_records(&primary_data)?;
+        let mut t_name = String::new();
         match extract_table_name(query) {
-            Some(table) => table_name = table,
+            Some(table) => t_name = table,
             None => println!("Error al extraer tabla"),
         }
-
-        for replicator_id in replicator_ids {
-            if let Ok(mut stream) = TcpStream::connect(format!(
-                "{}:{}",
-                BASE_IP_ADDRESS,
-                BASE_PORT + replicator_id.parse::<usize>().unwrap_or(0)
-            )) {
-                let message = format!("{},{},QUERY,{},{}", node_id, 0, query, table_type);
-                if stream.write_all(message.as_bytes()).is_ok() {
-                    let mut buffer = [0; 1024];
-                    if let Ok(_) = stream.read(&mut buffer) {
-                        let replicator_data = String::from_utf8_lossy(&buffer).to_string();
-                        let replicator_records = Self::parse_records(&replicator_data)?;
-
-                        Self::repair_inconsistencies(
-                            &primary_records,
-                            &replicator_records,
-                            &replicator_nodes,
-                            node_id,
-                            &table_name,
-                            &real_headers,
-                        )?;
-                    }
-                }
-            }
-        }
+        let t_data = (t_name.as_str(), t_type);
+        Self::process_records(rep_ids, id, query, t_data, p_rec, rep_nodes.clone(), hdrs)?;
         Ok(())
     }
 
@@ -1309,49 +1281,20 @@ impl Node {
     ) -> io::Result<()> {
         for (key, primary_record) in primary_records {
             if let Some(replica_record) = replicator_records.get(key) {
-                // comparar cada columna
+                // Comparar cada columna
                 for (i, header) in headers.iter().enumerate() {
-                    // comparar valores y timestamps
+                    // Comparar valores y timestamps
                     if let (Some(primary_value), Some(replica_value)) =
                         (primary_record.values.get(i), replica_record.values.get(i))
                     {
-                        if primary_value != replica_value {
-                            let key_parts: Vec<&str> = key.split('/').collect();
-                            if key_parts.len() != 3 {
-                                return Err(io::Error::new(
-                                    io::ErrorKind::Other,
-                                    "Invalid key format",
-                                ));
-                            }
-                            let where_clause = format!(
-                                "origin = '{}' AND date = '{}'",
-                                key_parts[1], // origin
-                                key_parts[2], // date
-                            );
-                            let update_query;
-                            if primary_record.last_updated > replica_record.last_updated {
-                                update_query = format!(
-                                    "UPDATE {} SET {} = '{}' WHERE {}",
-                                    table_name, header, primary_value, where_clause
-                                );
-                            } else {
-                                update_query = format!(
-                                    "UPDATE {} SET {} = '{}' WHERE {}",
-                                    table_name, header, replica_value, where_clause
-                                );
-                            }
-                            let query_bytes = update_query.as_bytes();
-                            let query_length = (query_bytes.len() as u32).to_be_bytes();
-                            let mut result_body: Vec<u8> = Vec::new();
-                            result_body.extend_from_slice(&query_length);
-                            result_body.extend_from_slice(query_bytes);
-
-                            Self::handle_client_query(
-                                &result_body,
-                                replicator_nodes.clone(),
-                                &node_id.to_string(),
-                            )?;
-                        }
+                        Self::update_record(
+                            (primary_value, replica_value),
+                            key,
+                            (primary_record, replica_record),
+                            (table_name, header),
+                            replicator_nodes,
+                            node_id,
+                        )?;
                     }
                 }
             }
@@ -1363,53 +1306,26 @@ impl Node {
     fn parse_records(data: &str) -> io::Result<HashMap<String, Record>> {
         let mut records = HashMap::new();
         let lines: Vec<&str> = data.lines().collect();
-
         if lines.is_empty() {
             return Ok(records);
         }
-
-        // extraer los headers reales (ignorando el encabezado del protocolo)
         let header_line = lines[0];
         let header_parts: Vec<&str> = header_line.split(',').collect();
 
-        // encontrar donde empiezan los headers reales (después de "QUERY_RESULT")
-        let headers_start = header_parts
+        let headers_start = header_parts // donde empiezan los headers (después de "QUERY_RESULT")
             .iter()
             .position(|&h| h == "QUERY_RESULT")
             .map(|pos| pos + 1)
             .unwrap_or(0);
 
         let headers: Vec<&str> = header_parts[headers_start..].to_vec();
-
         let key_indices = Self::get_key_indices(&headers)?;
-
         let timestamp_idx = headers
             .iter()
             .position(|&h| h == "last_updated")
             .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "No timestamp column found"))?;
 
-        for line in lines.iter().skip(1) {
-            if line.contains('\0') || line.trim().is_empty() {
-                continue;
-            }
-
-            let values: Vec<&str> = line.split(',').collect();
-            if values.len() != headers.len() {
-                continue;
-            }
-
-            let key = Self::build_key(&values, &key_indices);
-            let timestamp = values[timestamp_idx].parse::<u64>().unwrap_or_default();
-
-            records.insert(
-                key,
-                Record {
-                    values: values.iter().map(|&s| s.to_string()).collect(),
-                    last_updated: timestamp,
-                },
-            );
-        }
-
+        Self::load_rec(lines, headers, key_indices, timestamp_idx, &mut records);
         Ok(records)
     }
 
@@ -1422,7 +1338,6 @@ impl Node {
                 _ => continue,
             }
         }
-
         if indices.len() != 3 {
             return Err(io::Error::new(
                 io::ErrorKind::Other,
@@ -1442,6 +1357,125 @@ impl Node {
             }
         }
         key_parts.join("/")
+    }
+
+    fn process_records(
+        rep_ids: &[String],
+        node_id: usize,
+        query: &str,
+        table_data: (&str, i32),
+        p_rec: HashMap<String, Record>,
+        data: Arc<Mutex<HashMap<String, Vec<String>>>>,
+        hdrs: Vec<&str>,
+    ) -> Result<(), Error> {
+        let (table_name, table_type) = table_data;
+        for replicator_id in rep_ids {
+            if let Ok(mut stream) = TcpStream::connect(format!(
+                "{}:{}",
+                BASE_IP_ADDRESS,
+                BASE_PORT + replicator_id.parse::<usize>().unwrap_or(0)
+            )) {
+                let message = format!("{},{},QUERY,{},{}", node_id, 0, query, table_type);
+                if stream.write_all(message.as_bytes()).is_ok() {
+                    let mut buffer = [0; 1024];
+                    if stream.read(&mut buffer).is_ok() {
+                        let replicator_data = String::from_utf8_lossy(&buffer).to_string();
+                        let replicator_records = Self::parse_records(&replicator_data)?;
+
+                        // Call repair_inconsistencies with less arguments, assuming it can access table_name and real_headers directly.
+                        Self::repair_inconsistencies(
+                            &p_rec,
+                            &replicator_records,
+                            &data,
+                            node_id,
+                            &table_name.to_string(),
+                            &hdrs,
+                        )?;
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn update_record(
+        values: (&String, &String),
+        record_key: &str,
+        records: (&Record, &Record),
+        table_data: (&String, &str),
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        node_id: usize,
+    ) -> Result<(), Error> {
+        let (primary_value, replica_value) = values;
+        let (primary_record, replica_record) = records;
+        let (table_name, header) = table_data;
+
+        if primary_value != replica_value {
+            let key_parts: Vec<&str> = record_key.split('/').collect();
+            if key_parts.len() != 3 {
+                return Err(io::Error::new(io::ErrorKind::Other, "Invalid key format"));
+            }
+            let where_clause = format!(
+                "origin = '{}' AND date = '{}'",
+                key_parts[1], // origin
+                key_parts[2], // date
+            );
+            let update_query = if primary_record.last_updated > replica_record.last_updated {
+                format!(
+                    "UPDATE {} SET {} = '{}' WHERE {}",
+                    table_name, header, primary_value, where_clause
+                )
+            } else {
+                format!(
+                    "UPDATE {} SET {} = '{}' WHERE {}",
+                    table_name, header, replica_value, where_clause
+                )
+            };
+            Self::send_repair(update_query, replicator_nodes, node_id)?;
+        };
+        Ok(())
+    }
+
+    fn send_repair(
+        update_query: String,
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        node_id: usize,
+    ) -> Result<(), Error> {
+        let query_bytes = update_query.as_bytes();
+        let query_length = (query_bytes.len() as u32).to_be_bytes();
+        let mut result_body: Vec<u8> = Vec::new();
+        result_body.extend_from_slice(&query_length);
+        result_body.extend_from_slice(query_bytes);
+        Self::handle_client_query(&result_body, replicator_nodes.clone(), &node_id.to_string())?;
+        Ok(())
+    }
+
+    fn load_rec(
+        lines: Vec<&str>,
+        headers: Vec<&str>,
+        key_indices: Vec<usize>,
+        timestamp_idx: usize,
+        records: &mut HashMap<String, Record>,
+    ) {
+        for line in lines.iter().skip(1) {
+            if line.contains('\0') || line.trim().is_empty() {
+                continue;
+            }
+            let values: Vec<&str> = line.split(',').collect();
+            if values.len() != headers.len() {
+                continue;
+            }
+            let key = Self::build_key(&values, &key_indices);
+            let timestamp = values[timestamp_idx].parse::<u64>().unwrap_or_default();
+
+            records.insert(
+                key,
+                Record {
+                    values: values.iter().map(|&s| s.to_string()).collect(),
+                    last_updated: timestamp,
+                },
+            );
+        }
     }
 }
 
