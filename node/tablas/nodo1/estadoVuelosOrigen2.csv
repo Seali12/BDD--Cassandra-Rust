@@ -1,1 +1,9 @@
 flight_number,status,origin,destiny,date,last_updated
+CC303,boarding,Canberra,New York,2024-10-28,1731101319
+MM413,flying,Melbourne,Dubai,2024-10-28,1731101319
+YY725,boarding,Yokohama,Lisbon,2024-10-28,1731101319
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-28,1731101319
+CC303,boarding,Canberra,New York,2024-10-28,1731102885
+YY725,boarding,Yokohama,Lisbon,2024-10-28,1731102885
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-28,1731102885
+MM413,flying,Melbourne,Dubai,2024-10-28,1731102885

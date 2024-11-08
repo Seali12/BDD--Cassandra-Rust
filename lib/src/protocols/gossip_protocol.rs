@@ -9,6 +9,7 @@ use std::{
     io::Read,
     net::TcpStream,
     sync::{Arc, Mutex, MutexGuard},
+    thread,
     time::{Duration, Instant},
 };
 
@@ -298,6 +299,37 @@ fn choose_nodes(neighbors: Vec<String>, id: &str) -> Vec<String> {
         .cloned()
         .collect();
     selected_nodes
+}
+
+pub fn handle_syn(
+    id: &str,
+    gossip_digest_guard: &mut HashMap<String, GossipDigest>,
+    parts: Vec<&str>,
+    stream: &mut TcpStream,
+    gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
+) -> io::Result<()> {
+    let outdated_nodes = process_gossip(gossip_digest_guard, parts[3], false);
+
+    let ack_gossip = serialize_gossip_digest(gossip_digest_guard);
+    let response = format!(
+        "{},{},ACK,{}",
+        id, gossip_digest_guard[id].heartbeat_state.version, ack_gossip
+    );
+    stream.write_all(response.as_bytes())?;
+
+    let gossip_digest_clone = Arc::clone(gossip_digest);
+    let id_clone = id.to_string();
+    let node_id_clone = parts[0].to_string();
+    thread::spawn(move || {
+        let _ = handle_ack2_message(
+            &gossip_digest_clone,
+            &id_clone,
+            &node_id_clone,
+            outdated_nodes,
+        );
+    });
+
+    Ok(())
 }
 
 #[cfg(test)]

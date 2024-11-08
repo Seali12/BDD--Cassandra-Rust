@@ -1,1 +1,7 @@
 flight_number,status,origin,destiny,date,last_updated
+II909,flying,Istanbul,Madrid,2024-10-28,1731101319
+ZZ824,landed,Rusia,San Francisco,2024-10-28,1731101319
+ZZ825,landed,Peru,San Francisco,2024-10-28,1731101319
+II909,flying,Istanbul,Madrid,2024-10-28,1731102885
+ZZ824,landed,Rusia,San Francisco,2024-10-28,1731102885
+ZZ825,landed,Peru,San Francisco,2024-10-28,1731102885

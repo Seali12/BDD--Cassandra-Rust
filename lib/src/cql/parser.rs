@@ -397,7 +397,7 @@ pub fn add_id_to_table_name(
             let table_name = &after_keyword[..space_pos];
             let rest_of_query = &after_keyword[space_pos..];
             let modified_table_name =
-                add_type_to_table(id_folder, table_name, id_table, table_type);
+                add_node_to_table(id_folder, table_name, id_table, table_type);
             format!(
                 "{} {}{}",
                 before_keyword, modified_table_name, rest_of_query
@@ -405,7 +405,7 @@ pub fn add_id_to_table_name(
         } else {
             let table_name = after_keyword;
             let modified_table_name =
-                add_type_to_table(id_folder, table_name, id_table, table_type);
+                add_node_to_table(id_folder, table_name, id_table, table_type);
             format!("{} {}", before_keyword, modified_table_name)
         }
     } else {
@@ -413,7 +413,7 @@ pub fn add_id_to_table_name(
     }
 }
 
-fn add_type_to_table(
+fn add_node_to_table(
     id_folder: &String,
     table_name: &str,
     id_table: &String,
@@ -421,8 +421,10 @@ fn add_type_to_table(
 ) -> String {
     let modified_table_name: String = if table_type == 0 {
         format!("nodo{}/{}Origen{}", id_folder, table_name, id_table)
-    } else {
+    } else if table_type == 1 {
         format!("nodo{}/{}Destino{}", id_folder, table_name, id_table)
+    } else {
+        format!("nodo{}/{}{}", id_folder, table_name, id_table)
     };
     modified_table_name
 }
@@ -430,8 +432,10 @@ fn add_type_to_table(
 fn add_type_to_new_table(table_name: &str, table_type: i32) -> String {
     if table_type == 0 {
         format!("{}Origen", table_name)
-    } else {
+    } else if table_type == 1 {
         format!("{}Destino", table_name)
+    } else {
+        table_name.to_string()
     }
 }
 
@@ -510,26 +514,41 @@ pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     rows.pop();
     (headers, rows)
 }
+
 /// extracts the table name from a query, retrieves its partition keys
 /// from metadata, and extracts the corresponding values based on the columns in the query
-pub fn extract_values_insert(query: &str, table_type: i32) -> Option<String> {
-    let table_name = extract_table_name(query)?; // nombre de la tabla, osea lo que esta despues del INTO
-    let partition_keys = read_partition_keys(&table_name, table_type)?; // leemos las partition keys del archivo metadata
-    let values = extract_values_from_query(query)?;
-    let columns = extract_columns_from_query(query)?;
+pub fn extract_values_insert(query: &str, table_type: i32) -> GenericResult<String> {
+    let table_name = extract_table_name(query).ok_or_else(|| {
+        Box::new(ErrorCql::InvalidSyntax) as Box<dyn std::error::Error + Send + Sync>
+    })?;
+
+    let partition_keys = read_partition_keys(&table_name, table_type)?;
+
+    let values = extract_values_from_query(query).ok_or_else(|| {
+        Box::new(ErrorCql::InvalidSyntax) as Box<dyn std::error::Error + Send + Sync>
+    })?;
+
+    let columns = extract_columns_from_query(query).ok_or_else(|| {
+        Box::new(ErrorCql::InvalidSyntax) as Box<dyn std::error::Error + Send + Sync>
+    })?;
+
     let column_value_map: HashMap<String, String> = columns.into_iter().zip(values).collect();
 
     let partition_values: Vec<String> = partition_keys
         .iter()
-        .map(|key| column_value_map.get(key).cloned())
-        .collect::<Option<Vec<String>>>()?;
+        .map(|key| {
+            column_value_map.get(key).cloned().ok_or_else(|| {
+                Box::new(ErrorCql::InvalidColumn) as Box<dyn std::error::Error + Send + Sync>
+            })
+        })
+        .collect::<Result<Vec<String>, _>>()?;
 
-    // unimos los valores con "/"
-    Some(partition_values.join("/"))
+    Ok(partition_values.join("/"))
 }
 
 pub fn extract_table_name(query: &str) -> Option<String> {
     let upper_query = query.to_uppercase();
+
     if let Some(into_pos) = upper_query.find("INTO") {
         let start = into_pos + 4;
         let end = query[start..]
@@ -540,37 +559,58 @@ pub fn extract_table_name(query: &str) -> Option<String> {
 
         return Some(query[start..end].trim().to_string());
     }
+
     if let Some(from_pos) = upper_query.find("FROM") {
         let start = from_pos + 4;
         let end = query[start..]
             .find("WHERE")
+            .map(|pos| start + pos)
+            .or_else(|| query[start..].find(';').map(|pos| start + pos))
+            .unwrap_or(query.len()); // Final de la línea si no hay "WHERE" ni ";"
+
+        return Some(query[start..end].trim().to_string());
+    }
+
+    if let Some(update_pos) = upper_query.find("UPDATE") {
+        let start = update_pos + 6;
+        let end = query[start..]
+            .find("SET")
             .map(|pos| start + pos)
             .or_else(|| query[start..].find(' ').map(|pos| start + pos))
             .unwrap_or(query.len());
 
         return Some(query[start..end].trim().to_string());
     }
+
     None
 }
 
-fn read_partition_keys(table_name: &str, index: i32) -> Option<Vec<String>> {
-    let metadata_path = if index == 0 {
+pub fn read_partition_keys(table_name: &str, table_type: i32) -> GenericResult<Vec<String>> {
+    let metadata_path = if table_type == 0 {
         Path::new("tablas")
             .join("metadata")
             .join(format!("{}Origen.meta", table_name))
-    } else {
+    } else if table_type == 1 {
         Path::new("tablas")
             .join("metadata")
             .join(format!("{}Destino.meta", table_name))
+    } else {
+        Path::new("tablas")
+            .join("metadata")
+            .join(format!("{}.meta", table_name))
     };
 
-    let contents = fs::read_to_string(metadata_path).ok()?;
+    let contents = fs::read_to_string(metadata_path).map_err(|_| {
+        Box::new(ErrorCql::InvalidTable) as Box<dyn std::error::Error + Send + Sync>
+    })?;
+
     for line in contents.lines() {
         if let Some(stripped) = line.strip_prefix("partition_keys:") {
-            return Some(stripped.split(',').map(|s| s.trim().to_string()).collect());
+            return Ok(stripped.split(',').map(|s| s.trim().to_string()).collect());
         }
     }
-    None
+
+    Err(Box::new(ErrorCql::InvalidTable) as Box<dyn std::error::Error + Send + Sync>)
 }
 
 fn extract_values_from_query(query: &str) -> Option<Vec<String>> {
@@ -589,6 +629,42 @@ fn extract_values_from_query(query: &str) -> Option<Vec<String>> {
         }
     }
     None
+}
+
+pub fn parse_values_from_insert(query: &str, columns: &[&str]) -> Vec<String> {
+    let mut values = Vec::new();
+    if let Some(values_start) = query.find("VALUES") {
+        let values_str = &query[values_start..];
+        if let Some(open_paren) = values_str.find('(') {
+            if let Some(close_paren) = values_str.find(')') {
+                let values_content = &values_str[open_paren + 1..close_paren];
+                let all_values: Vec<&str> = values_content
+                    .split(',')
+                    .map(|s| s.trim().trim_matches('\''))
+                    .collect();
+
+                let column_indices: Vec<usize> = columns
+                    .iter()
+                    .filter_map(|&col| {
+                        let col_start = query[..values_start].find(col)?;
+                        let mut count = 0;
+                        for c in query[..col_start].chars() {
+                            if c == ',' {
+                                count += 1;
+                            }
+                        }
+                        Some(count)
+                    })
+                    .collect();
+                for idx in column_indices {
+                    if idx < all_values.len() {
+                        values.push(all_values[idx].to_string());
+                    }
+                }
+            }
+        }
+    }
+    values
 }
 
 fn extract_columns_from_query(query: &str) -> Option<Vec<String>> {
@@ -611,19 +687,35 @@ pub fn extract_unique_column_values(
 ) -> HashSet<(String, String)> {
     let mut unique_values = HashSet::new();
     let mut lines = csv_data.lines();
-    let headers = lines.next().unwrap_or("").split(',').collect::<Vec<&str>>();
 
-    let column_index = headers.iter().position(|&header| header == column_name);
-    let date_index = headers.iter().position(|&header| header == "date");
-
+    let headers: Vec<String> = lines
+        .next()
+        .unwrap_or("")
+        .split(',')
+        .map(|h| h.trim().to_lowercase())
+        .collect();
+    let normalized_column_name = column_name.trim().to_lowercase();
+    let column_index = headers
+        .iter()
+        .position(|header| header == &normalized_column_name);
+    let date_index = headers.iter().position(|header| header == "date");
     if let (Some(index), Some(date_idx)) = (column_index, date_index) {
         for line in lines {
-            let values: Vec<&str> = line.split(',').collect();
+            let values: Vec<&str> = line.split(',').map(|v| v.trim()).collect();
+
             if let (Some(value), Some(date)) = (values.get(index), values.get(date_idx)) {
-                unique_values.insert((value.to_string(), date.to_string()));
+                if !value.is_empty() && !date.is_empty() {
+                    unique_values.insert((value.to_string(), date.to_string()));
+                }
             }
         }
+    } else {
+        println!(
+            "Column '{}' or 'date' not found in headers: {:?}",
+            column_name, headers
+        );
     }
+
     unique_values
 }
 
@@ -653,11 +745,30 @@ pub fn query_to_select(query: &str) -> String {
 
 pub fn clear_data(input: &str) -> String {
     let start = input
-        .find("flight_number,status,origin,destiny,date")
+        .find("flight_number,status,origin,destiny,date,last_updated")
+        .or_else(|| {
+            input.find("flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated")
+        })
         .unwrap_or_default();
     let mut result = input[start..].to_string();
     result = result.replace('\0', "");
     result
+}
+
+pub fn read_table_type(message_type: &str, parts: &[&str], table_type: &mut i32) {
+    if message_type == "REPLICATE" || message_type == "QUERY" {
+        match parts.last() {
+            Some(last_element) => {
+                *table_type = last_element.parse().expect("Cannot convert to i32")
+            }
+            None => println!("No hay table_type"),
+        }
+    }
+}
+
+pub fn file_exists_in_folder(folder_path: &str, file_name: &str) -> bool {
+    let file_path = Path::new(folder_path).join(file_name);
+    file_path.exists()
 }
 
 // UNIT TESTS

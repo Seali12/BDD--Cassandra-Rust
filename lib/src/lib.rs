@@ -1,4 +1,9 @@
+pub mod consistency;
+pub mod flight_updater;
 pub mod hash;
+pub mod record;
+pub mod replicate_tools;
+pub mod threadpool;
 pub mod utils_node;
 pub mod protocols {
     pub mod gossip_digest;

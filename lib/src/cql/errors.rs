@@ -17,6 +17,7 @@ pub enum ErrorCql {
     InvalidColumn,
     InvalidSyntax,
     ExistingTable,
+    ExistingFlight,
     Error,
 }
 
@@ -36,6 +37,10 @@ impl fmt::Display for ErrorCql {
             Self::Error => write!(
                 f,
                 "ERROR: Something fail during the program(maybe reading file), unexpected error"
+            ),
+            Self::ExistingFlight => write!(
+                f,
+                "FLIGHT_ALREADY_EXIST: Attempt to create a flight which already exists"
             ),
         }
     }

@@ -1,0 +1,114 @@
+use crate::utils_node::execute_node_query;
+use std::{
+    collections::HashMap,
+    io::{self, Error, Read, Write},
+    net::TcpStream,
+};
+
+const BASE_PORT: usize = 8000;
+static BASE_IP_ADDRESS: &str = "127.0.0.1";
+
+pub fn handle_replicate(
+    parts: Vec<&str>,
+    node_id: &String,
+    id: &String,
+    stream: &mut TcpStream,
+    table_type: i32,
+) -> io::Result<()> {
+    if parts.len() >= 4 {
+        let mut query = parts[3..].join(",");
+        query.pop();
+        query.pop();
+        execute_node_query(&query, node_id, id, stream, "REPLICATE", table_type)?;
+    } else {
+        eprintln!("Invalid REPLICATE message format");
+    }
+    Ok(())
+}
+
+pub fn replicate_query(
+    query: &str,
+    replicator_nodes: &HashMap<String, Vec<String>>,
+    id: &str,
+    table_type: i32,
+) -> io::Result<()> {
+    for (node_id, replicators_id) in replicator_nodes {
+        if node_id == id {
+            for replicator in replicators_id {
+                let address = format!(
+                    "{}:{}",
+                    BASE_IP_ADDRESS,
+                    BASE_PORT + replicator.parse::<usize>().unwrap_or(0)
+                );
+                match TcpStream::connect(address) {
+                    Ok(mut stream) => {
+                        let message = format!("{},{},REPLICATE,{},{}", id, 0, query, table_type);
+                        stream.write_all(message.as_bytes())?;
+                    }
+                    Err(e) => {
+                        println!("Failed to connect to replicator Node {}: {}", replicator, e);
+                    }
+                }
+            }
+            break;
+        }
+    }
+    Ok(())
+}
+
+fn send_to_replicators(
+    replicator_nodes: &HashMap<String, Vec<String>>,
+    id: usize,
+    query: &str,
+    table_type: i32,
+) -> Option<[u8; 1024]> {
+    for (node_id, replicators) in replicator_nodes {
+        if *node_id == id.to_string() {
+            for replicator in replicators {
+                let address = format!(
+                    "{}:{}",
+                    BASE_IP_ADDRESS,
+                    BASE_PORT + replicator.parse::<usize>().unwrap_or(0)
+                );
+                match TcpStream::connect(address) {
+                    Ok(mut stream) => {
+                        let message = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
+                        if let Err(e) = stream.write_all(message.as_bytes()) {
+                            eprintln!("Failed to send query to Node {}: {}", replicator, e);
+                            continue;
+                        }
+                        let mut buffer = [0; 1024];
+                        if let Err(e) = stream.read(&mut buffer) {
+                            eprintln!("Failed to read response from Node {}: {}", replicator, e);
+                            continue;
+                        }
+                        return Some(buffer);
+                    }
+                    Err(_) => continue,
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn manage_node_unavailable(
+    replicator_nodes: &HashMap<String, Vec<String>>,
+    id: usize,
+    query: &str,
+    table_type: i32,
+    e: Error,
+) -> String {
+    if let Some(replicator_buffer) = send_to_replicators(replicator_nodes, id, query, table_type) {
+        String::from_utf8_lossy(&replicator_buffer).to_string()
+    } else {
+        eprintln!(
+            "Failed to connect to Node {} and all its replicators: {}",
+            id, e
+        );
+        format!(
+            "{},0,QUERY_ERROR,Failed to connect to node and replicators",
+            id
+        )
+    }
+}

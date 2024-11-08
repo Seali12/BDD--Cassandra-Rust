@@ -2,13 +2,24 @@
 //! connections. It includes neighbor generation, connection
 //! replacement, and configuration settings for IP and port management.
 
+use crate::{
+    cql::{
+        errors::{ErrorCql, GenericResult},
+        execute::execute_query,
+        parser::{add_id_to_table_name, parser, prepare_query_for_parser},
+    },
+    protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
+};
+
 use super::protocols::gossip_digest::GossipDigest;
 use rand::Rng;
 use std::{
     collections::{HashMap, HashSet},
-    io::{self, Error},
-    net::{SocketAddr, TcpListener},
-    sync::{Arc, MutexGuard},
+    env,
+    fs::OpenOptions,
+    io::{self, Error, Write},
+    net::{SocketAddr, TcpListener, TcpStream},
+    sync::{Arc, Mutex, MutexGuard},
 };
 
 const BASE_PORT: usize = 8000;
@@ -110,5 +121,200 @@ pub fn replace_neighbors(
             .entry(new.clone())
             .or_default()
             .push(id.to_string());
+    }
+}
+
+pub fn execute_node_query(
+    query: &str,
+    node_id: &String,
+    id: &String,
+    stream: &mut TcpStream,
+    response_type: &str,
+    table_type: i32,
+) -> io::Result<()> {
+    let modified_query = add_id_to_table_name(query, node_id, id, table_type);
+    let mut query_parts = prepare_query_for_parser(&modified_query);
+
+    match parser(&mut query_parts) {
+        Ok(parsed_query) => match execute_query(parsed_query) {
+            Ok(result) => {
+                println!("Executed query from Node {}: {}", node_id, result);
+                let response = format!("{},{},{}_RESULT,{}", id, 0, response_type, result);
+                stream.write_all(response.as_bytes())?;
+            }
+            Err(e) => {
+                eprintln!("Error executing query from Node {}: {}", node_id, e);
+                let error_response = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
+                stream.write_all(error_response.as_bytes())?;
+            }
+        },
+        Err(e) => {
+            eprintln!("Error parsing query from Node {}: {}", node_id, e);
+            let error_response = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
+            stream.write_all(error_response.as_bytes())?;
+        }
+    }
+    Ok(())
+}
+
+pub fn choose_table_type(query: &str, modified_query: &mut String, id: &String) {
+    if let Some(pk) = query.find("PRIMARY KEY") {
+        if let Some(pk_end) = query[pk..].find(')') {
+            let key = &query[pk..pk + pk_end + 1];
+            if key.contains("origin") {
+                *modified_query = add_id_to_table_name(query, id, id, 0);
+            } else if key.contains("destiny") {
+                *modified_query = add_id_to_table_name(query, id, id, 1);
+            } else {
+                *modified_query = add_id_to_table_name(query, id, id, 2);
+            }
+        }
+    }
+}
+
+pub fn save_flight_number(flight_number: &str, file_name: &str) -> GenericResult<()> {
+    let mut current_dir = env::current_dir()?;
+    while !current_dir.join(file_name).exists() {
+        if !current_dir.pop() {
+            return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
+        }
+    }
+    let flights_path = current_dir.join(file_name);
+    // para verificar si el flight_number ya existe en el archivo
+    let content = std::fs::read_to_string(&flights_path)?;
+    if !content.lines().any(|line: &str| line == flight_number) {
+        let mut file = OpenOptions::new().append(true).open(flights_path)?;
+
+        writeln!(file, "{}", flight_number)?;
+    } else {
+        return Err(Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>);
+    }
+    Ok(())
+}
+
+pub fn write_to_flights_file(query: &str) -> Option<Result<Frame, Error>> {
+    if query.contains("seguimientoVuelos") {
+        if let Some(flight_number) = extract_flight_number_from_query(query) {
+            if let Err(e) = save_flight_number_to_file(&flight_number, "seguimientoVuelos.txt") {
+                return Some(Ok(handle_error(&e.to_string())));
+            }
+        }
+    } else if query.contains("estadoVuelos") {
+        if let Some(flight_number) = extract_flight_number_from_query(query) {
+            if let Err(e) = save_flight_number_to_file(&flight_number, "estadoVuelos.txt") {
+                return Some(Ok(handle_error(&e.to_string())));
+            }
+        }
+    }
+    None
+}
+
+pub fn extract_flight_number_from_query(query: &str) -> Option<String> {
+    let values_start = query.find("VALUES")?;
+    let values_content = &query[values_start..];
+
+    let open_paren = values_content.find("'")?;
+    let close_paren = values_content[open_paren + 1..].find("'")?;
+
+    Some(values_content[open_paren + 1..open_paren + 1 + close_paren].to_string())
+}
+
+pub fn save_flight_number_to_file(flight_number: &str, file_name: &str) -> GenericResult<()> {
+    let mut current_dir = env::current_dir()?;
+    while !current_dir.join(file_name).exists() {
+        if !current_dir.pop() {
+            return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
+        }
+    }
+
+    let flights_path = current_dir.join(file_name);
+
+    // para verificar si el flight_number ya existe en el archivo
+    let content = std::fs::read_to_string(&flights_path)?;
+    if !content.lines().any(|line: &str| line == flight_number) {
+        let mut file = OpenOptions::new().append(true).open(flights_path)?;
+
+        writeln!(file, "{}", flight_number)?;
+    } else {
+        return Err(Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>);
+    }
+
+    Ok(())
+}
+
+pub fn execute_pk_query<F>(
+    query: &str,
+    rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+    id: &String,
+    values: &[String],
+    pk_origin: bool,
+    pk_destiny: bool,
+    function: F,
+) -> Result<Frame, Error>
+where
+    F: Fn(
+        &str,
+        &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        &String,
+        &[String],
+        i32,
+    ) -> io::Result<Option<Frame>>,
+{
+    let mut frame = Frame::new(OpCode::Error, b"Error executing operation".to_vec());
+
+    if pk_origin {
+        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 0) {
+            frame = frame_
+        }
+    }
+    if pk_destiny {
+        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 1) {
+            frame = frame_
+        }
+    }
+    if !pk_destiny && !pk_origin {
+        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 2) {
+            frame = frame_
+        }
+    }
+
+    Ok(frame)
+}
+
+pub fn handle_query(
+    parts: Vec<&str>,
+    node_id: &String,
+    id: &String,
+    stream: &mut TcpStream,
+    table_type: i32,
+) -> io::Result<()> {
+    if parts.len() >= 4 {
+        let mut query = parts[3..].join(",");
+        query.pop();
+        query.pop();
+        execute_node_query(&query, node_id, id, stream, "QUERY", table_type)?;
+    } else {
+        eprintln!("Invalid QUERY message format from Node {}", node_id);
+        let error_response = format!("{},{},QUERY_ERROR,Invalid query format", id, 0);
+        stream.write_all(error_response.as_bytes())?;
+    }
+    Ok(())
+}
+
+//para cuando toca insertar en el mismo nodo que recibe el insert, no pide el dato a otro nodo ya que es si mismo
+pub fn handle_query_locally(
+    query: &str,
+    result_body: &mut Vec<u8>,
+    table_type: i32,
+    id: &String,
+) -> Frame {
+    let modified_query = add_id_to_table_name(query, id, id, table_type);
+    let mut query_parts = prepare_query_for_parser(&modified_query);
+    match parser(&mut query_parts) {
+        Ok(parsed_query) => match execute_query(parsed_query) {
+            Ok(result) => process_query_result(result, result_body),
+            Err(e) => handle_error(&e.to_string()),
+        },
+        Err(e) => handle_error(&e.to_string()),
     }
 }

@@ -2,6 +2,7 @@
 //! specified node, including reading and sending commands to other nodes.
 
 use lib::cql::errors::ErrorCql;
+use lib::flight_updater::start_flight_updates;
 use lib::protocols::native_protocol::{Frame, OpCode};
 
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
@@ -212,9 +213,12 @@ pub fn client_run(port: u16) -> io::Result<()> {
     send_startup(&client.stream)?;
     let (tx, rx) = channel();
 
-    // TCP listener para recibir queries desde la UI (puerto 8999)
-    let listener = TcpListener::bind("127.0.0.1:8999")?;
-    println!("Listening for queries from UI on port 8999");
+    if port == 8001 {
+        start_flight_updates()?;
+    }
+    let ui_port = 8998 + (port - BASE_PORT);
+
+    let listener = TcpListener::bind(format!("127.0.0.1:{}", ui_port))?;
 
     let recv_client: Arc<Client> = Arc::clone(&client);
     let recv_handle: JoinHandle<Result<(), io::Error>> = client.manage_reading(recv_client, tx);
