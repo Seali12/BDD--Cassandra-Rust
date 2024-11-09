@@ -123,8 +123,8 @@ pub fn handle_startup() -> Frame {
 /// Process the query result, serializing the columns and rows following the
 /// Native Protocolo From Cassandra, use parse data to parse the query result
 /// so it can be serialized.
-pub fn process_query_result(result: String, result_body: &mut Vec<u8>) -> Frame {
-    let (cols, rows) = parse_data(&result);
+pub fn process_query_result(result: &str, result_body: &mut Vec<u8>) -> Frame {
+    let (cols, rows) = parse_data(result);
     let flags: i32 = 0;
 
     result_body.extend_from_slice(&flags.to_be_bytes());
@@ -193,7 +193,7 @@ mod tests {
         result_body.extend_from_slice(&(2i32).to_be_bytes());
         let result = "flight_number, status, origin, destiny, date\nZZ826, landed, CHINA TOWN, San MIGUEL, 2024-10-25\n".to_string();
 
-        let frame = process_query_result(result, &mut result_body);
+        let frame = process_query_result(&result, &mut result_body);
         let body: Vec<u8> = vec![
             0, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 13, 102, 108, 105, 103, 104, 116,
             95, 110, 117, 109, 98, 101, 114, 0, 7, 32, 115, 116, 97, 116, 117, 115, 0, 7, 32, 111,
@@ -213,7 +213,7 @@ mod tests {
         result_body.extend_from_slice(&(2i32).to_be_bytes());
         let result = "flight_number, status, origin, destiny, date\nZZ826, landed, CHINA TOWN, San MIGUEL, 2024-10-25\n".to_string();
 
-        let frame = process_query_result(result, &mut result_body);
+        let frame = process_query_result(&result, &mut result_body);
         let body: Vec<u8> = vec![
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5, 0, 13, 102, 108, 105, 103, 104, 116, 95, 110, 117,
             109, 98, 101, 114, 0, 7, 32, 115, 116, 97, 116, 117, 115, 0, 7, 32, 111, 114, 105, 103,

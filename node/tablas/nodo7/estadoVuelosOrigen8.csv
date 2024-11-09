@@ -1,7 +1,1 @@
 flight_number,status,origin,destiny,date,last_updated
-JJ110,delayed,Jakarta,Cairo,2024-10-28,1731101319
-OO615,on time,Oslo,Singapore,2024-10-28,1731101319
-QQ817,on time,Quebec,Bangkok,2024-10-28,1731101319
-JJ110,delayed,Jakarta,Cairo,2024-10-28,1731102885
-OO615,on time,Oslo,Singapore,2024-10-28,1731102885
-QQ817,on time,Quebec,Bangkok,2024-10-28,1731102885

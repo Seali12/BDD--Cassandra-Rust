@@ -761,7 +761,7 @@ pub fn read_table_type(message_type: &str, parts: &[&str], table_type: &mut i32)
             Some(last_element) => {
                 *table_type = last_element.parse().expect("Cannot convert to i32")
             }
-            None => println!("No hay table_type"),
+            None => println!("No table_type"),
         }
     }
 }

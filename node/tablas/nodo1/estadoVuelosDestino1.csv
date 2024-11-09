@@ -1,14 +1,1 @@
 flight_number,status,origin,destiny,date,last_updated
-EE505,landed,Edinburgh,Rome,2024-10-28,1731101319
-MM413,flying,Melbourne,Dubai,2024-10-28,1731101319
-QQ817,on time,Quebec,Bangkok,2024-10-28,1731101319
-RR918,flying,Rio de Janeiro,Mumbai,2024-10-28,1731101319
-WW523,flying,Warsaw,Ezeiza,2024-10-28,1731101319
-YY725,boarding,Yokohama,Lisbon,2024-10-28,1731101319
-AA123,landed,Aalborg,Rome,2024-10-28,1731102460
-EE505,landed,Edinburgh,Rome,2024-10-28,1731102885
-MM413,flying,Melbourne,Dubai,2024-10-28,1731102885
-QQ817,on time,Quebec,Bangkok,2024-10-28,1731102885
-RR918,flying,Rio de Janeiro,Mumbai,2024-10-28,1731102885
-WW523,flying,Warsaw,Ezeiza,2024-10-28,1731102885
-YY725,boarding,Yokohama,Lisbon,2024-10-28,1731102885

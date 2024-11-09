@@ -26,10 +26,7 @@ impl fmt::Display for ErrorCql {
         match self {
             Self::InvalidTable => write!(f, "INVALID_TABLE: Couldn't found the table"),
             Self::InvalidColumn => write!(f, "INVALID_COLUMN: Couldn't found the column/s"),
-            Self::InvalidSyntax => write!(
-                f,
-                "INVALID_SYNTAX: Wrong query syntax or wrong input(ruta <consulta>)"
-            ),
+            Self::InvalidSyntax => write!(f, "INVALID_SYNTAX: Wrong query syntax or wrong input"),
             Self::ExistingTable => write!(
                 f,
                 "TABLE_ALREADY_EXIST: Attempt to create a table which already exists"

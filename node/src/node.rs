@@ -454,10 +454,9 @@ impl Node {
         if query.contains("SELECT") {
             let condition = extract_where_clause(&query);
             let values = extract_values_from_condition(&condition);
-            Self::execute_repair(&query, &values, &rep_nodes, table_type,id)?;
-            let (result, _) = Self::execute_select(&query, &values, &rep_nodes, table_type)?;
+            Self::execute_repair(&query, &values, &rep_nodes, table_type, id)?;
+            let (result, _) = Self::execute_select(&query, &values, &rep_nodes, table_type, id)?;
             Ok(result)
-
         } else if query.contains("INSERT") {
             let frame = Self::handle_insert(&query, &rep_nodes, id)?;
             if frame.opcode == OpCode::Error {
@@ -469,19 +468,15 @@ impl Node {
                 Self::insert_both_table(&query, "seguimientoVuelos", &rep_nodes, id)?;
             }
             Ok(frame)
-
         } else if query.contains("CREATE TABLE") {
             Ok(Self::execute_create(&query, id))
-
         } else if query.contains("DELETE") {
             if !query.contains("WHERE") {
                 return Self::clear_db(id, &query, &rep_nodes);
             }
             Ok(Self::handle_delete(&query, &rep_nodes, table_type, id)?)
-
         } else if query.contains("UPDATE") {
             Ok(Self::handle_update(query, rep_nodes, table_type, id)?)
-
         } else {
             Ok(handle_error("No supported query"))
         }
@@ -535,40 +530,47 @@ impl Node {
 
     fn execute_select(
         query: &str,
-       values: &[String],
-       replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-       table_type: i32,
-        ) -> io::Result<(Frame, String)> {
-       let mut register_str = String::new();
-       let mut result_body = Vec::new();
-       result_body.extend_from_slice(&(2i32).to_be_bytes());
-       let mut combined_values = Vec::new();
-       for pair in values.chunks(2) {
-       if pair.len() == 2 {
-       let combined = format!("{}/{}", pair[0], pair[1]);
-       combined_values.push(combined);
-        } else {
-       combined_values.push(values.join(",")); // para cuando viene un value solo, caso flight number
+        values: &[String],
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        table_type: i32,
+        id: &str,
+    ) -> io::Result<(Frame, String)> {
+        let mut total_register_str = String::new();
+        let mut result_body = Vec::new();
+        let mut combined_values = Vec::new();
+        for pair in values.chunks(2) {
+            if query.contains("origin") || query.contains("destiny") {
+                let combined = format!("{}/{}", pair[0], pair[1]);
+                combined_values.push(combined);
+            } else {
+                for value in pair {
+                    combined_values.push(value.to_string());
+                }
+            }
         }
+        let mut processed_ids = HashSet::new(); // HashSet para almacenar los IDs procesados
+        for (index, value) in combined_values.into_iter().enumerate() {
+            let id_with_data = hashing(value);
+            if !processed_ids.insert(id_with_data) {
+                continue; //si no esta id lo inserta en el hash para ver si esta repetido
+            }
+            let replicators = replicator_nodes
+                .lock()
+                .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
+                .clone();
+
+            let register = if id_with_data.to_string() == id {
+                handle_query_locally(query, &mut result_body, table_type, &id.to_string(), index).1
+            } else {
+                Self::send_query_to_node(id_with_data, query, &replicators, index, table_type)
+            };
+            total_register_str = total_register_str + &register;
         }
-       let mut processed_ids = HashSet::new(); // HashSet para almacenar los IDs procesados
-       for (index, value) in combined_values.into_iter().enumerate() {
-       let id_with_data = hashing(value);
-       println!("ID QUE DIO EL HASH: {}", id_with_data);
-       if !processed_ids.insert(id_with_data) {
-       continue; //si no esta id lo inserta en el hash para ver si esta repetido
-        }
-       let replicators = replicator_nodes
-       .lock()
-       .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
-       .clone();
-       let register =
-       Self::send_query_to_node(id_with_data, query, &replicators, index, table_type);
-       register_str = register_str + &register;
-        }
-       let frame_response = Self::handle_response(&register_str, &mut result_body);
-       Ok((frame_response, register_str))
-        }
+        result_body = Vec::new(); // limpiamos el result para el registro total
+        result_body.extend_from_slice(&(2i32).to_be_bytes());
+        let frame_response = Self::handle_response(&total_register_str, &mut result_body);
+        Ok((frame_response, total_register_str))
+    }
 
     fn execute_insert(
         query: &str,
@@ -708,18 +710,11 @@ impl Node {
         table_type: i32,
         replicators: &HashMap<String, Vec<String>>,
     ) -> io::Result<Option<Frame>> {
-        println!("id_with_data: {:?}",id_with_data.to_string());
-        println!("id:{:?}",id);
-
         if &id_with_data.to_string() == id {
-            println!("ENTRO");
-
-            let frame = handle_query_locally(query, result_body, table_type, id); // caso de que se debe insertar el nodo en el mismo id que el hash genera
-
+            let frame = handle_query_locally(query, result_body, table_type, id, 0).0; // caso de que se debe insertar el nodo en el mismo id que el hash genera
             replicate_query(query, replicators, &id_with_data.to_string(), table_type)?;
             return Ok(Some(frame));
         }
-        println!("ID QUE DIO EL HASH: {}", id_with_data);
         let buffer = Self::send_query_to_node(id_with_data, query, replicators, 0, table_type);
         let frame_response = Self::handle_response(&buffer, result_body);
         replicate_query(query, replicators, &id_with_data.to_string(), table_type)?;
@@ -758,7 +753,7 @@ impl Node {
         }
         if parts[2] == "QUERY_RESULT" {
             let result = parts[3..].join(",");
-            process_query_result(result, result_body)
+            process_query_result(&result, result_body)
         } else {
             let error_msg = if parts.len() > 3 {
                 parts[3..].join(",")
@@ -835,12 +830,12 @@ impl Node {
         values: &mut Vec<String>,
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
-        id: &String
+        id: &str,
     ) -> Result<(), Error> {
         let query_select = query_to_select(query);
 
         let select_result_frame =
-            Self::execute_select(&query_select, &*values, replicator_nodes, table_type);
+            Self::execute_select(&query_select, &*values, replicator_nodes, table_type, id);
         let result_str = clear_data(&select_result_frame?.1);
         let values_hash = if query.contains("origin") {
             extract_unique_column_values(&result_str, "destiny")
@@ -891,7 +886,7 @@ impl Node {
         let mut values = extract_values_from_condition(&condition);
 
         if table_type == 1 || table_type == 0 {
-            Self::look_for_register(&query, &mut values, &rep_nodes, table_type,id)?;
+            Self::look_for_register(&query, &mut values, &rep_nodes, table_type, id)?;
         }
         let (pk_origin, pk_destiny) = match is_pk_destiny_or_origin(&query) {
             Ok(value) => value,
@@ -919,7 +914,6 @@ impl Node {
             Ok(value) => value,
             Err(value) => return value,
         };
-
         if pk_origin {
             if let Ok(Some(frame_)) = Self::execute_insert(query, rep_nodes, &id.to_string(), 0) {
                 frame = frame_
@@ -1094,10 +1088,11 @@ impl Node {
                 format!("{},0,QUERY_ERROR,Connection closed", id)
             }
             Ok(_) => {
-                let result = String::from_utf8_lossy(&buffer).to_string();
+                let mut result = String::from_utf8_lossy(&buffer).to_string();
                 // para un resultado que se arma de a partes en distintos se toma solo el primer header
                 if index != 0 {
-                    result.lines().skip(1).collect::<Vec<&str>>().join("\n")
+                    result = result.lines().skip(1).collect::<Vec<&str>>().join("\n");
+                    result
                 } else {
                     result
                 }
@@ -1364,9 +1359,9 @@ impl Node {
         values: &[String],
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
-        id: &String
+        id: &str,
     ) -> Result<Frame, Error> {
-        let (frame, primary_data) = Self::execute_select(query, values, rep_nodes, table_type)?;
+        let (frame, primary_data) = Self::execute_select(query, values, rep_nodes, table_type, id)?;
         if frame.opcode == OpCode::Error {
             return Ok(frame);
         }

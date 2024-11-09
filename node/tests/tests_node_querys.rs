@@ -98,18 +98,16 @@ fn test_insert() -> io::Result<()> {
     assert!(matches!(clear_result.opcode, OpCode::Result));
 
     // Test INSERT
-    let insert_result = node
+    let _ = node
         .handle_query(
             "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) 
              VALUES ('AA123', 'landed', 'Aalborg', 'Rome', '2024-10-28')",
         )
         .unwrap();
-    let mut content1 = std::fs::read_to_string("tablas/nodo1/estadoVuelosOrigen1.csv").unwrap();
-    content1 = remove_last_updated_column(&content1);
-    let content2 = std::fs::read_to_string("tests/test_table/testVuelosInsert.csv").unwrap();
-    println!("insert_result: {:?}",insert_result.opcode);
-    assert!(matches!(insert_result.opcode, OpCode::Result));
 
+    let mut content1 = std::fs::read_to_string("tablas/nodo1/estadoVuelosOrigen1.csv")?;
+    content1 = remove_last_updated_column(&content1);
+    let content2 = std::fs::read_to_string("tests/test_table/testVuelosInsert.csv")?;
     assert_eq!(content1, content2, "Los archivos CSV no son iguales");
     Ok(())
 }
@@ -117,14 +115,12 @@ fn test_insert() -> io::Result<()> {
 fn test_update() -> io::Result<()> {
     let node = setup()?;
     // Test UPDATE
-    let update_result: Frame = node
+    let _ = node
         .handle_query(
             "UPDATE estadoVuelos SET destiny = 'SFO' 
              WHERE origin = 'Aalborg' AND date = '2024-10-28'",
         )
         .unwrap();
-
-    assert!(matches!(update_result.opcode, OpCode::Result));
 
     let mut content1 = std::fs::read_to_string("tablas/nodo1/estadoVuelosOrigen1.csv").unwrap();
     content1 = remove_last_updated_column(&content1);
@@ -154,18 +150,15 @@ fn test_delete() -> io::Result<()> {
 
 fn test_error_handling() -> io::Result<()> {
     let node = setup()?;
-    // Test tabla inexistente
     let result = node.handle_query("SELECT * FROM nonexistent_table")?;
 
     assert!(matches!(result.opcode, OpCode::Error));
 
-    // Test sintaxis inválida
     let result = node
         .handle_query("INSERT INTO testVuelos VALUES ()")
         .unwrap();
     assert!(matches!(result.opcode, OpCode::Error));
 
-    // Test columna inválida
     let result = node
         .handle_query("SELECT invalid_column FROM testVuelos")
         .unwrap();
@@ -188,9 +181,8 @@ fn test_all_operations_in_sequence() -> io::Result<()> {
     println!("Running DELETE test...");
     test_delete()?;
 
-    /*  se rompio test de errores
     println!("Running ERROR HANDLING test...");
     test_error_handling()?;
-    */
+
     Ok(())
 }

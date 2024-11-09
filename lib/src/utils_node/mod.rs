@@ -213,8 +213,8 @@ pub fn extract_flight_number_from_query(query: &str) -> Option<String> {
     let values_start = query.find("VALUES")?;
     let values_content = &query[values_start..];
 
-    let open_paren = values_content.find("'")?;
-    let close_paren = values_content[open_paren + 1..].find("'")?;
+    let open_paren = values_content.find('\'')?;
+    let close_paren = values_content[open_paren + 1..].find('\'')?;
 
     Some(values_content[open_paren + 1..open_paren + 1 + close_paren].to_string())
 }
@@ -307,14 +307,25 @@ pub fn handle_query_locally(
     result_body: &mut Vec<u8>,
     table_type: i32,
     id: &String,
-) -> Frame {
+    index: usize,
+) -> (Frame, String) {
     let modified_query = add_id_to_table_name(query, id, id, table_type);
     let mut query_parts = prepare_query_for_parser(&modified_query);
     match parser(&mut query_parts) {
         Ok(parsed_query) => match execute_query(parsed_query) {
-            Ok(result) => process_query_result(result, result_body),
-            Err(e) => handle_error(&e.to_string()),
+            Ok(result) => {
+                let mut formatted_result = format!("{},{},QUERY_RESULT,{}", id, 0, result);
+                if index != 0 {
+                    formatted_result = formatted_result
+                        .lines()
+                        .skip(1)
+                        .collect::<Vec<&str>>()
+                        .join("\n");
+                }
+                (process_query_result(&result, result_body), formatted_result)
+            }
+            Err(e) => (handle_error(&e.to_string()), "".to_string()),
         },
-        Err(e) => handle_error(&e.to_string()),
+        Err(e) => (handle_error(&e.to_string()), "".to_string()),
     }
 }
