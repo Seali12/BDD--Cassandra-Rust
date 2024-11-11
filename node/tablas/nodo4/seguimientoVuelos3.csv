@@ -1,1 +1,5 @@
 flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated
+BB202,100,800,0.0:0.0,Barcelona,Gran Canaria,2024-10-28,1731356358
+PP716,100,800,0.0:0.0,Prague,Hong Kong,2024-10-28,1731356358
+QQ817,100,800,0.0:0.0,Quebec,Bangkok,2024-10-28,1731356358
+ZZ825,100,800,0.0:0.0,Peru,San Francisco,2024-10-28,1731356358

@@ -1,1 +1,9 @@
 flight_number,status,origin,destiny,date,last_updated
+AA101,on time,Aalborg,Zagreb,2024-10-28,1731356358
+BB202,delayed,Barcelona,Gran Canaria,2024-10-28,1731356358
+HH808,boarding,Helsinki,Berlin,2024-10-28,1731356358
+KK211,on time,Kyoto,Moscow,2024-10-28,1731356358
+LL312,landed,Lima,Toronto,2024-10-28,1731356358
+VV422,on time,Vancouver,Vienna,2024-10-28,1731356358
+ZZ827,landed,Ezeiza,San Francisco,2024-10-28,1731356358
+9999,flying,BOLIVIA,BOCA,2024-10-28,1731356429

@@ -1,1 +1,4 @@
 flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated
+EE505,100,800,0.0:0.0,Edinburgh,Rome,2024-10-28,1731356358
+KK211,100,800,0.0:0.0,Kyoto,Moscow,2024-10-28,1731356358
+VV422,100,800,0.0:0.0,Vancouver,Vienna,2024-10-28,1731356358

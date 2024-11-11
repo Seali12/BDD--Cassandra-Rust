@@ -1,1 +1,4 @@
 flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated
+DD404,100,800,0.0:0.0,Dublin,Paris,2024-10-28,1731356358
+NN514,100,800,0.0:0.0,Jorge Newbery,Amsterdam,2024-10-28,1731356358
+TT220,100,800,0.0:0.0,Tokyo,Los Angeles,2024-10-28,1731356358

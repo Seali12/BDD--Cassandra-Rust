@@ -4,6 +4,7 @@
 //! discover_node, etc
 
 use lib::consistency::{get_consistency_level, ConsistencyLevel};
+use lib::cql::errors::{ErrorCql, GenericResult};
 use lib::hash::hashing;
 use lib::protocols::{
     gossip_digest::GossipDigest,
@@ -30,6 +31,7 @@ use lib::{
     },
 };
 use rand::Rng;
+use std::fs::OpenOptions;
 use std::{
     collections::{HashMap, HashSet},
     env,
@@ -451,9 +453,9 @@ impl Node {
             Ok(value) => value,
             Err(value) => return value,
         };
+        let condition = extract_where_clause(&query);
+        let values = extract_values_from_condition(&condition);
         if query.contains("SELECT") {
-            let condition = extract_where_clause(&query);
-            let values = extract_values_from_condition(&condition);
             Self::execute_repair(&query, &values, &rep_nodes, table_type, id)?;
             let (result, _) = Self::execute_select(&query, &values, &rep_nodes, table_type, id)?;
             Ok(result)
@@ -462,11 +464,13 @@ impl Node {
             if frame.opcode == OpCode::Error {
                 return Ok(frame);
             }
+
             if query.contains("seguimientoVuelos") {
                 Self::insert_both_table(&query, "estadoVuelos", &rep_nodes, id)?;
             } else if query.contains("estadoVuelos") {
                 Self::insert_both_table(&query, "seguimientoVuelos", &rep_nodes, id)?;
             }
+
             Ok(frame)
         } else if query.contains("CREATE TABLE") {
             Ok(Self::execute_create(&query, id))
@@ -474,12 +478,86 @@ impl Node {
             if !query.contains("WHERE") {
                 return Self::clear_db(id, &query, &rep_nodes);
             }
-            Ok(Self::handle_delete(&query, &rep_nodes, table_type, id)?)
+            let query_select = query_to_select(&query);
+            let mut result = String::new();
+            Self::look_both_tables(&query, &mut result, query_select, values, &rep_nodes, id)?;
+
+            let frame = Self::handle_delete(&query, &rep_nodes, table_type, id)?;
+            if frame.opcode == OpCode::Error {
+                return Ok(frame);
+            }
+            Self::delete_both_tables(&query, &rep_nodes, id, result)?;
+            Ok(frame)
         } else if query.contains("UPDATE") {
             Ok(Self::handle_update(query, rep_nodes, table_type, id)?)
         } else {
             Ok(handle_error("No supported query"))
         }
+    }
+
+    pub fn write_airports_file(query: &str) -> Option<Result<Frame, Error>> {
+        if let Some((origin, destiny)) = Self::extract_airports_from_query(query) {
+            if let Err(e) = Self::save_airport_to_file(&origin, "airportOrigin.txt") {
+                return Some(Ok(handle_error(&e.to_string())));
+            }
+            if let Err(e) = Self::save_airport_to_file(&destiny, "airportDestiny.txt") {
+                return Some(Ok(handle_error(&e.to_string())));
+            }
+        }
+
+        None
+    }
+
+    pub fn extract_airports_from_query(query: &str) -> Option<(String, String)> {
+        let values_start = query.find("VALUES")?;
+
+        let values_content = &query[values_start..];
+
+        let mut values = Vec::new();
+        let mut start = 0;
+
+        while let Some(open_quote) = values_content[start..].find('\'') {
+            start += open_quote + 1;
+
+            if let Some(close_quote) = values_content[start..].find('\'') {
+                let value = &values_content[start..start + close_quote];
+                values.push(value.to_string());
+                start += close_quote + 1;
+            }
+        }
+
+        let (origin_pos, destiny_pos) = if query.contains("seguimientoVuelos") {
+            (4, 5)
+        } else {
+            (2, 3)
+        };
+
+        if values.len() > destiny_pos {
+            Some((values[origin_pos].clone(), values[destiny_pos].clone()))
+        } else {
+            None
+        }
+    }
+
+    pub fn save_airport_to_file(airport: &str, file_name: &str) -> GenericResult<()> {
+        let mut current_dir = env::current_dir()?;
+
+        while !current_dir.join(file_name).exists() {
+            if !current_dir.pop() {
+                return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
+            }
+        }
+
+        let airport_path = current_dir.join(file_name);
+
+        let content = std::fs::read_to_string(&airport_path)?;
+
+        if !content.lines().any(|line: &str| line == airport) {
+            let mut file = OpenOptions::new().append(true).open(airport_path)?;
+            writeln!(file, "{}", airport)?;
+        }
+
+        Ok(())
     }
 
     fn insert_both_table(
@@ -507,25 +585,117 @@ impl Node {
         if values.len() < 4 {
             return String::new();
         }
+        println!("values:{:?}", values);
         match table_name {
             "estadoVuelos" => format!(
                 "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) \
                  VALUES ('{}', 'on time', '{}', '{}', '{}')",
-                values.first().unwrap_or(&String::new()),
-                values.first().unwrap_or(&String::new()),
-                values.first().unwrap_or(&String::new()),
-                values.first().unwrap_or(&String::new())
+                values[0],
+                values[1],
+                values[2],
+                values[3]
             ),
             "seguimientoVuelos" => format!(
                 "INSERT INTO seguimientoVuelos (flight_number, fuel, speed, coordenates, origin, destiny, date) \
                  VALUES ('{}', 100, 800, '0.0:0.0', '{}', '{}', '{}')",
-                values.first().unwrap_or(&String::new()),
-                values.first().unwrap_or(&String::new()),
-                values.first().unwrap_or(&String::new()),
-                values.first().unwrap_or(&String::new())
+                 values[0],
+                 values[1],
+                 values[2],
+                 values[3]
             ),
             _ => String::new()
         }
+    }
+
+    fn delete_from_table(
+        query: &str,
+        target_table: &str,
+        rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: &String,
+        result: &str,
+    ) -> io::Result<()> {
+        if query.contains("seguimientoVuelos") {
+            Self::handle_seguimiento_delete(result, target_table, rep_nodes, id)?;
+        } else if query.contains("estadoVuelos") {
+            Self::handle_estado_delete(target_table, rep_nodes, id, result)?;
+        }
+
+        Ok(())
+    }
+
+    fn handle_seguimiento_delete(
+        result: &str,
+        target_table: &str,
+        rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: &String,
+    ) -> io::Result<()> {
+        let lines: Vec<&str> = result.lines().collect();
+
+        if lines.len() >= 2 {
+            let fields: Vec<&str> = lines[1].split(',').collect();
+            if fields.len() >= 7 {
+                let flight_number = fields[0];
+                let origin = fields[4];
+                let date = fields[6];
+
+                let delete_query = format!(
+                    "DELETE FROM {} WHERE origin = '{}' AND date = '{}'",
+                    target_table, origin, date
+                );
+
+                Self::handle_delete(&delete_query, rep_nodes, 0, id)?;
+                Self::delete_from_file("seguimientoVuelos.txt", flight_number)?;
+                Self::delete_from_file("estadoVuelos.txt", flight_number)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn handle_estado_delete(
+        target_table: &str,
+        rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: &String,
+        result: &str,
+    ) -> io::Result<()> {
+        let lines: Vec<&str> = result.lines().collect();
+        if lines.len() >= 2 {
+            let fields: Vec<&str> = lines[1].split(',').collect();
+            if !fields.is_empty() {
+                let flight_number = fields[0];
+
+                let delete_query = format!(
+                    "DELETE FROM {} WHERE flight_number = '{}'",
+                    target_table, flight_number
+                );
+                Self::handle_delete(&delete_query, rep_nodes, 2, id)?;
+                Self::delete_from_file("seguimientoVuelos.txt", flight_number)?;
+                Self::delete_from_file("estadoVuelos.txt", flight_number)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn delete_from_file(file_name: &str, value_to_delete: &str) -> io::Result<()> {
+        let mut current_dir = env::current_dir()?;
+        while !current_dir.join(file_name).exists() {
+            if !current_dir.pop() {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("Could not find {}", file_name),
+                ));
+            }
+        }
+
+        let file_path = current_dir.join(file_name);
+        let content = std::fs::read_to_string(&file_path)?;
+        let updated_content: String = content
+            .lines()
+            .filter(|line| line.trim() != value_to_delete)
+            .collect::<Vec<&str>>()
+            .join("\n");
+
+        std::fs::write(&file_path, updated_content)?;
+        Ok(())
     }
 
     fn execute_select(
@@ -539,7 +709,7 @@ impl Node {
         let mut result_body = Vec::new();
         let mut combined_values = Vec::new();
         for pair in values.chunks(2) {
-            if query.contains("origin") || query.contains("destiny") {
+            if (query.contains("origin") || query.contains("destiny")) && pair.len() == 2 {
                 let combined = format!("{}/{}", pair[0], pair[1]);
                 combined_values.push(combined);
             } else {
@@ -935,6 +1105,9 @@ impl Node {
         if let Some(value) = write_to_flights_file(query) {
             return value;
         }
+        if let Some(result) = Self::write_airports_file(query) {
+            return result;
+        }
         Ok(frame)
     }
 
@@ -1242,6 +1415,7 @@ impl Node {
                 }
             }
             ConsistencyLevel::Weak => {
+                //como es weak se repara eventualmente
                 if let Some(replicator_id) = rep_ids.first() {
                     Self::repair_replicator(
                         (replicator_id, node_id),
@@ -1377,7 +1551,38 @@ impl Node {
         )?;
         Ok(frame)
     }
+    fn delete_both_tables(
+        query: &str,
+        rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: &String,
+        result: String,
+    ) -> Result<(), Error> {
+        if query.contains("seguimientoVuelos") {
+            Self::delete_from_table(query, "estadoVuelos", rep_nodes, id, &result)?;
+        } else if query.contains("estadoVuelos") {
+            Self::delete_from_table(query, "seguimientoVuelos", rep_nodes, id, &result)?;
+        };
+        Ok(())
+    }
+
+    fn look_both_tables(
+        query: &str,
+        result: &mut String,
+        query_select: String,
+        values: Vec<String>,
+        rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: &str,
+    ) -> Result<(), Error> {
+        if query.contains("seguimientoVuelos") {
+            *result = Self::execute_select(&query_select, &values, rep_nodes, 2, id)?.1;
+        } else if query.contains("estadoVuelos") {
+            let table_type = if query.contains("origin") { 0 } else { 1 };
+            *result = Self::execute_select(&query_select, &values, rep_nodes, table_type, id)?.1;
+        };
+        Ok(())
+    }
 }
+
 // *************************************************************************************************************************************************************************************
 
 #[cfg(test)]
