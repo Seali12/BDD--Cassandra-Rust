@@ -1,17 +1,16 @@
 use std::collections::HashMap;
 use std::io::{self, Error, ErrorKind};
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Record {
     pub values: Vec<String>,
     pub last_updated: u64,
 }
 
-pub fn parse_records(data: &str) -> io::Result<HashMap<String, Record>> {
-    let mut records = HashMap::new();
+pub fn parse_records(data: &str, records: &mut HashMap<String, Record>) -> io::Result<()> {
     let lines: Vec<&str> = data.lines().collect();
     if lines.is_empty() {
-        return Ok(records);
+        return Ok(());
     }
 
     let header_line: &str = lines[0];
@@ -30,8 +29,8 @@ pub fn parse_records(data: &str) -> io::Result<HashMap<String, Record>> {
         .position(|&h| h == "last_updated")
         .ok_or_else(|| Error::new(ErrorKind::Other, "No timestamp column found"))?;
 
-    load_rec(lines, headers, key_indices, timestamp_idx, &mut records);
-    Ok(records)
+    load_rec(lines, headers, key_indices, timestamp_idx, records);
+    Ok(())
 }
 
 fn get_key_indices(headers: &[&str]) -> io::Result<Vec<usize>> {
@@ -39,11 +38,11 @@ fn get_key_indices(headers: &[&str]) -> io::Result<Vec<usize>> {
 
     for (idx, &header) in headers.iter().enumerate() {
         match header {
-            "origin" | "date" | "flight_number" => indices.push(idx),
+            "last_updated" => indices.push(idx),
             _ => continue,
         }
     }
-    if indices.len() != 3 {
+    if indices.len() != 1 {
         return Err(Error::new(
             ErrorKind::Other,
             format!("Missing required columns. Found indices: {:?}", indices),

@@ -4,7 +4,7 @@
 //! discover_node, etc
 
 use lib::consistency::{get_consistency_level, ConsistencyLevel};
-use lib::cql::errors::{ErrorCql, GenericResult};
+use lib::cql::errors::GenericResult;
 use lib::hash::hashing;
 use lib::protocols::{
     gossip_digest::GossipDigest,
@@ -27,11 +27,10 @@ use lib::{
     utils_node::{
         choose_table_type, execute_pk_query, generate_rand_neighbors, handle_query,
         handle_query_locally, initialize_replicators, initilize_node_information,
-        replace_neighbors, write_to_flights_file,
+        replace_neighbors, write_to_file,
     },
 };
 use rand::Rng;
-use std::fs::OpenOptions;
 use std::{
     collections::{HashMap, HashSet},
     env,
@@ -464,7 +463,6 @@ impl Node {
             if frame.opcode == OpCode::Error {
                 return Ok(frame);
             }
-
             if query.contains("seguimientoVuelos") {
                 Self::insert_both_table(&query, "estadoVuelos", &rep_nodes, id)?;
             } else if query.contains("estadoVuelos") {
@@ -493,71 +491,6 @@ impl Node {
         } else {
             Ok(handle_error("No supported query"))
         }
-    }
-
-    pub fn write_airports_file(query: &str) -> Option<Result<Frame, Error>> {
-        if let Some((origin, destiny)) = Self::extract_airports_from_query(query) {
-            if let Err(e) = Self::save_airport_to_file(&origin, "airportOrigin.txt") {
-                return Some(Ok(handle_error(&e.to_string())));
-            }
-            if let Err(e) = Self::save_airport_to_file(&destiny, "airportDestiny.txt") {
-                return Some(Ok(handle_error(&e.to_string())));
-            }
-        }
-
-        None
-    }
-
-    pub fn extract_airports_from_query(query: &str) -> Option<(String, String)> {
-        let values_start = query.find("VALUES")?;
-
-        let values_content = &query[values_start..];
-
-        let mut values = Vec::new();
-        let mut start = 0;
-
-        while let Some(open_quote) = values_content[start..].find('\'') {
-            start += open_quote + 1;
-
-            if let Some(close_quote) = values_content[start..].find('\'') {
-                let value = &values_content[start..start + close_quote];
-                values.push(value.to_string());
-                start += close_quote + 1;
-            }
-        }
-
-        let (origin_pos, destiny_pos) = if query.contains("seguimientoVuelos") {
-            (4, 5)
-        } else {
-            (2, 3)
-        };
-
-        if values.len() > destiny_pos {
-            Some((values[origin_pos].clone(), values[destiny_pos].clone()))
-        } else {
-            None
-        }
-    }
-
-    pub fn save_airport_to_file(airport: &str, file_name: &str) -> GenericResult<()> {
-        let mut current_dir = env::current_dir()?;
-
-        while !current_dir.join(file_name).exists() {
-            if !current_dir.pop() {
-                return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
-            }
-        }
-
-        let airport_path = current_dir.join(file_name);
-
-        let content = std::fs::read_to_string(&airport_path)?;
-
-        if !content.lines().any(|line: &str| line == airport) {
-            let mut file = OpenOptions::new().append(true).open(airport_path)?;
-            writeln!(file, "{}", airport)?;
-        }
-
-        Ok(())
     }
 
     fn insert_both_table(
@@ -708,16 +641,8 @@ impl Node {
         let mut total_register_str = String::new();
         let mut result_body = Vec::new();
         let mut combined_values = Vec::new();
-        for pair in values.chunks(2) {
-            if (query.contains("origin") || query.contains("destiny")) && pair.len() == 2 {
-                let combined = format!("{}/{}", pair[0], pair[1]);
-                combined_values.push(combined);
-            } else {
-                for value in pair {
-                    combined_values.push(value.to_string());
-                }
-            }
-        }
+        Self::values_to_hash(values, query, &mut combined_values);
+        
         let mut processed_ids = HashSet::new(); // HashSet para almacenar los IDs procesados
         for (index, value) in combined_values.into_iter().enumerate() {
             let id_with_data = hashing(value);
@@ -992,7 +917,37 @@ impl Node {
                     .expect("No Valid Frame, return None");
             }
         }
+
+        if let Err(e) = Self::clear_files() {
+            return Ok(handle_error(&e.to_string()));
+        }
+
         Ok(frame)
+    }
+
+    fn clear_files() -> io::Result<()> {
+        let files = [
+            "seguimientoVuelos.txt",
+            "estadoVuelos.txt",
+            "airportOrigin.txt",
+            "airportDestiny.txt",
+        ];
+
+        for file_name in files.iter() {
+            let mut current_dir = env::current_dir()?;
+            while !current_dir.join(file_name).exists() {
+                if !current_dir.pop() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::NotFound,
+                        format!("Could not find {}", file_name),
+                    ));
+                }
+            }
+
+            let file_path = current_dir.join(file_name);
+            std::fs::write(file_path, "")?;
+        }
+        Ok(())
     }
 
     fn look_for_register(
@@ -1102,15 +1057,26 @@ impl Node {
         if frame.opcode == OpCode::Error {
             return Ok(frame);
         }
-        if let Some(value) = write_to_flights_file(query) {
-            return value;
+        if let Err(e) = Self::write_files_for_insert(query) {
+            return Ok(handle_error(&e.to_string()));
         }
-        if let Some(result) = Self::write_airports_file(query) {
-            return result;
-        }
+
         Ok(frame)
     }
 
+    fn write_files_for_insert(query: &str) -> GenericResult<()> {
+        if query.contains("seguimientoVuelos") || query.contains("estadoVuelos") {
+            write_to_file(
+                query,
+                format!("{}.txt", extract_table_name(query).unwrap_or_default()).as_str(),
+                "flight_number",
+            )?;
+        }
+
+        write_to_file(query, "airportOrigin.txt", "origin")?;
+        write_to_file(query, "airportDestiny.txt", "destiny")?;
+        Ok(())
+    }
     // ********************************************************************************************************************************************************************
 
     // ******************************************* DESCUBRIMIENTO Y MANEJO DE MENSAJES NODE **********************************************************************************
@@ -1319,21 +1285,26 @@ impl Node {
     //********************************************* READ REAPAIR *********************************************************************************************************************
 
     fn handle_read_repair(
-        primary_data: String,
+        primary_data: &String,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: usize,
         query: &str,
         t_type: i32,
     ) -> io::Result<()> {
+        println!("PRIMARY DATA: {}", primary_data);
+        println!("REP NOODES{:?}", rep_nodes);
         let rep_map = {
             let guard = rep_nodes.lock().map_err(|e| {
                 io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
             })?;
             guard.clone()
         };
+        println!("ID: {}", id);
         let rep_ids = rep_map
             .get(&id.to_string())
             .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "No replicators found"))?;
+
+        println!("REP_ID: {:?}", rep_ids);
 
         let lines: Vec<&str> = primary_data.lines().collect(); // headers
         if lines.is_empty() {
@@ -1347,54 +1318,34 @@ impl Node {
             .unwrap_or(0);
 
         let hdrs: Vec<&str> = header_parts[headers_start..].to_vec();
-        let p_rec = parse_records(&primary_data)?;
+        let mut p_rec = HashMap::new();
+        parse_records(&primary_data, &mut p_rec)?;
         let mut t_name = String::new();
         match extract_table_name(query) {
             Some(table) => t_name = table,
             None => println!("Error al extraer tabla"),
         }
         let t_data = (t_name.as_str(), t_type);
-        Self::process_records(rep_ids, id, query, t_data, p_rec, rep_nodes.clone(), hdrs)?;
+        Self::process_records(
+            rep_ids,
+            id,
+            query,
+            t_data,
+            &mut p_rec,
+            rep_nodes.clone(),
+            hdrs,
+        )?;
         Ok(())
     }
 
-    fn repair_inconsistencies(
-        primary_records: &HashMap<String, Record>,
-        replicator_records: &HashMap<String, Record>,
-        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        node_id: usize,
-        table_name: &String,
-        headers: &[&str],
-    ) -> io::Result<()> {
-        for (key, primary_record) in primary_records {
-            if let Some(replica_record) = replicator_records.get(key) {
-                // Comparar cada columna
-                for (i, header) in headers.iter().enumerate() {
-                    // Comparar valores y timestamps
-                    if let (Some(primary_value), Some(replica_value)) =
-                        (primary_record.values.get(i), replica_record.values.get(i))
-                    {
-                        Self::update_record(
-                            (primary_value, replica_value),
-                            key,
-                            (primary_record, replica_record),
-                            (table_name, header),
-                            replicator_nodes,
-                            node_id,
-                        )?;
-                    }
-                }
-            }
-        }
-        Ok(())
-    }
+    
 
     fn process_records(
         rep_ids: &[String],
         node_id: usize,
         query: &str,
         table_data: (&str, i32),
-        p_rec: HashMap<String, Record>,
+        p_rec: &mut HashMap<String, Record>,
         data: Arc<Mutex<HashMap<String, Vec<String>>>>,
         hdrs: Vec<&str>,
     ) -> Result<(), Error> {
@@ -1402,26 +1353,24 @@ impl Node {
         let consistency = get_consistency_level(table_name);
         match consistency {
             ConsistencyLevel::Strong => {
-                for replicator_id in rep_ids {
-                    Self::repair_replicator(
-                        (replicator_id, node_id),
-                        query,
-                        table_type,
-                        &p_rec,
-                        &data,
-                        &hdrs,
-                        table_name,
-                    )?;
-                }
+                Self::repair_replicator(
+                    (rep_ids, node_id),
+                    query,
+                    table_type,
+                    p_rec,
+                    &data,
+                    &hdrs,
+                    table_name,
+                )?;
             }
             ConsistencyLevel::Weak => {
                 //como es weak se repara eventualmente
                 if let Some(replicator_id) = rep_ids.first() {
                     Self::repair_replicator(
-                        (replicator_id, node_id),
+                        (rep_ids, node_id),
                         query,
                         table_type,
-                        &p_rec,
+                        p_rec,
                         &data,
                         &hdrs,
                         table_name,
@@ -1433,78 +1382,98 @@ impl Node {
     }
 
     fn repair_replicator(
-        node_info: (&str, usize),
+        node_info: (&[String], usize),
         query: &str,
         table_type: i32,
-        p_rec: &HashMap<String, Record>,
+        p_rec: &mut HashMap<String, Record>,
         data: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         headers: &[&str],
         table_name: &str,
     ) -> Result<(), Error> {
-        let (replicator_id, node_id) = node_info;
+        let (rep_ids, node_id) = node_info;
 
-        if let Ok(mut stream) = TcpStream::connect(format!(
-            "{}:{}",
-            BASE_IP_ADDRESS,
-            BASE_PORT + replicator_id.parse::<usize>().unwrap_or(0)
-        )) {
-            let message = format!("{},{},QUERY,{},{}", node_id, 0, query, table_type);
-            if stream.write_all(message.as_bytes()).is_ok() {
-                let mut buffer = [0; 1024];
-                if stream.read(&mut buffer).is_ok() {
-                    let replicator_data = String::from_utf8_lossy(&buffer).to_string();
-                    let replicator_records = parse_records(&replicator_data)?;
-                    Self::repair_inconsistencies(
-                        p_rec,
-                        &replicator_records,
-                        data,
-                        node_id,
-                        &table_name.to_string(),
-                        headers,
-                    )?;
+        println!("query: {}", query);
+        println!("replicators: {:?}", rep_ids);
+        for replicator_id in rep_ids {
+            if let Ok(mut stream) = TcpStream::connect(format!(
+                "{}:{}",
+                BASE_IP_ADDRESS,
+                BASE_PORT + replicator_id.parse::<usize>().unwrap_or(0)
+            )) {
+                let message = format!("{},{},QUERY,{},{}", node_id, 0, query, table_type);
+                if stream.write_all(message.as_bytes()).is_ok() {
+                    let mut buffer = [0; 1024];
+                    if stream.read(&mut buffer).is_ok() {
+                        let replicator_data = String::from_utf8_lossy(&buffer).to_string();
+                        println!("REPLICATOR DATA: {}", replicator_data);
+                        parse_records(&replicator_data, p_rec)?;
+                        println!("REP RECORDS: {:?}", p_rec);
+                    }
                 }
             }
         }
+
+        if let Some(record) = Self::find_latest_record(&p_rec) {
+            let headers_str = headers.join(",");
+
+            Self::update_record(
+                record,
+                (&table_name.to_string(), &headers_str),
+                data,
+                node_id,
+            )?;
+        } else {
+            println!("No se encontraron records en el sistema");
+        }
+
         Ok(())
     }
 
+    fn find_latest_record(records: &HashMap<String, Record>) -> Option<&Record> {
+        records
+            .iter()
+            .max_by_key(|(_key, record)| record.last_updated)
+            .map(|(_key, record)| record)
+    }
+
     fn update_record(
-        values: (&String, &String),
-        record_key: &str,
-        records: (&Record, &Record),
+        record: &Record,
         table_data: (&String, &str),
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         node_id: usize,
     ) -> Result<(), Error> {
-        let (primary_value, replica_value) = values;
-        let (primary_record, replica_record) = records;
-        let (table_name, header) = table_data;
-        if primary_value != replica_value {
-            let key_parts: Vec<&str> = record_key.split('/').collect();
-            if key_parts.len() != 3 {
-                return Err(io::Error::new(io::ErrorKind::Other, "Invalid key format"));
-            }
-            let where_clause = format!(
+        let (table_name, headers) = table_data;
+
+        println!("header: {}", headers);
+
+        let set_clause = headers
+            .split(',') // Dividimos el str por comas
+            .enumerate()
+            .map(|(i, header)| format!("{} = '{}'", header.trim(), record.values[i]))
+            .collect::<Vec<String>>()
+            .join(", ");
+
+        println!("SET CLAUSE: {}", set_clause);
+
+        let where_clause = if table_name == "estadoVuelos" {
+            format!(
                 "origin = '{}' AND date = '{}'",
-                key_parts[1], // origin
-                key_parts[2], // date
-            );
-            let update_query = match primary_record
-                .last_updated
-                .cmp(&replica_record.last_updated)
-            {
-                std::cmp::Ordering::Greater => format!(
-                    "UPDATE {} SET {} = '{}' WHERE {}",
-                    table_name, header, primary_value, where_clause
-                ),
-                std::cmp::Ordering::Less => format!(
-                    "UPDATE {} SET {} = '{}' WHERE {}",
-                    table_name, header, replica_value, where_clause
-                ),
-                std::cmp::Ordering::Equal => "up to date".to_string(),
-            };
-            Self::send_repair(update_query, replicator_nodes, node_id)?;
+                record.values[2], // origin
+                record.values[4]  // date
+            )
+        } else {
+            format!(
+                "flight_number = '{}'",
+                record.values[0] // flight_number
+            )
         };
+
+        let update_query = format!(
+            "UPDATE {} SET {} WHERE {}",
+            table_name, set_clause, where_clause
+        );
+
+        Self::send_repair(update_query, replicator_nodes, node_id)?;
         Ok(())
     }
 
@@ -1535,22 +1504,33 @@ impl Node {
         table_type: i32,
         id: &str,
     ) -> Result<Frame, Error> {
+        println!("LLEGO SELECT");
         let (frame, primary_data) = Self::execute_select(query, values, rep_nodes, table_type, id)?;
         if frame.opcode == OpCode::Error {
             return Ok(frame);
         }
+        println!("VALUES: {:?}", values);
+        println!("PASO SELECT 1 ");
         let rep_nodes_copy = Arc::clone(rep_nodes);
         let query_clone = query.to_string();
-        let id_hash = hashing(values.join("/"));
-        Self::handle_read_repair(
-            primary_data,
-            &rep_nodes_copy,
-            id_hash,
-            &query_clone,
-            table_type,
-        )?;
+        println!("VALUE A HASHEAR: {:?}", values.join("/"));
+
+        let mut combined_values = Vec::new();
+        Self::values_to_hash(values, query, &mut combined_values);
+        for value in combined_values {
+            let id_hash = hashing(value);
+            println!("hashing: {:?}", id_hash);
+            Self::handle_read_repair(
+                &primary_data,
+                &rep_nodes_copy,
+                id_hash,
+                &query_clone,
+                table_type,
+            )?;
+        }
         Ok(frame)
     }
+    
     fn delete_both_tables(
         query: &str,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
@@ -1581,7 +1561,22 @@ impl Node {
         };
         Ok(())
     }
+
+    fn values_to_hash(values: &[String], query: &str, combined_values: &mut Vec<String>) {
+        for pair in values.chunks(2) {
+            if (query.contains("origin") || query.contains("destiny")) && pair.len() == 2 {
+                let combined = format!("{}/{}", pair[0], pair[1]);
+                combined_values.push(combined);
+            } else {
+                for value in pair {
+                    combined_values.push(value.to_string());
+                }
+            }
+        }
+    }
 }
+
+
 
 // *************************************************************************************************************************************************************************************
 

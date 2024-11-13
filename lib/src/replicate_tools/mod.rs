@@ -92,6 +92,48 @@ fn send_to_replicators(
     None
 }
 
+/// Fnction to send a message to a specific replicator node
+/// that recive as a parameter
+pub fn send_to_replicator(
+    replicator_nodes: &HashMap<String, Vec<String>>,
+    node_id: usize,
+    replicator_id: &str,
+    query: &str,
+    table_type: i32,
+) -> Option<[u8; 1024]> {
+    // Buscamos el nodo por ID
+    if let Some(replicators) = replicator_nodes.get(&node_id.to_string()) {
+        // Verificamos si el replicador específico existe
+        if replicators.contains(&replicator_id.to_string()) {
+            // Formamos la dirección para el replicador específico
+            let address = format!(
+                "{}:{}",
+                BASE_IP_ADDRESS,
+                BASE_PORT + replicator_id.parse::<usize>().unwrap_or(0)
+            );
+            // Intentamos conectar con el replicador
+            if let Ok(mut stream) = TcpStream::connect(address) {
+                let message = format!("{},{},QUERY,{},{}", node_id, 0, query, table_type);
+
+                // Enviamos la query
+                if let Err(e) = stream.write_all(message.as_bytes()) {
+                    eprintln!("Failed to send query to Node {}: {}", replicator_id, e);
+                    return None;
+                }
+                // Leemos la respuesta
+                let mut buffer = [0; 1024];
+                if let Err(e) = stream.read(&mut buffer) {
+                    eprintln!("Failed to read response from Node {}: {}", replicator_id, e);
+                    return None;
+                }
+
+                return Some(buffer);
+            }
+        }
+    }
+    None
+}
+
 pub fn manage_node_unavailable(
     replicator_nodes: &HashMap<String, Vec<String>>,
     id: usize,

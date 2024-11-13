@@ -172,74 +172,72 @@ pub fn choose_table_type(query: &str, modified_query: &mut String, id: &String) 
     }
 }
 
-pub fn save_flight_number(flight_number: &str, file_name: &str) -> GenericResult<()> {
+pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> GenericResult<()> {
+    let value = match extract_value_from_query(query, column_name) {
+        Some(v) => v,
+        None => return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>),
+    };
+    if value.is_empty() || (file_name.contains("airport") && value.contains('-')) {
+        return Ok(());
+    }
+
     let mut current_dir = env::current_dir()?;
     while !current_dir.join(file_name).exists() {
         if !current_dir.pop() {
             return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
         }
     }
-    let flights_path = current_dir.join(file_name);
-    // para verificar si el flight_number ya existe en el archivo
-    let content = std::fs::read_to_string(&flights_path)?;
-    if !content.lines().any(|line: &str| line == flight_number) {
-        let mut file = OpenOptions::new().append(true).open(flights_path)?;
 
-        writeln!(file, "{}", flight_number)?;
-    } else {
-        return Err(Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>);
+    let file_path = current_dir.join(file_name);
+
+    let content = std::fs::read_to_string(&file_path)?;
+    if content.lines().any(|line| line == value) {
+        if file_name.contains("Vuelos") {
+            return Err(
+                Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>
+            );
+        }
+        return Ok(());
     }
+
+    let mut file = OpenOptions::new().append(true).open(file_path)?;
+    writeln!(file, "{}", value)?;
+
     Ok(())
 }
 
-pub fn write_to_flights_file(query: &str) -> Option<Result<Frame, Error>> {
-    if query.contains("seguimientoVuelos") {
-        if let Some(flight_number) = extract_flight_number_from_query(query) {
-            if let Err(e) = save_flight_number_to_file(&flight_number, "seguimientoVuelos.txt") {
-                return Some(Ok(handle_error(&e.to_string())));
-            }
-        }
-    } else if query.contains("estadoVuelos") {
-        if let Some(flight_number) = extract_flight_number_from_query(query) {
-            if let Err(e) = save_flight_number_to_file(&flight_number, "estadoVuelos.txt") {
-                return Some(Ok(handle_error(&e.to_string())));
-            }
-        }
-    }
-    None
-}
-
-pub fn extract_flight_number_from_query(query: &str) -> Option<String> {
+fn extract_value_from_query(query: &str, column_name: &str) -> Option<String> {
     let values_start = query.find("VALUES")?;
     let values_content = &query[values_start..];
+    let mut values = Vec::new();
+    let mut in_quote = false;
+    let mut current_value = String::new();
 
-    let open_paren = values_content.find('\'')?;
-    let close_paren = values_content[open_paren + 1..].find('\'')?;
-
-    Some(values_content[open_paren + 1..open_paren + 1 + close_paren].to_string())
-}
-
-pub fn save_flight_number_to_file(flight_number: &str, file_name: &str) -> GenericResult<()> {
-    let mut current_dir = env::current_dir()?;
-    while !current_dir.join(file_name).exists() {
-        if !current_dir.pop() {
-            return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
+    for c in values_content.chars() {
+        match c {
+            '\'' => {
+                if in_quote {
+                    values.push(current_value.clone());
+                    current_value.clear();
+                }
+                in_quote = !in_quote;
+            }
+            _ if in_quote => current_value.push(c),
+            _ => continue,
         }
     }
-
-    let flights_path = current_dir.join(file_name);
-
-    // para verificar si el flight_number ya existe en el archivo
-    let content = std::fs::read_to_string(&flights_path)?;
-    if !content.lines().any(|line: &str| line == flight_number) {
-        let mut file = OpenOptions::new().append(true).open(flights_path)?;
-
-        writeln!(file, "{}", flight_number)?;
+    let position = if query.contains("seguimientoVuelos") || query.contains("estadoVuelos") {
+        match column_name {
+            "flight_number" => 0,
+            "origin" => 2,
+            "destiny" => 3,
+            _ => return None,
+        }
     } else {
-        return Err(Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>);
-    }
+        return None;
+    };
 
-    Ok(())
+    values.get(position).cloned()
 }
 
 pub fn execute_pk_query<F>(
