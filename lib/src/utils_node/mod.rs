@@ -179,34 +179,38 @@ pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> Generic
         Some(v) => v,
         None => return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>),
     };
+
     if value.is_empty() || (file_name.contains("airport") && value.contains('-')) {
         return Ok(());
     }
 
-    let mut current_dir = env::current_dir()?;
-    while !current_dir.join(file_name).exists() {
-        if !current_dir.pop() {
-            return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
-        }
+    let file_path = PathBuf::from("../files").join(file_name);
+
+    if !file_path.exists() {
+        return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
     }
 
-    let file_path = current_dir.join(file_name);
     let mut file = OpenOptions::new().append(true).open(file_path)?;
-    writeln!(file, "{}", value)?;
 
+    writeln!(file, "{}", value)?;
     Ok(())
 }
 
-pub fn check_if_flight_exist(file_path: &PathBuf, value: &String, file_name: &str) -> GenericResult<()>{
+pub fn check_if_flight_exist(
+    file_path: &PathBuf,
+    value: &String,
+    file_name: &str,
+) -> GenericResult<()> {
     let content = std::fs::read_to_string(file_path)?;
-    Ok(if content.lines().any(|line| line == *value) {
+    if content.lines().any(|line| line == *value) {
         if file_name.contains("Vuelos") {
             return Err(
                 Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>
             );
         }
         return Ok(());
-    })
+    };
+    Ok(())
 }
 
 pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String> {
@@ -330,9 +334,8 @@ pub fn handle_query_locally(
 }
 
 pub fn log_node_alive(id: &String) -> io::Result<()> {
-    let line = format!("{}=ALIVE", id.to_string());
+    let line = format!("{}=ALIVE", id);
     let log_path = PathBuf::from("../node/log.txt");
-    println!("log_path: {:?}", log_path);
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
@@ -425,54 +428,37 @@ fn check_state(
 }
 
 pub fn clear_files() -> io::Result<()> {
-    let files = [
-        "seguimientoVuelos.txt",
-        "estadoVuelos.txt",
-        "airportOrigin.txt",
-        "airportDestiny.txt",
-    ];
+    let files = ["seguimientoVuelos.txt", "estadoVuelos.txt"];
 
     for file_name in files.iter() {
-        let mut current_dir = env::current_dir()?;
-        while !current_dir.join(file_name).exists() {
-            if !current_dir.pop() {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("Could not find {}", file_name),
-                ));
-            }
+        let file_path = PathBuf::from("../files").join(file_name);
+
+        if !file_path.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Could not find {}", file_name),
+            ));
         }
 
-        let file_path = current_dir.join(file_name);
         std::fs::write(file_path, "")?;
     }
     Ok(())
 }
 
 pub fn write_files_for_insert(query: &str) -> GenericResult<()> {
-    if query.contains("seguimientoVuelos"){
-        write_to_file(
-            query,
-            format!("{}.txt", extract_table_name(query).unwrap_or_default()).as_str(),
-            "flight_number",
-        )?;
-    } else if query.contains("estadoVuelos") {
-        write_to_file(
-            query,
-            format!("{}.txt", extract_table_name(query).unwrap_or_default()).as_str(),
-            "flight_number",
-        )?;
-    }
+    write_to_file(
+        query,
+        format!("{}.txt", extract_table_name(query).unwrap_or_default()).as_str(),
+        "flight_number",
+    )?;
 
-    write_to_file(query, "airportOrigin.txt", "origin")?;
-    write_to_file(query, "airportDestiny.txt", "destiny")?;
     Ok(())
 }
 
 pub fn check_previous_state(node_id: &str) -> io::Result<bool> {
     let current_dir = env::current_dir()?;
     let log_path = current_dir.join("log.txt");
-    
+
     if !log_path.exists() {
         return Ok(false);
     }
@@ -480,7 +466,7 @@ pub fn check_previous_state(node_id: &str) -> io::Result<bool> {
     let file = File::open(log_path)?;
     let reader = BufReader::new(file);
     let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
-    
+
     for line in lines.iter().rev() {
         if line == &format!("{}=ALIVE", node_id) {
             return Ok(true);
@@ -494,14 +480,14 @@ pub fn check_previous_state(node_id: &str) -> io::Result<bool> {
 pub fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
     let current_dir = env::current_dir()?;
     let log_path = current_dir.join("log.txt");
-    
+
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
         .open(log_path)?;
-        
+
     writeln!(file, "{}={}", node_id, state)?;
-    
+
     Ok(())
 }
 

@@ -5,13 +5,14 @@
 
 use lib::consistency::{get_consistency_level, ConsistencyLevel};
 use lib::hash::hashing;
-use lib::record::{parse_records, Record};
 use lib::protocols::{
     gossip_digest::GossipDigest,
     gossip_protocol::{handle_ack_message, handle_syn, process_gossip, send_syn_to_random_nodes},
     native_protocol::{handle_error, handle_startup, process_query_result, Frame, OpCode},
 };
+use lib::record::{parse_records, Record};
 use lib::{
+    cql::errors::ErrorCql,
     cql::execute::execute_query,
     cql::parser::{
         clear_data, extract_table_name, extract_unique_column_values,
@@ -19,17 +20,17 @@ use lib::{
         file_exists_in_folder, parse_values_from_insert, parser, prepare_query_for_parser,
         query_to_select, read_table_type,
     },
-    cql::errors::ErrorCql,
 };
 use lib::{
-    replicate_tools::{handle_replicate, manage_node_unavailable, replicate_query, update_node_data},
+    replicate_tools::{
+        handle_replicate, manage_node_unavailable, replicate_query, update_node_data,
+    },
     utils_node::{
-        choose_table_type, execute_pk_query, generate_rand_neighbors, handle_query,
-        handle_query_locally, initialize_replicators, initilize_node_information,
-        replace_neighbors, write_files_for_insert, check_replicators_state, log_node_alive,
-        clear_files, check_previous_state, write_node_state, values_to_hash,check_if_flight_exist,
-        extract_value_from_query
-        
+        check_if_flight_exist, check_previous_state, check_replicators_state, choose_table_type,
+        clear_files, execute_pk_query, extract_value_from_query, generate_rand_neighbors,
+        handle_query, handle_query_locally, initialize_replicators, initilize_node_information,
+        log_node_alive, replace_neighbors, values_to_hash, write_files_for_insert,
+        write_node_state,
     },
 };
 use rand::Rng;
@@ -262,14 +263,13 @@ impl Node {
 
             let mut last_seen_states: HashMap<String, bool> = HashMap::new(); // true = alive, false = dead
 
-            // Inicializar estados para todos los nodos excepto el 1
             for node_id in 2..=8 {
                 last_seen_states.insert(node_id.to_string(), false);
             }
 
             loop {
                 thread::sleep(Duration::from_secs(1));
-                
+
                 let mut gossip_digest_guard = gossip_digest.lock().map_err(|e| {
                     io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                 })?;
@@ -281,8 +281,7 @@ impl Node {
 
                     let is_alive = digest.last_updated.elapsed() <= Duration::from_secs(20);
                     let last_state = last_seen_states.get(node_id).copied().unwrap_or(false);
-                    // Verificar si el estado ha cambiado
-                    // Solo registrar el cambio si el estado es diferente
+                    
                     if is_alive != last_state {
                         if is_alive {
                             write_node_state(node_id, "ALIVE")?;
@@ -514,12 +513,12 @@ impl Node {
         };
         let condition = extract_where_clause(&query);
         let values = extract_values_from_condition(&condition);
-     
+
         if query.contains("SELECT") {
             Self::execute_repair(&query, &values, &rep_nodes, table_type, id)?;
             let (result, _) = Self::execute_select(&query, &values, &rep_nodes, table_type, id)?;
             Ok(result)
-        }else if query.contains("INSERT") {
+        } else if query.contains("INSERT") {
             let frame = Self::handle_insert(&query, &rep_nodes, id)?;
             if frame.opcode == OpCode::Error {
                 return Ok(frame);
@@ -537,7 +536,8 @@ impl Node {
                 return Self::clear_db(id, &query, &rep_nodes);
             }
             let mut result = String::new();
-            let frame = Self::handle_delete(&query, &rep_nodes, table_type, id, &values, &mut result)?;
+            let frame =
+                Self::handle_delete(&query, &rep_nodes, table_type, id, &values, &mut result)?;
             if frame.opcode == OpCode::Error {
                 return Ok(frame);
             }
@@ -602,12 +602,12 @@ impl Node {
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
         result: &str,
-        values: &Vec<String>,
+        values: &[String],
     ) -> io::Result<()> {
         if query.contains("seguimientoVuelos") {
-            Self::handle_seguimiento_delete(result, target_table, rep_nodes, id,values)?;
+            Self::handle_seguimiento_delete(result, target_table, rep_nodes, id, values)?;
         } else if query.contains("estadoVuelos") {
-            Self::handle_estado_delete(target_table, rep_nodes, id, result,values)?;
+            Self::handle_estado_delete(target_table, rep_nodes, id, result, values)?;
         }
 
         Ok(())
@@ -618,7 +618,7 @@ impl Node {
         target_table: &str,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
-        values: &Vec<String>,
+        values: &[String],
     ) -> io::Result<()> {
         let lines: Vec<&str> = result.lines().collect();
         if lines.len() < 2 {
@@ -635,9 +635,15 @@ impl Node {
                     "DELETE FROM {} WHERE origin = '{}' AND date = '{}'",
                     target_table, origin, date
                 );
-                println!("delete_query: {:?}", delete_query);
 
-                Self::handle_delete(&delete_query, rep_nodes, 0, id, values, &mut result.to_string())?;
+                Self::handle_delete(
+                    &delete_query,
+                    rep_nodes,
+                    0,
+                    id,
+                    values,
+                    &mut result.to_string(),
+                )?;
                 Self::delete_from_file("seguimientoVuelos.txt", flight_number)?;
                 Self::delete_from_file("estadoVuelos.txt", flight_number)?;
             }
@@ -650,7 +656,7 @@ impl Node {
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
         result: &str,
-        values: &Vec<String>,
+        values: &[String],
     ) -> io::Result<()> {
         let lines: Vec<&str> = result.lines().collect();
         if lines.len() < 2 {
@@ -666,9 +672,15 @@ impl Node {
                     "DELETE FROM {} WHERE flight_number = '{}'",
                     target_table, flight_number
                 );
-                
-                println!("delete_query: {:?}", delete_query);
-                Self::handle_delete(&delete_query, rep_nodes, 2, id, values, &mut result.to_string())?;
+
+                Self::handle_delete(
+                    &delete_query,
+                    rep_nodes,
+                    2,
+                    id,
+                    values,
+                    &mut result.to_string(),
+                )?;
                 Self::delete_from_file("seguimientoVuelos.txt", flight_number)?;
                 Self::delete_from_file("estadoVuelos.txt", flight_number)?;
             }
@@ -677,17 +689,15 @@ impl Node {
     }
 
     fn delete_from_file(file_name: &str, value_to_delete: &str) -> io::Result<()> {
-        let mut current_dir = env::current_dir()?;
-        while !current_dir.join(file_name).exists() {
-            if !current_dir.pop() {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    format!("Could not find {}", file_name),
-                ));
-            }
+        let file_path = PathBuf::from("../files").join(file_name);
+
+        if !file_path.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("Could not find {}", file_name),
+            ));
         }
 
-        let file_path = current_dir.join(file_name);
         let content = std::fs::read_to_string(&file_path)?;
         let updated_content: String = content
             .lines()
@@ -903,12 +913,12 @@ impl Node {
                 Self::read_response(stream, buffer, id, index)
             }
             Err(e) => {
-                if !query.contains("INSERT"){
+                if !query.contains("INSERT") {
                     manage_node_unavailable(replicator_nodes, id, query, table_type, e)
-                 }else {
-                    format!("{},{},QUERY_RESULT,{}", id, 0, "Executed on Replicators".to_string())
-                 }
-                },
+                } else {
+                    format!("{},{},QUERY_RESULT,{}", id, 0, "Executed on Replicators")
+                }
+            }
         }
     }
 
@@ -984,14 +994,20 @@ impl Node {
         };
         for node_id in 1..=8 {
             let table_types = match (pk_origin, pk_destiny) {
-                (true, false) => vec![0],  // Solo origen
-                (false, true) => vec![1],  // Solo destino
-                (false, false) => vec![2], // Ni origen ni destino
-                (true, true) => vec![0, 1] // Ambos
+                (true, false) => vec![0],   // Solo origen
+                (false, true) => vec![1],   // Solo destino
+                (false, false) => vec![2],  // Ni origen ni destino
+                (true, true) => vec![0, 1], // Ambos
             };
-            println!("TIPOS TABLA: {:?}", table_types);
             for table_type in table_types {
-                if let Some(new_frame) = Self::manage_query_exe(node_id, id, query, result_body, table_type, &replicators)? {
+                if let Some(new_frame) = Self::manage_query_exe(
+                    node_id,
+                    id,
+                    query,
+                    result_body,
+                    table_type,
+                    &replicators,
+                )? {
                     frame = new_frame;
                 }
             }
@@ -1031,12 +1047,12 @@ impl Node {
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
         id: &String,
-        values: &Vec<String>,
+        values: &[String],
         result: &mut String,
     ) -> Result<Frame, Error> {
-        let query_select = query_to_select(&query);
-        Self::look_both_tables(&query, result, query_select, values.to_vec(), &rep_nodes, id)?;
-        
+        let query_select = query_to_select(query);
+        Self::look_both_tables(query, result, query_select, values.to_vec(), rep_nodes, id)?;
+
         let condition = extract_where_clause(query);
         let mut values = extract_values_from_condition(&condition);
         if table_type == 1 || table_type == 0 {
@@ -1091,54 +1107,75 @@ impl Node {
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &str,
     ) -> Result<Frame, Error> {
-        let mut frame = Frame::new(OpCode::Error, b"Error executing insert".to_vec());
-        
+        let table_types = match Self::validate_insert(query)? {
+            Ok(data) => data,
+            Err(error_frame) => return Ok(error_frame),
+        };
+
+        Self::execute_insert_process(query, rep_nodes, id, table_types)
+    }
+
+    fn validate_insert(query: &str) -> Result<Result<Vec<i32>, Frame>, Error> {
         let (pk_origin, pk_destiny) = match is_pk_destiny_or_origin(query) {
             Ok(value) => value,
-            Err(value) => return value,
+            Err(value) => return Err(value.unwrap_err()),
         };
 
         let table_types = match (pk_origin, pk_destiny) {
-            (true, false) => vec![0],  // Solo origen
-            (false, true) => vec![1],  // Solo destino
-            (false, false) => vec![2], // Ni origen ni destino
-            (true, true) => vec![0, 1] // Ambos
-        };        
-        let t_name ;
-        match extract_table_name(query) {
-            Some(table) => t_name = table,
-            None => {println!("InvalidTable: Couldn't find the table");
-                    t_name = String::new()},
-        }
-        let value = match extract_value_from_query(query, "flight_number") {
-            Some(v) => v,
-            None => return Ok(handle_error(&ErrorCql::Error.to_string())),
+            (true, false) => vec![0],   // Solo origen
+            (false, true) => vec![1],   // Solo destino
+            (false, false) => vec![2],  // Ni origen ni destino
+            (true, true) => vec![0, 1], // Ambos
         };
 
-        let path = format!("../{}.txt", t_name);
-        let file_path =  PathBuf::from(&path);
-        println!("path: {:?}", path);
+        let t_name = match extract_table_name(query) {
+            Some(table) => table,
+            None => return Ok(Err(handle_error(&ErrorCql::InvalidTable.to_string()))),
+        };
+
+        let value = match extract_value_from_query(query, "flight_number") {
+            Some(v) => v,
+            None => return Ok(Err(handle_error(&ErrorCql::Error.to_string()))),
+        };
+
+        let path = format!("../files/{}.txt", t_name);
+        let file_path = PathBuf::from(&path);
+
         match check_if_flight_exist(&file_path, &value, &t_name) {
-            Ok(_) => (),
+            Ok(_) => Ok(Ok(table_types)),
             Err(e) => {
                 if e.to_string().contains("ExistingFlight") {
-                    return Ok(handle_error(&ErrorCql::ExistingFlight.to_string()));
+                    Ok(Err(handle_error(&ErrorCql::ExistingFlight.to_string())))
+                } else {
+                    Ok(Err(handle_error(&e.to_string())))
                 }
-                return Ok(handle_error(&e.to_string()));
             }
         }
+    }
+
+    fn execute_insert_process(
+        query: &str,
+        rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: &str,
+        table_types: Vec<i32>,
+    ) -> Result<Frame, Error> {
+        let mut frame = Frame::new(OpCode::Error, b"Error executing insert".to_vec());
 
         for table_type in table_types {
-            if let Ok(Some(new_frame)) = Self::execute_insert(query, rep_nodes, &id.to_string(), table_type) {
+            if let Ok(Some(new_frame)) =
+                Self::execute_insert(query, rep_nodes, &id.to_string(), table_type)
+            {
                 frame = new_frame;
             }
         }
+
         if frame.opcode == OpCode::Error {
             return Ok(frame);
         }
+
         match write_files_for_insert(query) {
             Ok(_) => Ok(frame),
-            Err(e) => Ok(handle_error(&e.to_string()))
+            Err(e) => Ok(handle_error(&e.to_string())),
         }
     }
 
@@ -1200,7 +1237,7 @@ impl Node {
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
         let neighbor_set: HashSet<String> = neighbors.iter().cloned().collect();
 
-        let _ = Self::actualize_state(gossip_digest_map, neighbor_set, id)?;
+        Self::actualize_state(gossip_digest_map, neighbor_set, id)?;
         println!("\n");
 
         Ok(())
@@ -1224,17 +1261,16 @@ impl Node {
         gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>>,
         neighbor_set: HashSet<String>,
         id: &str,
-    ) -> io::Result<()>  {
+    ) -> io::Result<()> {
         let dead_threshold = Duration::from_secs(20);
         for (node_id, gossip_digest) in gossip_digest_map.iter() {
             if neighbor_set.contains(node_id) || node_id == id {
-                let digest = if node_id == id
-                    || gossip_digest.last_updated.elapsed() < dead_threshold
-                {
-                    "ALIVE"
-                } else {
-                    "DEAD"
-                };
+                let digest =
+                    if node_id == id || gossip_digest.last_updated.elapsed() < dead_threshold {
+                        "ALIVE"
+                    } else {
+                        "DEAD"
+                    };
                 println!(
                     "Node {}: State: {}, Heartbeat: {}, Last updated: {:.2?} ago",
                     node_id,
@@ -1246,7 +1282,7 @@ impl Node {
         }
         Ok(())
     }
-    
+
     fn connect_neighbors(
         neighbors: Vec<String>,
         id: &str,
@@ -1258,15 +1294,17 @@ impl Node {
                 let mut gossip_digest_guard = gossip_digest.lock().map_err(|e| {
                     io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                 })?;
-                
-                let entry = gossip_digest_guard.entry(node_id.clone()).or_insert_with(|| {
-                    GossipDigest::new(format!(
-                        "{}:{}",
-                        BASE_IP_ADDRESS,
-                        BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-                    ))
-                });
-                
+
+                let entry = gossip_digest_guard
+                    .entry(node_id.clone())
+                    .or_insert_with(|| {
+                        GossipDigest::new(format!(
+                            "{}:{}",
+                            BASE_IP_ADDRESS,
+                            BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
+                        ))
+                    });
+
                 entry.last_updated = Instant::now();
                 node_connections
                     .entry(id.to_string())
@@ -1357,20 +1395,15 @@ impl Node {
         query: &str,
         t_type: i32,
     ) -> io::Result<()> {
-        println!("PRIMARY DATA: {}", primary_data);
-        println!("REP NOODES{:?}", rep_nodes);
         let rep_map = {
             let guard = rep_nodes.lock().map_err(|e| {
                 io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
             })?;
             guard.clone()
         };
-        println!("ID: {}", id);
         let rep_ids = rep_map
             .get(&id.to_string())
             .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "No replicators found"))?;
-
-        println!("REP_ID: {:?}", rep_ids);
 
         let lines: Vec<&str> = primary_data.lines().collect(); // headers
         if lines.is_empty() {
@@ -1385,14 +1418,13 @@ impl Node {
 
         let hdrs: Vec<&str> = header_parts[headers_start..].to_vec();
         let mut p_rec = HashMap::new();
-        parse_records(&primary_data, &mut p_rec)?;
+        parse_records(primary_data, &mut p_rec)?;
         let mut t_name = String::new();
         match extract_table_name(query) {
             Some(table) => t_name = table,
             None => println!("Error al extraer tabla"),
         }
         let t_data = (t_name.as_str(), t_type);
-        println!("RECORDS_P: {:?}", p_rec);
         Self::process_records(
             rep_ids,
             id,
@@ -1456,8 +1488,6 @@ impl Node {
         table_name: &str,
     ) -> Result<(), Error> {
         let (rep_ids, node_id) = node_info;
-        println!("query: {}", query);
-        println!("replicators: {:?}", rep_ids);
 
         for replicator_id in rep_ids {
             if let Ok(mut stream) = TcpStream::connect(format!(
@@ -1470,9 +1500,7 @@ impl Node {
                     let mut buffer = [0; 1024];
                     if stream.read(&mut buffer).is_ok() {
                         let replicator_data = String::from_utf8_lossy(&buffer).to_string();
-                        println!("REPLICATOR DATA: {}", replicator_data);
                         parse_records(&replicator_data, p_rec)?;
-                        println!("REP RECORDS: {:?}", p_rec);
                     }
                 }
             }
@@ -1524,15 +1552,12 @@ impl Node {
     ) -> Result<(), Error> {
         let (table_name, headers) = table_data;
 
-        println!("header: {}", headers);
         let set_clause = headers
             .split(',') // Dividimos el str por comas
             .enumerate()
             .map(|(i, header)| format!("{} = '{}'", header.trim(), record.values[i]))
             .collect::<Vec<String>>()
             .join(", ");
-
-        println!("SET CLAUSE: {}", set_clause);
 
         let where_clause = if table_name == "estadoVuelos" {
             format!(
@@ -1576,7 +1601,7 @@ impl Node {
     }
 
     fn execute_repair(
-        query: &String,
+        query: &str,
         values: &[String],
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
@@ -1597,7 +1622,6 @@ impl Node {
         let mut unique_hashes = HashSet::new();
         for value in combined_values {
             let id_hash = hashing(value);
-            println!("hashing: {:?}", id_hash);
             unique_hashes.insert(id_hash);
         }
 
@@ -1628,10 +1652,8 @@ impl Node {
         if unique_hashes.len() > 1 {
             for id_hash in unique_hashes {
                 if let Some(record) = record_iter.next() {
-                    println!("RECORD: {}", record);
                     let formatted_output = format!("{}\n{}", header, record);
-                    println!("FORMATTED PRIMARY: {}", formatted_output);
-                    
+
                     Self::handle_read_repair(
                         &formatted_output,
                         &rep_nodes,
@@ -1663,12 +1685,12 @@ impl Node {
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
         result: String,
-        values: &Vec<String>,
+        values: &[String],
     ) -> Result<(), Error> {
         if query.contains("seguimientoVuelos") {
-            Self::delete_from_table(query, "estadoVuelos", rep_nodes, id, &result,values)?;
+            Self::delete_from_table(query, "estadoVuelos", rep_nodes, id, &result, values)?;
         } else if query.contains("estadoVuelos") {
-            Self::delete_from_table(query, "seguimientoVuelos", rep_nodes, id, &result,values)?;
+            Self::delete_from_table(query, "seguimientoVuelos", rep_nodes, id, &result, values)?;
         };
         Ok(())
     }

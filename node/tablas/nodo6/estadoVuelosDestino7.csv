@@ -1,8 +1,1 @@
 flight_number,status,origin,destiny,date,last_updated
-AA101,on time,Aalborg,Zagreb,2024-10-28,1731783042070
-DD404,flying,Dublin,Paris,2024-10-28,1731783044119
-FF606,delayed,Frankfurt,Sydney,2024-10-28,1731783044131
-GG707,on time,Geneva,Jorge Newbery,2024-10-28,1731783044136
-NN514,boarding,Jorge Newbery,Amsterdam,2024-10-28,1731783044174
-PP716,delayed,Prague,Hong Kong,2024-10-28,1731783044182
-AA101,on time,Aalborg,Zagreb,2024-10-28,1731783427684

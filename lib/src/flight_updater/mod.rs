@@ -3,9 +3,10 @@ use rand::Rng;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom, Write};
 use std::net::TcpStream;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
+use std::thread;
 use std::time::Duration;
-use std::{env, thread};
 
 pub struct FlightUpdater {
     thread_pool: Arc<ThreadPool>,
@@ -14,18 +15,15 @@ pub struct FlightUpdater {
 
 impl FlightUpdater {
     pub fn new(pool_size: usize) -> io::Result<Self> {
-        let mut current_dir = env::current_dir()?;
+        let flights_path = PathBuf::from("../files/seguimientoVuelos.txt");
 
-        while !current_dir.join("seguimientoVuelos.txt").exists() {
-            if !current_dir.pop() {
-                return Err(io::Error::new(
-                    io::ErrorKind::NotFound,
-                    "Could not find seguimientoVuelos.txt",
-                ));
-            }
+        if !flights_path.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "Could not find seguimientoVuelos.txt",
+            ));
         }
 
-        let flights_path = current_dir.join("seguimientoVuelos.txt");
         let flights_file = File::open(flights_path)?;
 
         Ok(FlightUpdater {
