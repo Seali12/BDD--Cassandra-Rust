@@ -1,8 +1,9 @@
-use crate::utils_node::execute_node_query;
+use crate::utils_node::{execute_node_query, initialize_replicators};
 use std::{
     collections::HashMap,
     io::{self, Error, Read, Write},
     net::TcpStream,
+    path::PathBuf,
 };
 
 const BASE_PORT: usize = 8000;
@@ -153,4 +154,69 @@ pub fn manage_node_unavailable(
             id
         )
     }
+}
+
+fn copy_table_data(from_node: &str, to_node: &str, table_name: &str) -> io::Result<()> {
+    let current_dir = PathBuf::from("../node/");
+    let source_path = current_dir
+        .join("tablas")
+        .join(format!("nodo{}", from_node))
+        .join(format!("{}.csv", table_name));
+
+    let dest_path = current_dir
+        .join("tablas")
+        .join(format!("nodo{}", to_node))
+        .join(format!("{}.csv", table_name));
+
+    if let Some(parent) = dest_path.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    if source_path.exists() {
+        std::fs::copy(source_path, dest_path)?;
+    }
+
+    Ok(())
+}
+
+pub fn update_node_data(node_id: &str, source_replicator: &str) -> io::Result<()> {
+    copy_table_data(
+        source_replicator,
+        node_id,
+        &format!("estadoVuelosOrigen{}", node_id),
+    )?;
+    copy_table_data(
+        source_replicator,
+        node_id,
+        &format!("estadoVuelosDestino{}", node_id),
+    )?;
+    copy_table_data(
+        source_replicator,
+        node_id,
+        &format!("seguimientoVuelos{}", node_id),
+    )?;
+
+    let replicators = if let Some(replicator_nodes) = initialize_replicators().get(node_id) {
+        replicator_nodes.clone()
+    } else {
+        return Ok(());
+    };
+    //tablas de los replicadores
+    for replicator_id in replicators {
+        copy_table_data(
+            source_replicator,
+            node_id,
+            &format!("estadoVuelosOrigen{}", replicator_id),
+        )?;
+        copy_table_data(
+            source_replicator,
+            node_id,
+            &format!("estadoVuelosDestino{}", replicator_id),
+        )?;
+        copy_table_data(
+            source_replicator,
+            node_id,
+            &format!("seguimientoVuelos{}", replicator_id),
+        )?;
+    }
+    Ok(())
 }

@@ -1,9 +1,12 @@
 flight_number,status,origin,destiny,date,last_updated
-AA101,on time,Aalborg,Zagreb,2024-10-28,1731458339
-BB202,delayed,Barcelona,Gran Canaria,2024-10-28,1731458339
-HH808,boarding,Helsinki,Berlin,2024-10-28,1731458339
-KK211,on time,Kyoto,Moscow,2024-10-28,1731458339
-LL312,landed,Lima,Toronto,2024-10-28,1731458339
-VV422,on time,Vancouver,Vienna,2024-10-28,1731458339
-ZZ826,landed,Brasil,San Francisco,2024-10-28,1731458339
-ZZ827,landed,Ezeiza,San Francisco,2024-10-28,1731458339
+AA101,on time,Aalborg,Zagreb,2024-10-28,1731783033913
+BB202,delayed,Barcelona,Gran Canaria,2024-10-28,1731783044108
+HH808,boarding,Helsinki,Berlin,2024-10-28,1731783044139
+KK211,on time,Kyoto,Moscow,2024-10-28,1731783044154
+LL312,landed,Lima,Toronto,2024-10-28,1731783044162
+VV422,on time,Vancouver,Vienna,2024-10-28,1731783044211
+ZZ826,landed,Brasil,San Francisco,2024-10-28,1731783044238
+ZZ827,landed,Ezeiza,San Francisco,2024-10-28,1731783793
+9999xx,on time,BOLIVIA,BOCA,2024-10-28,1731783047627
+BASTA,tetas,BOLIVIA,BOCA,2024-10-28,1731783159471
+AA101,on time,Aalborg,Zagreb,2024-10-28,1731783427682

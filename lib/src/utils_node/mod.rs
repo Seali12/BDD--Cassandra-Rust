@@ -6,19 +6,21 @@ use crate::{
     cql::{
         errors::{ErrorCql, GenericResult},
         execute::execute_query,
-        parser::{add_id_to_table_name, parser, prepare_query_for_parser},
+        parser::{add_id_to_table_name, extract_table_name, parser, prepare_query_for_parser},
     },
     protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
 };
 
 use super::protocols::gossip_digest::GossipDigest;
 use rand::Rng;
+use std::io::BufRead;
 use std::{
     collections::{HashMap, HashSet},
     env,
-    fs::OpenOptions,
-    io::{self, Error, Write},
+    fs::{File, OpenOptions},
+    io::{self, BufReader, Error, Write},
     net::{SocketAddr, TcpListener, TcpStream},
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -189,24 +191,25 @@ pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> Generic
     }
 
     let file_path = current_dir.join(file_name);
-
-    let content = std::fs::read_to_string(&file_path)?;
-    if content.lines().any(|line| line == value) {
-        if file_name.contains("Vuelos") {
-            return Err(
-                Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>
-            );
-        }
-        return Ok(());
-    }
-
     let mut file = OpenOptions::new().append(true).open(file_path)?;
     writeln!(file, "{}", value)?;
 
     Ok(())
 }
 
-fn extract_value_from_query(query: &str, column_name: &str) -> Option<String> {
+pub fn check_if_flight_exist(file_path: &PathBuf, value: &String, file_name: &str) -> GenericResult<()>{
+    let content = std::fs::read_to_string(file_path)?;
+    Ok(if content.lines().any(|line| line == *value) {
+        if file_name.contains("Vuelos") {
+            return Err(
+                Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>
+            );
+        }
+        return Ok(());
+    })
+}
+
+pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String> {
     let values_start = query.find("VALUES")?;
     let values_content = &query[values_start..];
     let mut values = Vec::new();
@@ -259,7 +262,6 @@ where
     ) -> io::Result<Option<Frame>>,
 {
     let mut frame = Frame::new(OpCode::Error, b"Error executing operation".to_vec());
-
     if pk_origin {
         if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 0) {
             frame = frame_
@@ -275,7 +277,6 @@ where
             frame = frame_
         }
     }
-
     Ok(frame)
 }
 
@@ -325,5 +326,194 @@ pub fn handle_query_locally(
             Err(e) => (handle_error(&e.to_string()), "".to_string()),
         },
         Err(e) => (handle_error(&e.to_string()), "".to_string()),
+    }
+}
+
+pub fn log_node_alive(id: &String) -> io::Result<()> {
+    let line = format!("{}=ALIVE", id.to_string());
+    let log_path = PathBuf::from("../node/log.txt");
+    println!("log_path: {:?}", log_path);
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path)?;
+
+    writeln!(file, "{}", line)?;
+
+    Ok(())
+}
+
+pub fn check_replicators_state(id: &str, replicators: &Vec<String>) -> io::Result<Option<String>> {
+    // como el semilla nunca muere es el mas actualizado siempre
+    if replicators.contains(&"1".to_string()) {
+        println!("Using seed node (1) as replicator for node {}", id);
+        return Ok(Some("1".to_string()));
+    }
+    let mut alive_replicators = Vec::new();
+    let mut last_dead_replicator = None;
+    let mut first_alive_positions: HashMap<String, usize> = HashMap::new();
+    let current_states: HashMap<String, bool> = HashMap::new();
+
+    let log_path = PathBuf::from("log.txt");
+    let file = File::open(log_path)?;
+    let reader = BufReader::new(file);
+    let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
+
+    check_state(
+        lines,
+        replicators,
+        &mut first_alive_positions,
+        current_states,
+        &mut alive_replicators,
+        &mut last_dead_replicator,
+    );
+    if !alive_replicators.is_empty() {
+        alive_replicators.sort_by_key(|r| first_alive_positions.get(r).unwrap_or(&usize::MAX));
+        println!("Found longest-living replicator: {}", alive_replicators[0]);
+        Ok(Some(alive_replicators[0].clone()))
+    } else if last_dead_replicator.is_some() {
+        println!(
+            "Using last dead replicator: {}",
+            last_dead_replicator.as_ref().unwrap()
+        );
+        Ok(last_dead_replicator)
+    } else {
+        println!("No replicator state found for node {}", id);
+        Ok(None)
+    }
+}
+
+fn check_state(
+    lines: Vec<String>,
+    replicators: &Vec<String>,
+    first_alive_positions: &mut HashMap<String, usize>,
+    mut current_states: HashMap<String, bool>,
+    alive_replicators: &mut Vec<String>,
+    last_dead_replicator: &mut Option<String>,
+) {
+    for (position, line) in lines.iter().enumerate() {
+        for replicator in replicators {
+            if line == &format!("{}=ALIVE", replicator) {
+                // Guardamos la primera posición ALIVE si no existe
+                if !first_alive_positions.contains_key(replicator) {
+                    first_alive_positions.insert(replicator.clone(), position);
+                }
+                current_states.insert(replicator.clone(), true);
+            } else if line == &format!("{}=DEAD", replicator) {
+                current_states.insert(replicator.clone(), false);
+            }
+        }
+    }
+    for (replicator, is_alive) in current_states.iter() {
+        if *is_alive {
+            alive_replicators.push(replicator.clone());
+        }
+    }
+    if alive_replicators.is_empty() {
+        for line in lines.iter().rev() {
+            for replicator in replicators {
+                if line == &format!("{}=DEAD", replicator) && last_dead_replicator.is_none() {
+                    *last_dead_replicator = Some(replicator.clone());
+                    break;
+                }
+            }
+            if last_dead_replicator.is_some() {
+                break;
+            }
+        }
+    }
+}
+
+pub fn clear_files() -> io::Result<()> {
+    let files = [
+        "seguimientoVuelos.txt",
+        "estadoVuelos.txt",
+        "airportOrigin.txt",
+        "airportDestiny.txt",
+    ];
+
+    for file_name in files.iter() {
+        let mut current_dir = env::current_dir()?;
+        while !current_dir.join(file_name).exists() {
+            if !current_dir.pop() {
+                return Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("Could not find {}", file_name),
+                ));
+            }
+        }
+
+        let file_path = current_dir.join(file_name);
+        std::fs::write(file_path, "")?;
+    }
+    Ok(())
+}
+
+pub fn write_files_for_insert(query: &str) -> GenericResult<()> {
+    if query.contains("seguimientoVuelos"){
+        write_to_file(
+            query,
+            format!("{}.txt", extract_table_name(query).unwrap_or_default()).as_str(),
+            "flight_number",
+        )?;
+    } else if query.contains("estadoVuelos") {
+        write_to_file(
+            query,
+            format!("{}.txt", extract_table_name(query).unwrap_or_default()).as_str(),
+            "flight_number",
+        )?;
+    }
+
+    write_to_file(query, "airportOrigin.txt", "origin")?;
+    write_to_file(query, "airportDestiny.txt", "destiny")?;
+    Ok(())
+}
+
+pub fn check_previous_state(node_id: &str) -> io::Result<bool> {
+    let current_dir = env::current_dir()?;
+    let log_path = current_dir.join("log.txt");
+    
+    if !log_path.exists() {
+        return Ok(false);
+    }
+
+    let file = File::open(log_path)?;
+    let reader = BufReader::new(file);
+    let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
+    
+    for line in lines.iter().rev() {
+        if line == &format!("{}=ALIVE", node_id) {
+            return Ok(true);
+        } else if line == &format!("{}=DEAD", node_id) {
+            return Ok(false);
+        }
+    }
+    Ok(false)
+}
+
+pub fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
+    let current_dir = env::current_dir()?;
+    let log_path = current_dir.join("log.txt");
+    
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(log_path)?;
+        
+    writeln!(file, "{}={}", node_id, state)?;
+    
+    Ok(())
+}
+
+pub fn values_to_hash(values: &[String], query: &str, combined_values: &mut Vec<String>) {
+    for pair in values.chunks(2) {
+        if (query.contains("origin") || query.contains("destiny")) && pair.len() == 2 {
+            let combined = format!("{}/{}", pair[0], pair[1]);
+            combined_values.push(combined);
+        } else {
+            for value in pair {
+                combined_values.push(value.to_string());
+            }
+        }
     }
 }
