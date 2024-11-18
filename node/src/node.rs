@@ -281,7 +281,7 @@ impl Node {
 
                     let is_alive = digest.last_updated.elapsed() <= Duration::from_secs(20);
                     let last_state = last_seen_states.get(node_id).copied().unwrap_or(false);
-                    
+
                     if is_alive != last_state {
                         if is_alive {
                             write_node_state(node_id, "ALIVE")?;
@@ -1389,7 +1389,7 @@ impl Node {
     //********************************************* READ REAPAIR *********************************************************************************************************************
 
     fn handle_read_repair(
-        primary_data: &String,
+        primary_data: &str,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: usize,
         query: &str,
@@ -1667,13 +1667,7 @@ impl Node {
             }
         } else {
             for id_hash in unique_hashes {
-                Self::handle_read_repair(
-                    &primary_data.to_string(),
-                    &rep_nodes,
-                    id_hash,
-                    query,
-                    table_type,
-                )?;
+                Self::handle_read_repair(primary_data, &rep_nodes, id_hash, query, table_type)?;
             }
         }
 

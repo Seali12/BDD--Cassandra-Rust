@@ -65,7 +65,7 @@ fn remove_last_updated_column(content: &str) -> String {
         .collect::<Vec<_>>()
         .join("\n")
 }
-
+#[test]
 fn test_create_table() -> io::Result<()> {
     let node = setup()?;
     let _ = node.handle_query(
@@ -78,7 +78,6 @@ fn test_create_table() -> io::Result<()> {
             )",
     )?;
 
-    // Verificar que los archivos se crearon en el directorio correcto
     let metadata_path = format!("{}/metadata/testVuelosDestino.meta", TEST_DIR);
     let table_path = format!("{}/nodo1/testVuelosDestino1.csv", TEST_DIR);
 
@@ -90,6 +89,7 @@ fn test_create_table() -> io::Result<()> {
     Ok(())
 }
 
+#[test]
 fn test_insert() -> io::Result<()> {
     let node = setup()?;
     let clear_result = node
@@ -97,7 +97,6 @@ fn test_insert() -> io::Result<()> {
         .unwrap();
     assert!(matches!(clear_result.opcode, OpCode::Result));
 
-    // Test INSERT
     let _ = node
         .handle_query(
             "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) 
@@ -112,9 +111,9 @@ fn test_insert() -> io::Result<()> {
     Ok(())
 }
 
+#[test]
 fn test_update() -> io::Result<()> {
     let node = setup()?;
-    // Test UPDATE
     let _ = node
         .handle_query(
             "UPDATE estadoVuelos SET destiny = 'SFO' 
@@ -130,9 +129,9 @@ fn test_update() -> io::Result<()> {
     Ok(())
 }
 
+#[test]
 fn test_delete() -> io::Result<()> {
     let node = setup()?;
-    // Test DELETE
     let delete_result = node
         .handle_query("DELETE FROM estadoVuelos WHERE origin = 'Aalborg' AND date = '2024-10-28'")
         .unwrap();
@@ -144,10 +143,10 @@ fn test_delete() -> io::Result<()> {
     let content2 = std::fs::read_to_string("tests/test_table/testVuelosDelete.csv").unwrap();
 
     assert_eq!(content1, content2, "Los archivos CSV no son iguales");
-
     Ok(())
 }
 
+#[test]
 fn test_error_handling() -> io::Result<()> {
     let node = setup()?;
     let result = node.handle_query("SELECT * FROM nonexistent_table")?;
@@ -163,26 +162,6 @@ fn test_error_handling() -> io::Result<()> {
         .handle_query("SELECT invalid_column FROM testVuelos")
         .unwrap();
     assert!(matches!(result.opcode, OpCode::Error));
-
-    Ok(())
-}
-
-#[test]
-fn test_all_operations_in_sequence() -> io::Result<()> {
-    println!("Running CREATE TABLE test...");
-    test_create_table()?;
-
-    println!("Running INSERT test...");
-    test_insert()?;
-
-    println!("Running UPDATE test...");
-    test_update()?;
-
-    println!("Running DELETE test...");
-    test_delete()?;
-
-    println!("Running ERROR HANDLING test...");
-    test_error_handling()?;
 
     Ok(())
 }
