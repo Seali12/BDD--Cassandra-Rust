@@ -32,14 +32,19 @@ El id del nodo debe ser un numero entre 1 y 8.
 ## Como testear
 Para el cliente:
 
-*Desde la carpeta del proyecto (24C2-Mani-Manito) correr 'cargo test client'
+*Desde la carpeta del proyecto (24C2-Mani-Manito) correr 'cargo test -- --test-threads=1
+'
 
-*Desde la carpeta del cliente (client), correr 'cargo test'
+*Desde la carpeta del cliente (client), correr 'cargo test -- --test-threads=1
+'
 
 Para el nodo:
 
-*Desde la carpeta del proyecto (24C2-Mani-Manito) correr 'cargo test node'
+*Desde la carpeta del proyecto (24C2-Mani-Manito) correr 'cargo test -- --test-threads=1
+'
 
-*Desde la carpeta del nodo (node), correr 'cargo test'
+*Desde la carpeta del nodo (node), correr 'cargo test -- --test-threads=1
+'
 
-Para el lib, desde la carpeta de lib, correr 'cargo test'
+Para el lib, desde la carpeta de lib, correr 'cargo test -- --test-threads=1
+s'
