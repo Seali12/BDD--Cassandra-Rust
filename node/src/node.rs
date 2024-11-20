@@ -1401,10 +1401,10 @@ impl Node {
             })?;
             guard.clone()
         };
-        let rep_ids = rep_map
-            .get(&id.to_string())
-            .ok_or_else(|| io::Error::new(io::ErrorKind::Other, "No replicators found"))?;
-
+        let rep_ids = match rep_map.get(&id.to_string()) {
+            Some(ids) => ids,
+            None => return Ok(()), //si no hay retorna
+        };
         let lines: Vec<&str> = primary_data.lines().collect(); // headers
         if lines.is_empty() {
             return Ok(());
@@ -1648,7 +1648,6 @@ impl Node {
         table_type: i32,
     ) -> Result<(), Error> {
         let mut record_iter = records.iter();
-
         if unique_hashes.len() > 1 {
             for id_hash in unique_hashes {
                 if let Some(record) = record_iter.next() {
