@@ -6,8 +6,59 @@ use std::{
     path::PathBuf,
 };
 
+use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::{cipher::generic_array::GenericArray, Aes128};
+
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
+
+fn get_fixed_key() -> [u8; 16] {
+    let key = "encriptacionkey1"; // Clave fija
+    let mut key_bytes = [0u8; 16];
+    key_bytes.copy_from_slice(key.as_bytes());
+    key_bytes
+}
+
+fn encrypt_message(message: &str) -> Vec<u8> {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+
+    let mut buffer = message.as_bytes().to_vec();
+
+    // Asegurar que el tamaño sea múltiplo de 16 bytes (bloques de AES)
+    let padding_length = 16 - (buffer.len() % 16);
+    buffer.extend(vec![0; padding_length]);
+
+    // Encriptar cada bloque
+    let mut encrypted_message = Vec::new();
+    for chunk in buffer.chunks_exact_mut(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.encrypt_block(&mut block);
+        encrypted_message.extend_from_slice(&block);
+    }
+
+    encrypted_message
+}
+
+fn decrypt_message(encrypted_data: &[u8]) -> String {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+
+    let mut decrypted_message = Vec::new();
+
+    // Desencriptar cada bloque
+    for chunk in encrypted_data.chunks_exact(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.decrypt_block(&mut block);
+        decrypted_message.extend_from_slice(&block);
+    }
+
+    // Eliminar el padding (ceros)
+    let message = String::from_utf8(decrypted_message)
+        .unwrap_or_else(|_| "Error al decodificar el mensaje".to_string());
+
+    message.trim_end_matches('\0').to_string()
+}
 
 pub fn handle_replicate(
     parts: Vec<&str>,
@@ -44,7 +95,8 @@ pub fn replicate_query(
                 match TcpStream::connect(address) {
                     Ok(mut stream) => {
                         let message = format!("{},{},REPLICATE,{},{}", id, 0, query, table_type);
-                        stream.write_all(message.as_bytes())?;
+                        let encrypted_data = encrypt_message(&message);
+                        stream.write_all(&encrypted_data)?;
                     }
                     Err(e) => {
                         println!("Failed to connect to replicator Node {}: {}", replicator, e);
@@ -62,7 +114,7 @@ fn send_to_replicators(
     id: usize,
     query: &str,
     table_type: i32,
-) -> Option<[u8; 1024]> {
+) -> Option<Vec<u8>> {
     for (node_id, replicators) in replicator_nodes {
         if *node_id == id.to_string() {
             for replicator in replicators {
@@ -74,16 +126,28 @@ fn send_to_replicators(
                 match TcpStream::connect(address) {
                     Ok(mut stream) => {
                         let message = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
-                        if let Err(e) = stream.write_all(message.as_bytes()) {
+                        let encrypted_data = encrypt_message(&message);
+                        if let Err(e) = stream.write_all(&encrypted_data) {
                             eprintln!("Failed to send query to Node {}: {}", replicator, e);
                             continue;
                         }
                         let mut buffer = [0; 1024];
-                        if let Err(e) = stream.read(&mut buffer) {
-                            eprintln!("Failed to read response from Node {}: {}", replicator, e);
-                            continue;
-                        }
-                        return Some(buffer);
+                        let size = match stream.read(&mut buffer) {
+                            Ok(size) if size > 0 => size, // Guarda el tamaño leído si es mayor que 0
+                            Ok(_) => {
+                                eprintln!("Conexión cerrada por el nodo {}", replicator);
+                                continue; // Continua con la siguiente iteración si no se leyó nada
+                            }
+                            Err(e) => {
+                                eprintln!("Failed to read response from Node {}: {}", replicator, e);
+                                continue; // Continua con la siguiente iteración en caso de error
+                            }
+                        };
+                        
+                        let encrypted_data = &buffer[..size];
+                        let decrypted_message = decrypt_message( encrypted_data);
+                        println!("Mensaje desencriptado: {}", decrypted_message);
+                        return Some(decrypted_message.into());
                     }
                     Err(_) => continue,
                 }

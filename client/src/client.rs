@@ -6,6 +6,7 @@ use lib::flight_updater::start_flight_updates;
 use lib::protocols::native_protocol::{Frame, OpCode};
 
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
+use std::io::Read;
 use std::net::TcpListener;
 use std::{
     convert::TryInto,
@@ -18,6 +19,58 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
+
+use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::{cipher::generic_array::GenericArray, Aes128};
+
+fn get_fixed_key() -> [u8; 16] {
+    let key = "encriptacionkey1"; // Clave fija
+    let mut key_bytes = [0u8; 16];
+    key_bytes.copy_from_slice(key.as_bytes());
+    key_bytes
+}
+
+fn encrypt_message(message: &str) -> Vec<u8> {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+
+    let mut buffer = message.as_bytes().to_vec();
+
+    // Asegurar que el tamaño sea múltiplo de 16 bytes (bloques de AES)
+    let padding_length = 16 - (buffer.len() % 16);
+    buffer.extend(vec![0; padding_length]);
+
+    // Encriptar cada bloque
+    let mut encrypted_message = Vec::new();
+    for chunk in buffer.chunks_exact_mut(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.encrypt_block(&mut block);
+        encrypted_message.extend_from_slice(&block);
+    }
+
+    encrypted_message
+}
+
+fn decrypt_message(encrypted_data: &[u8]) -> String {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+
+    let mut decrypted_message = Vec::new();
+
+    // Desencriptar cada bloque
+    for chunk in encrypted_data.chunks_exact(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.decrypt_block(&mut block);
+        decrypted_message.extend_from_slice(&block);
+    }
+
+    // Eliminar el padding (ceros)
+    let message = String::from_utf8(decrypted_message)
+        .unwrap_or_else(|_| "Error al decodificar el mensaje".to_string());
+
+    message.trim_end_matches('\0').to_string()
+}
+
 
 const BASE_PORT: u16 = 8000;
 const LOCALHOST: &str = "127.0.0.1";
@@ -155,15 +208,30 @@ impl Client {
                     recv_client.reader.lock().map_err(|e| {
                         io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                     })?;
-
-                match Frame::from_reader(&mut *reader) {
-                    Ok(frame) => handle_response(frame)?,
+    
+                // Leer datos encriptados desde el reader original
+                let mut encrypted_buffer = Vec::new();
+                reader.read_to_end(&mut encrypted_buffer).map_err(|e| {
+                    io::Error::new(io::ErrorKind::Other, format!("Read error: {:?}", e))
+                })?;
+    
+                // Desencriptar el mensaje
+                let decrypted_message = decrypt_message(&encrypted_buffer);
+    
+                // Crear un nuevo BufReader con los datos desencriptados
+                let mut decrypted_reader = BufReader::new(decrypted_message.as_bytes());
+                
+                match Frame::from_reader(&mut decrypted_reader) {
+                    
+                    Ok(frame) => {
+                        println!("FRAME QUE LE LLEGO AL CLIENTE: {:?}", frame);
+                        handle_response(frame)?},
                     Err(e) => {
                         if e.kind() == io::ErrorKind::UnexpectedEof
                             || e.kind() == io::ErrorKind::ConnectionReset
                         {
                             drop(reader);
-
+    
                             if let Err(reconnect_err) = recv_client.handle_connection_error() {
                                 eprintln!("Failed to reconnect: {}", reconnect_err);
                                 break;
@@ -175,17 +243,18 @@ impl Client {
                     }
                 }
             }
-
+    
             tx.send(()).map_err(|e| {
                 io::Error::new(
                     io::ErrorKind::Other,
                     format!("Error while waiting to send a value: {:?}", e),
                 )
             })?;
-
+    
             Ok(())
         })
     }
+    
     /// Process a query and send it to the node
     pub fn send_command(send_client: &Arc<Self>, input: &str) -> io::Result<()> {
         let mut stream: MutexGuard<'_, TcpStream> = send_client
@@ -382,11 +451,16 @@ fn send_startup(stream: &Mutex<TcpStream>) -> io::Result<()> {
     body.extend_from_slice(value.as_bytes());
     let frame: Frame = Frame::new(OpCode::Startup, body);
 
+    println!("FRAME : {:?}", frame);
+    let frame_bytes = frame.to_bytes();
+    let encrypted_frame = encrypt_message(&String::from_utf8_lossy(&frame_bytes));
+    println!("ENPRYPTED FRAME : {:?}", encrypted_frame);
+
     let mut stream_guard: MutexGuard<'_, TcpStream> = stream
         .try_lock()
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
 
-    stream_guard.write_all(&frame.to_bytes())?;
+    stream_guard.write_all(&encrypted_frame)?;
     stream_guard.flush()?;
 
     println!("Sent STARTUP message");
@@ -403,8 +477,10 @@ fn send_query(stream: &mut TcpStream, query: &str) -> io::Result<()> {
     body.push(0); // Flags
 
     let frame: Frame = Frame::new(OpCode::Query, body);
+    let frame_bytes = frame.to_bytes();
+    let encrypted_frame = encrypt_message(&String::from_utf8_lossy(&frame_bytes));
 
-    stream.write_all(&frame.to_bytes())?;
+    stream.write_all(&encrypted_frame)?;
     stream.flush()?;
 
     println!("Sent QUERY: {}", query);

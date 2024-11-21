@@ -21,6 +21,63 @@ use std::io::Write;
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
+
+use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::{cipher::generic_array::GenericArray, Aes128};
+
+fn get_fixed_key() -> [u8; 16] {
+    let key = "encriptacionkey1"; // Clave fija
+    let mut key_bytes = [0u8; 16];
+    key_bytes.copy_from_slice(key.as_bytes());
+    key_bytes
+}
+
+
+/// Función para encriptar un mensaje
+fn encrypt_message(message: &str) -> Vec<u8> {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+
+    let mut buffer = message.as_bytes().to_vec();
+
+    // Asegurar que el tamaño sea múltiplo de 16 bytes (bloques de AES)
+    let padding_length = 16 - (buffer.len() % 16);
+    buffer.extend(vec![0; padding_length]);
+
+    // Encriptar cada bloque
+    let mut encrypted_message = Vec::new();
+    for chunk in buffer.chunks_exact_mut(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.encrypt_block(&mut block);
+        encrypted_message.extend_from_slice(&block);
+    }
+
+    encrypted_message
+}
+
+
+/// Función para desencriptar un mensaje
+fn decrypt_message(encrypted_data: &[u8]) -> String {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+
+    let mut decrypted_message = Vec::new();
+
+    // Desencriptar cada bloque
+    for chunk in encrypted_data.chunks_exact(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.decrypt_block(&mut block);
+        decrypted_message.extend_from_slice(&block);
+    }
+
+    // Eliminar el padding (ceros)
+    let message = String::from_utf8(decrypted_message)
+        .unwrap_or_else(|_| "Error al decodificar el mensaje".to_string());
+
+    message.trim_end_matches('\0').to_string()
+}
+
+
 /// Represents basic information about a remote node, including its id,
 ///  endpoint address, generation, version, last update time, and additional information.
 struct RemoteNodeInfo {
@@ -167,13 +224,13 @@ fn send_ack2(
         "{},{},ACK2,{}",
         id, gossip_digest_guard[id].heartbeat_state.version, ack2_gossip
     );
-
+    let encrypted_data = encrypt_message(&message);
     if let Ok(mut stream) = TcpStream::connect(format!(
         "{}:{}",
         BASE_IP_ADDRESS,
         BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
     )) {
-        if stream.write_all(message.as_bytes()).is_err() {
+        if stream.write_all(&encrypted_data).is_err() {
             println!("Fallo al enviar ACK2 al nodo {}", node_id);
         }
     } else {
@@ -216,12 +273,11 @@ fn read_from_stream(
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
 
     let mut response: [u8; 1024] = [0; 1024];
-
     match stream.read(&mut response) {
         Ok(size) if size > 0 => {
-            let response_str: Cow<'_, str> = String::from_utf8_lossy(&response[..size]);
-
-            handle_ack_message(gossip_digest, &response_str)?;
+            let encrypted_data = &response[..size];
+            let decrypted_message = decrypt_message(encrypted_data);
+            handle_ack_message(gossip_digest, &decrypted_message)?;
         }
         Ok(_) => println!("Conexión cerrada por el nodo {}", node_id),
         Err(e) => println!("Error al recibir respuesta del nodo {}: {}", node_id, e),
@@ -256,7 +312,8 @@ fn send_syn_to_node(
         id, gossip_digest_guard[id].heartbeat_state.version, serialized_gossip
     );
     drop(gossip_digest_guard);
-    stream.write_all(message.as_bytes())?;
+    let encrypted_message = encrypt_message(&message);
+    stream.write_all(&encrypted_message)?;
     read_from_stream(stream, gossip_digest, node_id)?;
     Ok(())
 }
@@ -315,7 +372,8 @@ pub fn handle_syn(
         "{},{},ACK,{}",
         id, gossip_digest_guard[id].heartbeat_state.version, ack_gossip
     );
-    stream.write_all(response.as_bytes())?;
+    let encrypted_data = encrypt_message(&response);
+    stream.write_all(&encrypted_data)?;
 
     let gossip_digest_clone = Arc::clone(gossip_digest);
     let id_clone = id.to_string();

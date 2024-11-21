@@ -24,8 +24,59 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
+use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::{cipher::generic_array::GenericArray, Aes128};
+
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
+
+fn get_fixed_key() -> [u8; 16] {
+    let key = "encriptacionkey1"; // Clave fija
+    let mut key_bytes = [0u8; 16];
+    key_bytes.copy_from_slice(key.as_bytes());
+    key_bytes
+}
+
+fn encrypt_message(message: &str) -> Vec<u8> {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+
+    let mut buffer = message.as_bytes().to_vec();
+
+    // Asegurar que el tamaño sea múltiplo de 16 bytes (bloques de AES)
+    let padding_length = 16 - (buffer.len() % 16);
+    buffer.extend(vec![0; padding_length]);
+
+    // Encriptar cada bloque
+    let mut encrypted_message = Vec::new();
+    for chunk in buffer.chunks_exact_mut(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.encrypt_block(&mut block);
+        encrypted_message.extend_from_slice(&block);
+    }
+
+    encrypted_message
+}
+
+fn decrypt_message(encrypted_data: &[u8]) -> String {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+
+    let mut decrypted_message = Vec::new();
+
+    // Desencriptar cada bloque
+    for chunk in encrypted_data.chunks_exact(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.decrypt_block(&mut block);
+        decrypted_message.extend_from_slice(&block);
+    }
+
+    // Eliminar el padding (ceros)
+    let message = String::from_utf8(decrypted_message)
+        .unwrap_or_else(|_| "Error al decodificar el mensaje".to_string());
+
+    message.trim_end_matches('\0').to_string()
+}
 
 ///Extracts the IP address from a `TcpListener` socket and returned as a string
 pub fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
@@ -142,18 +193,21 @@ pub fn execute_node_query(
             Ok(result) => {
                 println!("Executed query from Node {}: {}", node_id, result);
                 let response = format!("{},{},{}_RESULT,{}", id, 0, response_type, result);
-                stream.write_all(response.as_bytes())?;
+                let encrypted_data = encrypt_message(&response);
+                stream.write_all(&encrypted_data)?;
             }
             Err(e) => {
                 eprintln!("Error executing query from Node {}: {}", node_id, e);
                 let error_response = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
-                stream.write_all(error_response.as_bytes())?;
+                let encrypted_data = encrypt_message(&error_response);
+                stream.write_all(&encrypted_data)?;
             }
         },
         Err(e) => {
             eprintln!("Error parsing query from Node {}: {}", node_id, e);
             let error_response = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
-            stream.write_all(error_response.as_bytes())?;
+            let encrypted_data = encrypt_message(&error_response);
+            stream.write_all(&encrypted_data)?;
         }
     }
     Ok(())

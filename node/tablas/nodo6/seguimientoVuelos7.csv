@@ -1,1 +1,7 @@
 flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated
+CC303,100,800,0.0:0.0,Canberra,New York,2024-10-28,1732210096844
+FF606,100,800,0.0:0.0,Frankfurt,Sydney,2024-10-28,1732210097878
+JJ110,100,800,0.0:0.0,Jakarta,Cairo,2024-10-28,1732210097896
+RR918,100,800,0.0:0.0,Rio de Janeiro,Mumbai,2024-10-28,1732210097926
+ZZ823,100,800,0.0:0.0,Zurich,San Francisco,2024-10-28,1732210097955
+ZZ824,100,800,0.0:0.0,Rusia,San Francisco,2024-10-28,1732210097959

@@ -49,6 +49,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::{cipher::generic_array::GenericArray, Aes128};
+
 // Type para simplificar los tipos complejos
 type GossipMap = HashMap<String, GossipDigest>;
 type GossipGuard<'a> = MutexGuard<'a, GossipMap>;
@@ -56,6 +59,57 @@ type GossipArc = Arc<Mutex<GossipMap>>;
 
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
+
+
+fn get_fixed_key() -> [u8; 16] {
+    let key = "encriptacionkey1"; // Clave fija
+    let mut key_bytes = [0u8; 16];
+    key_bytes.copy_from_slice(key.as_bytes());
+    key_bytes
+}
+
+fn encrypt_message(message: &str) -> Vec<u8> {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+
+    let mut buffer = message.as_bytes().to_vec();
+
+    // Asegurar que el tamaño sea múltiplo de 16 bytes (bloques de AES)
+    let padding_length = 16 - (buffer.len() % 16);
+    buffer.extend(vec![0; padding_length]);
+
+    // Encriptar cada bloque
+    let mut encrypted_message = Vec::new();
+    for chunk in buffer.chunks_exact_mut(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.encrypt_block(&mut block);
+        encrypted_message.extend_from_slice(&block);
+    }
+
+    encrypted_message
+}
+
+fn decrypt_message(encrypted_data: &[u8]) -> String {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+
+    let mut decrypted_message = Vec::new();
+
+    // Desencriptar cada bloque
+    for chunk in encrypted_data.chunks_exact(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.decrypt_block(&mut block);
+        decrypted_message.extend_from_slice(&block);
+    }
+
+    // Eliminar el padding (ceros)
+    let message = String::from_utf8(decrypted_message)
+        .unwrap_or_else(|_| "Error al decodificar el mensaje".to_string());
+
+    message.trim_end_matches('\0').to_string()
+}
+
+
 
 /// Node structure for a single element in the cluster.
 /// id identifies the node uniquely. listener contains the ip address of
@@ -445,13 +499,16 @@ impl Node {
         if size == 0 {
             return Ok(());
         }
+        let encrypted_data = &buffer[..size];
+        let decrypted_message = decrypt_message(encrypted_data);
+        println!("FRAME DESENCRIPTDAO: {:?}", decrypted_message);
         // conexión de cliente
-        if let Ok(frame) = Frame::from_reader(&mut &buffer[..size]) {
+        if let Ok(frame) = Frame::from_reader(&mut decrypted_message.as_bytes()) {
+            println!("ENTRO A CONEXION DE NODO");
             Self::handle_client_connection(&mut stream, Arc::clone(replicator_nodes), frame, id)
         } else {
             // conexión de nodo
-            let message = String::from_utf8_lossy(&buffer[..size]);
-            Self::handle_node_connection(&mut stream, gossip_digest, id, sender, &message)
+            Self::handle_node_connection(&mut stream, gossip_digest, id, sender, &decrypted_message)
         }
     }
 
@@ -461,6 +518,7 @@ impl Node {
         initial_frame: Frame,
         id: &String,
     ) -> io::Result<()> {
+        println!("initial__FRAME: {:?}", initial_frame);
         let response = match initial_frame.opcode {
             OpCode::Startup => handle_startup(),
             OpCode::Query => {
@@ -468,7 +526,11 @@ impl Node {
             }
             _ => handle_error("Unexpected OpCode"),
         };
-        stream.write_all(&response.to_bytes())?;
+        println!("RESPONSE QUE MANDA {:?}", response);
+        let frame_bytes = response.to_bytes();
+        let encrypted_data = encrypt_message(&String::from_utf8_lossy(&frame_bytes));
+        println!("ENCRYPTE FRAME: {:?}", encrypted_data);
+        stream.write_all(&encrypted_data)?;
         loop {
             let frame = Frame::from_reader(stream)?;
             let response = match frame.opcode {
@@ -477,7 +539,9 @@ impl Node {
                 }
                 _ => handle_error("Unexpected OpCode"),
             };
-            stream.write_all(&response.to_bytes())?;
+            let frame_bytes = response.to_bytes();
+            let encrypted_data = encrypt_message(&String::from_utf8_lossy(&frame_bytes));
+            stream.write_all(&encrypted_data)?;
         }
     }
 
@@ -495,8 +559,10 @@ impl Node {
             if size == 0 {
                 break;
             }
-            let message = String::from_utf8_lossy(&buffer[..size]);
-            Self::process_node_message(stream, gossip_digest, id, sender, &message)?;
+            let encrypted_data = &buffer[..size];
+            let decrypted_message = decrypt_message(encrypted_data);
+            println!("Mensaje desencriptado: {}", decrypted_message);
+            Self::process_node_message(stream, gossip_digest, id, sender, &decrypted_message)?;
         }
         Ok(())
     }
@@ -511,7 +577,7 @@ impl Node {
             Ok(value) => value,
             Err(value) => return value,
         };
-        let condition = extract_where_clause(&query);
+        let condition: String = extract_where_clause(&query);
         let values = extract_values_from_condition(&condition);
 
         if query.contains("SELECT") {
@@ -729,7 +795,7 @@ impl Node {
             }
             let replicators = replicator_nodes
                 .lock()
-                .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
+                .map_err(|e: std::sync::PoisonError<MutexGuard<'_, HashMap<String, Vec<String>>>>| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
                 .clone();
 
             let register = if id_with_data.to_string() == id {
@@ -737,6 +803,7 @@ impl Node {
             } else {
                 Self::send_query_to_node(id_with_data, query, &replicators, index, table_type)
             };
+            println!("REGISTRO SELECT: {}", register);
             total_register_str = total_register_str + &register;
         }
         result_body = Vec::new(); // limpiamos el result para el registro total
@@ -906,7 +973,8 @@ impl Node {
         match TcpStream::connect(address) {
             Ok(mut stream) => {
                 let message = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
-                if let Err(e) = stream.write_all(message.as_bytes()) {
+                let encrypted_data = encrypt_message(&message);
+                if let Err(e) = stream.write_all(&encrypted_data) {
                     eprintln!("Failed to send query to Node {}: {}", id, e);
                     return format!("{},0,QUERY_ERROR,Failed to send query", id);
                 }
@@ -1330,14 +1398,16 @@ impl Node {
                 eprintln!("Connection closed by Node {}", id);
                 format!("{},0,QUERY_ERROR,Connection closed", id)
             }
-            Ok(_) => {
-                let mut result = String::from_utf8_lossy(&buffer).to_string();
+            Ok(size) => {
+                let encrypted_data = &buffer[..size];
+                let mut decrypted_message = decrypt_message(encrypted_data);
+                println!("Mensaje desencriptado: {}", decrypted_message);
                 // para un resultado que se arma de a partes en distintos se toma solo el primer header
                 if index != 0 {
-                    result = result.lines().skip(1).collect::<Vec<&str>>().join("\n");
-                    result
+                    decrypted_message = decrypted_message.lines().skip(1).collect::<Vec<&str>>().join("\n");
+                    decrypted_message
                 } else {
-                    result
+                    decrypted_message
                 }
             }
             Err(e) => {
@@ -1496,11 +1566,19 @@ impl Node {
                 BASE_PORT + replicator_id.parse::<usize>().unwrap_or(0)
             )) {
                 let message = format!("{},{},QUERY,{},{}", node_id, 0, query, table_type);
-                if stream.write_all(message.as_bytes()).is_ok() {
+                let encrypted_data = encrypt_message(&message);
+                if stream.write_all(&encrypted_data).is_ok() {
                     let mut buffer = [0; 1024];
-                    if stream.read(&mut buffer).is_ok() {
-                        let replicator_data = String::from_utf8_lossy(&buffer).to_string();
-                        parse_records(&replicator_data, p_rec)?;
+                    if let Ok(size) = stream.read(&mut buffer) {
+                        if size > 0 {
+                            let encrypted_data = &buffer[..size];
+                            let derypted_data = decrypt_message(encrypted_data);
+                            parse_records(&derypted_data, p_rec)?;
+                        } else {
+                            println!("Conexión cerrada por el servidor.");
+                        }
+                    } else {
+                        eprintln!("Error al leer del stream.");
                     }
                 }
             }

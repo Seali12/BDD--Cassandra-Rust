@@ -1,1 +1,7 @@
 flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated
+GG707,100,800,0.0:0.0,Geneva,Jorge Newbery,2024-10-28,1732210097883
+HH808,100,800,0.0:0.0,Helsinki,Berlin,2024-10-28,1732210097889
+II909,100,800,0.0:0.0,Istanbul,Madrid,2024-10-28,1732210097893
+LL312,100,800,0.0:0.0,Lima,Toronto,2024-10-28,1732210097902
+MM413,100,800,0.0:0.0,Melbourne,Dubai,2024-10-28,1732210097906
+SS119,100,800,0.0:0.0,Gran Canaria,Seoul,2024-10-28,1732210097932
