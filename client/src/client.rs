@@ -208,19 +208,26 @@ impl Client {
                     recv_client.reader.lock().map_err(|e| {
                         io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                     })?;
-    
+                println!("READER: {:?}", reader);
+                println!("LLEGO A MANAGE");
                 // Leer datos encriptados desde el reader original
                 let mut encrypted_buffer = Vec::new();
                 reader.read_to_end(&mut encrypted_buffer).map_err(|e| {
                     io::Error::new(io::ErrorKind::Other, format!("Read error: {:?}", e))
                 })?;
+
+                println!("encripted buffer: {:?}", encrypted_buffer);
     
                 // Desencriptar el mensaje
                 let decrypted_message = decrypt_message(&encrypted_buffer);
-    
+                
+                println!("decrypted buffer: {:?}", decrypted_message);
+
                 // Crear un nuevo BufReader con los datos desencriptados
                 let mut decrypted_reader = BufReader::new(decrypted_message.as_bytes());
                 
+
+                println!("BUFFER DECRIPT: {:?}", decrypted_reader);
                 match Frame::from_reader(&mut decrypted_reader) {
                     
                     Ok(frame) => {
@@ -484,7 +491,6 @@ fn send_query(stream: &mut TcpStream, query: &str) -> io::Result<()> {
     stream.flush()?;
 
     println!("Sent QUERY: {}", query);
-
     Ok(())
 }
 
