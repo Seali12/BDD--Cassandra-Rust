@@ -2,8 +2,12 @@
 //! and data from the csv
 //! also start the 8 threads like start_heartbear_increment, start_gossip
 //! discover_node, etc
+use lib::account::Account;
+use lib::configuration::Configuration;
 use lib::consistency::{get_consistency_level, ConsistencyLevel};
 use lib::hash::hashing;
+use lib::permissions::Permissions;
+use lib::protocols::native_protocol::{handle_authentication, verify_autentication};
 use lib::protocols::{
     gossip_digest::GossipDigest,
     gossip_protocol::{handle_ack_message, handle_syn, process_gossip, send_syn_to_random_nodes},
@@ -36,6 +40,7 @@ use lib::{
     },
 };
 use rand::Rng;
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::{
     collections::{HashMap, HashSet},
@@ -73,6 +78,8 @@ pub struct Node {
     neighbors: Arc<Mutex<Vec<String>>>,
     node_connections: Arc<Mutex<HashMap<String, Vec<String>>>>,
     replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
+    pub configuration: Configuration,
+    pub accounts: Option<Arc<Vec<Account>>>,
 }
 
 impl Node {
@@ -83,7 +90,7 @@ impl Node {
     ///
     /// # Returns
     /// Returns a Node initialize and functional with its neighbors and replicators
-    pub fn new(id: String) -> Result<Self, Error> {
+    pub fn new(id: String, configuration: Configuration) -> Result<Self, Error> {
         if id.parse::<usize>().is_err() {
             return Err(Error::new(InvalidData, "Node id is not valid"));
         }
@@ -118,6 +125,8 @@ impl Node {
             neighbors: Arc::new(Mutex::new(initial_neighbors)),
             node_connections: Arc::new(Mutex::new(node_connections)),
             replicator_nodes: Arc::new(Mutex::new(replicators)),
+            configuration: configuration.clone(),
+            accounts: None,
         };
         if is_seed_node {
             node.initialize_with_file_data(&id)?;
@@ -131,17 +140,19 @@ impl Node {
         stream: &mut TcpStream,
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
+        accounts: &Option<Arc<Vec<Account>>>,
     ) -> Result<(), Error> {
         match initial_frame.opcode {
             OpCode::Startup => {
-                let ready_frame = handle_startup();
-                send_encrypted_data(ready_frame, stream)?;
-            }
+                let frame: Frame = handle_authentication(accounts);
+                send_encrypted_data(frame, stream)?;
+            },
             OpCode::Query => {
                 match Self::handle_client_query(
                     &initial_frame.body,
                     Arc::clone(replicator_nodes),
                     id,
+                    accounts,
                 ) {
                     Ok(response) => send_encrypted_data(response, stream)?,
                     Err(e) => {
@@ -163,12 +174,17 @@ impl Node {
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
         stream: &mut TcpStream,
+        accounts: &Option<Arc<Vec<Account>>>,
     ) -> Result<(), Error> {
         match string_to_frame(&decrypted_message) {
             Ok(frame) => match frame.opcode {
+                OpCode::AuthResponse => {
+                    let frame = verify_autentication(accounts, &frame.body);
+                    send_encrypted_data(frame, stream)?;
+                },
                 // Convertir a Frame
                 OpCode::Query => {
-                    match Self::handle_client_query(&frame.body, Arc::clone(replicator_nodes), id) {
+                    match Self::handle_client_query(&frame.body, Arc::clone(replicator_nodes), id, accounts) {
                         Ok(response) => send_encrypted_data(response, stream)?,
                         Err(e) => {
                             let error_frame =
@@ -224,7 +240,10 @@ impl Node {
         Ok(())
     }
 
-    fn initialize_with_file_data(&self, id: &String) -> Result<(), Error> {
+    fn initialize_with_file_data(
+        &self,
+        id: &String,
+    ) -> io::Result<()> {
         let current_dir = env::current_dir()?;
         let file_path = current_dir.join("initial_data.txt");
         let file = File::open(file_path)?;
@@ -237,7 +256,7 @@ impl Node {
                     let query_length = query_bytes.len() as i32;
                     let mut body = query_length.to_be_bytes().to_vec();
                     body.extend_from_slice(&query_bytes);
-                    match Self::handle_client_query(&body, Arc::clone(&self.replicator_nodes), id) {
+                    match Self::handle_client_query(&body, Arc::clone(&self.replicator_nodes), id, &self.accounts) {
                         Ok(Frame {
                             opcode: OpCode::Error,
                             body,
@@ -260,6 +279,14 @@ impl Node {
         node_connections
             .get(node_id)
             .map_or(true, |connections| connections.len() < 2)
+    }
+
+    pub fn load_accounts(&mut self, path_accounts_file: String) -> io::Result<()> {
+        let accounts: Vec<Account> = Account::load(&path_accounts_file)?;
+
+        self.accounts = Some(Arc::new(accounts));
+
+        Ok(())
     }
 
     /// Starts node, exchanges information with nodes and prints the information
@@ -311,6 +338,8 @@ impl Node {
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let sender = self.message_sender.clone();
         let replicator_nodes = Arc::clone(&self.replicator_nodes);
+        let accounts: Option<Arc<Vec<Account>>> = self.accounts.as_ref().map(Arc::clone);
+
         thread::spawn(move || {
             for stream in listener.incoming() {
                 match stream {
@@ -319,6 +348,8 @@ impl Node {
                         let gossip_digest = Arc::clone(&gossip_digest);
                         let sender = sender.clone();
                         let replicator_nodes = Arc::clone(&replicator_nodes);
+                        let accounts: Option<Arc<Vec<Account>>> = accounts.as_ref().map(Arc::clone);
+                        
                         thread::spawn(move || {
                             if Self::handle_connection(
                                 stream,
@@ -326,6 +357,7 @@ impl Node {
                                 &id,
                                 &sender,
                                 &replicator_nodes,
+                                &accounts,
                             )
                             .is_err()
                             {}
@@ -440,12 +472,14 @@ impl Node {
         id: &Arc<String>,
         sender: &Sender<(String, String)>,
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        accounts: &Option<Arc<Vec<Account>>>,
     ) -> io::Result<()> {
         let mut buffer = [0; 1024];
         let size = stream.read(&mut buffer)?;
         if size == 0 {
             return Ok(());
         }
+
         let encrypted_data = &buffer[..size];
         let decrypted_message = decrypt_message(encrypted_data);
         if decrypted_message.starts_with("FRAME|") {
@@ -456,6 +490,7 @@ impl Node {
                     Arc::clone(replicator_nodes),
                     frame,
                     id,
+                    accounts,
                 ),
                 Err(e) => {
                     println!("Error al convertir string a Frame: {:?}", e);
@@ -473,8 +508,9 @@ impl Node {
         replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         initial_frame: Frame,
         id: &String,
+        accounts: &Option<Arc<Vec<Account>>>,
     ) -> io::Result<()> {
-        Self::manage_initial_frame(initial_frame, stream, &replicator_nodes, id)?;
+        Self::manage_initial_frame(initial_frame, stream, &replicator_nodes, id, accounts)?;
         loop {
             let mut buffer = [0; 1024];
             match stream.read(&mut buffer) {
@@ -483,7 +519,7 @@ impl Node {
                 }
                 Ok(size) => {
                     let decrypted_message = decrypt_message(&buffer[..size]);
-                    Self::manage_encrypted_farme(decrypted_message, &replicator_nodes, id, stream)?;
+                    Self::manage_encrypted_farme(decrypted_message, &replicator_nodes, id, stream, accounts)?;
                 }
                 Err(e) => {
                     return Err(e);
@@ -518,8 +554,9 @@ impl Node {
         body: &[u8],
         rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
+        accounts: &Option<Arc<Vec<Account>>>,
     ) -> io::Result<Frame> {
-        let (query, table_type) = match parse_client_query(body) {
+        let (query, table_type, permissions) = match parse_client_query(body, accounts.clone()) {
             Ok(value) => value,
             Err(value) => return value,
         };
@@ -527,10 +564,18 @@ impl Node {
         let values = extract_values_from_condition(&condition);
 
         if query.contains("SELECT") {
+            if let Some(error_frame) = permissions.error_permissions_are_none() {
+                return error_frame;
+            }
+
             Self::execute_repair(&query, &values, &rep_nodes, table_type, id)?;
             let (result, _) = Self::execute_select(&query, &values, &rep_nodes, table_type, id)?;
             Ok(result)
         } else if query.contains("INSERT") {
+            if let Some(error_frame) = permissions.error_permissions_are_not_write() {
+                return error_frame;
+            }
+
             let frame = Self::handle_insert(&query, &rep_nodes, id)?;
             if frame.opcode == OpCode::Error {
                 return Ok(frame);
@@ -542,8 +587,16 @@ impl Node {
             }
             Ok(frame)
         } else if query.contains("CREATE TABLE") {
+            if let Some(error_frame) = permissions.error_permissions_are_not_write() {
+                return error_frame;
+            }
+
             Ok(Self::execute_create(&query, id))
         } else if query.contains("DELETE") {
+            if let Some(error_frame) = permissions.error_permissions_are_not_write() {
+                return error_frame;
+            }
+
             if let Some(value) = Self::handle_clear_db(&query, id, &rep_nodes) {
                 return value;
             }
@@ -556,6 +609,10 @@ impl Node {
             Self::delete_both_tables(&query, &rep_nodes, id, result, &values)?;
             Ok(frame)
         } else if query.contains("UPDATE") {
+            if let Some(error_frame) = permissions.error_permissions_are_not_write() {
+                return error_frame;
+            }
+
             Ok(Self::handle_update(query, rep_nodes, table_type, id)?)
         } else {
             Ok(handle_error(&ErrorCql::InvalidSyntax.to_string()))
@@ -1574,6 +1631,7 @@ impl Node {
                 &result_body,
                 replicator_nodes.clone(),
                 &node_id.to_string(),
+                &None,
             )?;
         }
         Ok(())
@@ -1665,7 +1723,7 @@ impl Node {
 #[cfg(test)]
 mod tests {
     use crate::node::{Node, BASE_IP_ADDRESS, BASE_PORT};
-    use lib::protocols::gossip_digest::GossipDigest;
+    use lib::{protocols::gossip_digest::GossipDigest, configuration::Configuration};
     use std::{
         collections::HashMap,
         io::{Error, ErrorKind::InvalidData},
@@ -1676,7 +1734,7 @@ mod tests {
     use lib::hash::hashing;
 
     fn assert_node_is_created_with_valid_id(id: usize) -> Node {
-        let node_result: Result<Node, Error> = Node::new(id.to_string());
+        let node_result: Result<Node, Error> = Node::new(id.to_string(), Configuration::new());
 
         assert!(node_result.is_ok());
 
@@ -1781,7 +1839,7 @@ mod tests {
 
     #[test]
     fn assert_node_is_not_created_with_invalid_id() {
-        let result: Result<Node, Error> = Node::new("-1".to_string());
+        let result: Result<Node, Error> = Node::new("-1".to_string(), Configuration::new());
         assert!(result.is_err());
 
         let error: Error = result.unwrap_err();
@@ -1792,9 +1850,9 @@ mod tests {
 
     #[test]
     fn assert_node_with_existing_id_is_not_created() {
-        let node: Result<Node, Error> = Node::new("7".to_string());
+        let node: Result<Node, Error> = Node::new("7".to_string(), Configuration::new());
 
-        let duplicated_node: Result<Node, Error> = Node::new("7".to_string());
+        let duplicated_node: Result<Node, Error> = Node::new("7".to_string(), Configuration::new());
 
         assert!(node.is_ok());
         assert!(duplicated_node.is_err());

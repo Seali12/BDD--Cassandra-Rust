@@ -2,7 +2,9 @@
 //! connections. It includes neighbor generation, connection
 //! replacement, and configuration settings for IP and port management.
 use super::protocols::gossip_digest::GossipDigest;
+use crate::account::Account;
 use crate::crypto::encrypt_message;
+use crate::permissions::Permissions;
 use crate::record::Record;
 use crate::{
     cql::{
@@ -17,6 +19,7 @@ use crate::{
     protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
 };
 use rand::Rng;
+use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},
     env,
@@ -541,7 +544,34 @@ pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), Result<Frame
     Ok((pk_origin, pk_destiny))
 }
 
-pub fn parse_client_query(body: &[u8]) -> Result<(String, i32), Result<Frame, Error>> {
+fn permissions_user_from_user_and_password(
+    accounts: Option<Arc<Vec<Account>>>,
+    body: &[u8],
+    query_length: usize,
+) -> Permissions {
+    let mut permissions: Permissions = Permissions::Write;
+
+    if let Some(accounts) = accounts {
+        let user_password: Cow<'_, str> = String::from_utf8_lossy(&body[14 + query_length..]);
+
+        let vec_user_password: Vec<String> =
+            user_password.split('|').map(|s| s.to_string()).collect();
+
+        let user: String = vec_user_password[0].clone();
+
+        let password: String = vec_user_password[1].clone();
+
+        for account in accounts.as_ref() {
+            if account.matches(&user, &password) {
+                permissions = account.permissions.clone();
+            }
+        }
+    }
+
+    permissions
+}
+
+pub fn parse_client_query(body: &[u8], accounts: Option<Arc<Vec<Account>>>) -> Result<(String, i32, Permissions), Result<Frame, Error>> {
     let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
     if body.len() < 4 + query_length {
         return Err(Ok(Frame::new(OpCode::Error, b"Query incomplete".to_vec())));
@@ -555,7 +585,11 @@ pub fn parse_client_query(body: &[u8]) -> Result<(String, i32), Result<Frame, Er
     } else {
         table_type = 2;
     }
-    Ok((query, table_type))
+
+    let permissions: Permissions =
+        permissions_user_from_user_and_password(accounts, body, query_length);
+
+    Ok((query, table_type, permissions))
 }
 
 pub fn check_last_state(

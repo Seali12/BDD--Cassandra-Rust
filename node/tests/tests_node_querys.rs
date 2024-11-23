@@ -36,7 +36,7 @@ impl TestNode {
         let mut body = length.to_be_bytes().to_vec();
         body.extend_from_slice(query_bytes);
         // Llamar al handler original
-        Node::handle_client_query(&body, Arc::clone(&self.replicator_nodes), &self.id)
+        Node::handle_client_query(&body, Arc::clone(&self.replicator_nodes), &self.id, &None)
             .map_err(|e| io::Error::new(io::ErrorKind::Other, e.to_string()))
     }
 }

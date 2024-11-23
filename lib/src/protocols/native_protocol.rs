@@ -5,7 +5,9 @@
 const VERSION: u8 = 0x03;
 const HEADER_SIZE: usize = 9;
 
-use std::io::{self, Read};
+use std::{io::{self, Read}, sync::Arc, net::TcpStream, borrow::Cow};
+
+use crate::{account::Account, crypto::send_encrypted_data};
 
 /// Enum that contains the Opcode in binary format
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -20,6 +22,8 @@ pub enum OpCode {
     Result = 0x08,
     Prepare = 0x09,
     Execute = 0x0A,
+    AuthResponse = 0x0F,
+    AuthSuccess = 0x10,
 }
 
 impl TryFrom<u8> for OpCode {
@@ -37,6 +41,8 @@ impl TryFrom<u8> for OpCode {
             0x08 => Ok(OpCode::Result),
             0x09 => Ok(OpCode::Prepare),
             0x0A => Ok(OpCode::Execute),
+            0x0F => Ok(OpCode::AuthResponse),
+            0x10 => Ok(OpCode::AuthSuccess),
             _ => Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid OpCode")),
         }
     }
@@ -103,6 +109,39 @@ impl Frame {
         })
     }
 }
+
+pub fn handle_authentication(accounts: &Option<Arc<Vec<Account>>>) -> Frame {
+    if accounts.is_none() {
+        return handle_startup();
+    }
+
+    println!("A client is trying to connect, authentication is required");
+
+    Frame::new(OpCode::Authenticate, Vec::new())
+}
+
+pub fn verify_autentication(accounts: &Option<Arc<Vec<Account>>>, body: &[u8]) -> Frame {
+    if let Some(accounts) = accounts {
+        let user_password: Cow<'_, str> = String::from_utf8_lossy(body);
+
+        let vec_user_password: Vec<String> =
+            user_password.split('|').map(|s| s.to_string()).collect();
+
+        let user: String = vec_user_password[0].clone();
+        let password: String = vec_user_password[1].clone();
+
+        for account in accounts.as_ref() {
+            if account.matches(&user, &password) {
+                println!("User {} valid", user);
+
+                return Frame::new(OpCode::AuthSuccess, Vec::new());
+            }
+        }
+    }
+
+    handle_error("User invalid")
+}
+
 /// Create a frame with the Opcode Error
 pub fn handle_error(message: &str) -> Frame {
     let mut body = Vec::new();

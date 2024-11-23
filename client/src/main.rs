@@ -1,20 +1,28 @@
-use client::client::client_run;
-use std::env::args;
+use client::client::{client_run, MAX_CLIENT_ARGS, MIN_CLIENT_ARGS};
 
-const CLIENT_ARGS: usize = 3;
+use std::env::args;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argv: Vec<String> = args().collect();
 
-    if argv.len() != CLIENT_ARGS {
+    if argv.len() < MIN_CLIENT_ARGS || argv.len() > MAX_CLIENT_ARGS {
         println!("Invalid number of arguments");
-        println!("Specify host and port");
+        println!("Specify at least host and port (user and password only if required)");
+
         return Err("Invalid arguments".into());
     }
 
     let port: u16 = argv[2].parse::<u16>().map_err(|_| "Invalid port")?;
 
-    client_run(port)?;
+    let mut user: Option<String> = None;
+    let mut password: Option<String> = None;
+
+    if argv.len() == MAX_CLIENT_ARGS {
+        user = Some(argv[3].clone());
+        password = Some(argv[4].clone());
+    }
+
+    client_run(port, user, password)?;
 
     Ok(())
 }
