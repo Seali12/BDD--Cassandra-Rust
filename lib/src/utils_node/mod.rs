@@ -6,14 +6,15 @@ use crate::{
     cql::{
         errors::{ErrorCql, GenericResult},
         execute::execute_query,
-        parser::{add_id_to_table_name, extract_table_name, parser, prepare_query_for_parser},
-    },
-    protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
+        parser::{
+            add_id_to_table_name, extract_table_name, file_exists_in_folder, parser,
+            prepare_query_for_parser,
+        },
+    }, hash::hashing, protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode}
 };
-
+use crate::record::Record;
 use super::protocols::gossip_digest::GossipDigest;
 use rand::Rng;
-use std::io::BufRead;
 use std::{
     collections::{HashMap, HashSet},
     env,
@@ -23,60 +24,12 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
 };
+use std::{fs, io::BufRead};
 
-use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
-use aes::{cipher::generic_array::GenericArray, Aes128};
+use crate::crypto::encrypt_message;
 
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
-
-fn get_fixed_key() -> [u8; 16] {
-    let key = "encriptacionkey1"; // Clave fija
-    let mut key_bytes = [0u8; 16];
-    key_bytes.copy_from_slice(key.as_bytes());
-    key_bytes
-}
-
-fn encrypt_message(message: &str) -> Vec<u8> {
-    let key = get_fixed_key(); // Generar la clave fija
-    let cipher = Aes128::new(GenericArray::from_slice(&key));
-
-    let mut buffer = message.as_bytes().to_vec();
-
-    // Asegurar que el tamaño sea múltiplo de 16 bytes (bloques de AES)
-    let padding_length = 16 - (buffer.len() % 16);
-    buffer.extend(vec![0; padding_length]);
-
-    // Encriptar cada bloque
-    let mut encrypted_message = Vec::new();
-    for chunk in buffer.chunks_exact_mut(16) {
-        let mut block = GenericArray::clone_from_slice(chunk);
-        cipher.encrypt_block(&mut block);
-        encrypted_message.extend_from_slice(&block);
-    }
-
-    encrypted_message
-}
-
-fn decrypt_message(encrypted_data: &[u8]) -> String {
-    let key = get_fixed_key(); // Generar la clave fija
-    let cipher = Aes128::new(GenericArray::from_slice(&key));
-
-    let mut decrypted_message = Vec::new();
-
-    // Desencriptar cada bloque
-    for chunk in encrypted_data.chunks_exact(16) {
-        let mut block = GenericArray::clone_from_slice(chunk);
-        cipher.decrypt_block(&mut block);
-        decrypted_message.extend_from_slice(&block);
-    }
-
-    // Eliminar el padding (ceros)
-    let message = String::from_utf8(decrypted_message)
-        .unwrap_or_else(|_| "Error al decodificar el mensaje".to_string());
-
-    message.trim_end_matches('\0').to_string()
-}
 
 ///Extracts the IP address from a `TcpListener` socket and returned as a string
 pub fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
@@ -88,7 +41,6 @@ pub fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String>
 }
 /// Initializes a node's listener on a specific port based on its id
 /// and assign a gossip_digest
-
 pub fn initilize_node_information(
     id: &str,
 ) -> Result<(TcpListener, HashMap<String, GossipDigest>), Error> {
@@ -103,7 +55,6 @@ pub fn initilize_node_information(
 }
 ///  Assing to each node the replicators
 ///  this replicators are constants during the run.
-
 pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
     let mut replicators_map: HashMap<String, Vec<String>> = HashMap::new();
     for id_i32 in 1..=8 {
@@ -122,7 +73,6 @@ pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
             replicators.push(id_left);
             replicators.push(id_right);
         }
-        // Insertar los replicadores en el HashMap
         replicators_map.insert(id, replicators);
     }
     replicators_map
@@ -130,7 +80,6 @@ pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
 /// Generate a random neighbors for a node, they are diferent from
 /// the actual node. This is for Sampling Protocol, the neighbors changes
 /// each twenty seconds.
-
 pub fn generate_rand_neighbors(
     rng: &mut rand::prelude::ThreadRng,
     id: &Arc<String>,
@@ -150,27 +99,26 @@ pub fn generate_rand_neighbors(
 }
 /// Replaces the old neighbors connections for the new ones
 /// in local and global data structure
-
 pub fn replace_neighbors(
-    replaceable_neighbors: Vec<String>,
-    new_neighbors: Vec<String>,
-    mut neighbors_guard: MutexGuard<'_, Vec<String>>,
-    mut node_connections_guard: MutexGuard<'_, HashMap<String, Vec<String>>>,
+    rep_neigh: Vec<String>,
+    new_neigh: Vec<String>,
+    mut neigh_grd: MutexGuard<'_, Vec<String>>,
+    mut node_conexsgrd: MutexGuard<'_, HashMap<String, Vec<String>>>,
     id: &Arc<String>,
 ) {
-    for (old, new) in replaceable_neighbors.iter().zip(new_neighbors.iter()) {
-        if let Some(index) = neighbors_guard.iter().position(|x| x == old) {
-            neighbors_guard[index].clone_from(new);
+    for (old, new) in rep_neigh.iter().zip(new_neigh.iter()) {
+        if let Some(index) = neigh_grd.iter().position(|x| x == old) {
+            neigh_grd[index].clone_from(new);
         }
-        if let Some(connections) = node_connections_guard.get_mut(&**id) {
+        if let Some(connections) = node_conexsgrd.get_mut(&**id) {
             if let Some(pos) = connections.iter().position(|x| x == old) {
                 connections[pos].clone_from(new);
             }
         }
-        if let Some(old_connections) = node_connections_guard.get_mut(old) {
+        if let Some(old_connections) = node_conexsgrd.get_mut(old) {
             old_connections.retain(|x| x != &**id);
         }
-        node_connections_guard
+        node_conexsgrd
             .entry(new.clone())
             .or_default()
             .push(id.to_string());
@@ -258,6 +206,7 @@ pub fn check_if_flight_exist(
     let content = std::fs::read_to_string(file_path)?;
     if content.lines().any(|line| line == *value) {
         if file_name.contains("Vuelos") {
+            println!("ENTRO AL ERROR");
             return Err(
                 Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>
             );
@@ -274,6 +223,15 @@ pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String
     let mut in_quote = false;
     let mut current_value = String::new();
 
+    // Extraer las columnas de la query
+    let start_idx = query.find('(')?;
+    let end_idx = query[start_idx..].find(')')?;
+    let columns_str = &query[start_idx + 1..start_idx + end_idx];
+    let columns: Vec<String> = columns_str
+        .split(',')
+        .map(|s| s.trim().to_lowercase())
+        .collect();
+
     for c in values_content.chars() {
         match c {
             '\'' => {
@@ -287,18 +245,22 @@ pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String
             _ => continue,
         }
     }
-    let position = if query.contains("seguimientoVuelos") || query.contains("estadoVuelos") {
-        match column_name {
+
+    if column_name == "flight_number" && !columns.contains(&"flight_number".to_string()) {
+        return Some(String::new());
+    }
+
+    if columns.contains(&"flight_number".to_string()) {
+        let position = match column_name {
             "flight_number" => 0,
             "origin" => 2,
             "destiny" => 3,
             _ => return None,
-        }
+        };
+        values.get(position).cloned()
     } else {
-        return None;
-    };
-
-    values.get(position).cloned()
+        Some(String::new())
+    }
 }
 
 pub fn execute_pk_query<F>(
@@ -451,7 +413,7 @@ fn check_state(
     for (position, line) in lines.iter().enumerate() {
         for replicator in replicators {
             if line == &format!("{}=ALIVE", replicator) {
-                // Guardamos la primera posición ALIVE si no existe
+                // guardamos la primera posicion ALIVE si no existe
                 if !first_alive_positions.contains_key(replicator) {
                     first_alive_positions.insert(replicator.clone(), position);
                 }
@@ -481,21 +443,36 @@ fn check_state(
     }
 }
 
-pub fn clear_files() -> io::Result<()> {
-    let files = ["seguimientoVuelos.txt", "estadoVuelos.txt"];
-
-    for file_name in files.iter() {
-        let file_path = PathBuf::from("../files").join(file_name);
-
-        if !file_path.exists() {
-            return Err(io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("Could not find {}", file_name),
-            ));
-        }
-
-        std::fs::write(file_path, "")?;
+pub fn clear_files(dir_path: &str) -> io::Result<()> {
+    let directory = PathBuf::from(dir_path);
+    // verificoque la carpeta existe
+    if !directory.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("Directory {} does not exist", dir_path),
+        ));
     }
+
+    let mut txt_files = Vec::new();
+    for entry in fs::read_dir(&directory)? {
+        let entry = entry?;
+        let path = entry.path();
+        // solo los archivos .txt
+        if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("txt") {
+            if let Some(file_name) = path.file_name().and_then(|s| s.to_str()) {
+                txt_files.push(file_name.to_string());
+            }
+        }
+    }
+    for file_name in txt_files.iter() {
+        let file_path = directory.join(file_name);
+        fs::write(file_path, "")?;
+    }
+
+    println!(
+        "Todos los archivos .txt en '{}' han sido limpiados.",
+        dir_path
+    );
     Ok(())
 }
 
@@ -516,7 +493,6 @@ pub fn check_previous_state(node_id: &str) -> io::Result<bool> {
     if !log_path.exists() {
         return Ok(false);
     }
-
     let file = File::open(log_path)?;
     let reader = BufReader::new(file);
     let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
@@ -531,7 +507,7 @@ pub fn check_previous_state(node_id: &str) -> io::Result<bool> {
     Ok(false)
 }
 
-pub fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
+fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
     let current_dir = env::current_dir()?;
     let log_path = current_dir.join("log.txt");
 
@@ -547,12 +523,165 @@ pub fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
 
 pub fn values_to_hash(values: &[String], query: &str, combined_values: &mut Vec<String>) {
     for pair in values.chunks(2) {
+        println!("QUERY HASH: {}", query);
+        println!("pair: {:?}", pair);
+        println!("values.chunks(2): {:?}", values.chunks(2));
         if (query.contains("origin") || query.contains("destiny")) && pair.len() == 2 {
             let combined = format!("{}/{}", pair[0], pair[1]);
             combined_values.push(combined);
         } else {
             for value in pair {
                 combined_values.push(value.to_string());
+            }
+        }
+    }
+}
+
+pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), Result<Frame, Error>> {
+    let mut pk_origin = false;
+    let mut pk_destiny = false;
+    let mut t_name = String::new();
+
+    match extract_table_name(query) {
+        Some(table) => t_name = table,
+        None => println!("{}", &ErrorCql::InvalidTable.to_string()),
+    }
+    t_name.push_str("Origen.meta");
+    if file_exists_in_folder("./tablas/metadata", &t_name) {
+        pk_origin = true;
+    }
+    t_name = t_name.replace("Origen", "Destino");
+
+    if file_exists_in_folder("./tablas/metadata", &t_name) {
+        pk_destiny = true;
+    }
+    Ok((pk_origin, pk_destiny))
+}
+
+pub fn parse_client_query(body: &[u8]) -> Result<(String, i32), Result<Frame, Error>> {
+    let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
+    if body.len() < 4 + query_length {
+        return Err(Ok(Frame::new(OpCode::Error, b"Query incomplete".to_vec())));
+    }
+    let query = String::from_utf8_lossy(&body[4..4 + query_length]).to_string();
+    let table_type;
+    if query.contains("origin") {
+        table_type = 0;
+    } else if query.contains("destiny") {
+        table_type = 1;
+    } else {
+        table_type = 2;
+    }
+    Ok((query, table_type))
+}
+
+pub fn check_last_state(
+    is_alive: bool,
+    last_state: bool,
+    node_id: &String,
+    digest: &mut GossipDigest,
+    last_seen_states: &mut HashMap<String, bool>,
+) -> Result<(), Error> {
+    Ok(if is_alive != last_state {
+        if is_alive {
+            write_node_state(node_id, "ALIVE")?;
+            digest.last_updated = std::time::Instant::now();
+        } else if check_previous_state(node_id)? {
+            write_node_state(node_id, "DEAD")?;
+        }
+        last_seen_states.insert(node_id.clone(), is_alive);
+    })
+}
+
+/// Check if values to be hashed are the same
+/// key to avoid conflict between key values
+pub fn check_value_to_hash(combined_values: &mut Vec<String>) {
+    let has_slash = combined_values
+        .first()
+        .map(|v| v.contains('/'))
+        .unwrap_or(false);
+    combined_values.retain(|value| value.contains('/') == has_slash);
+}
+
+pub fn get_replicator_ids(
+    rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+    id: usize,
+) -> io::Result<Option<Vec<String>>> {
+    let rep_map = rep_nodes.lock().map_err(|e| {
+        io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+    })?.clone();
+
+    Ok(rep_map.get(&id.to_string()).cloned())
+}
+
+pub fn find_latest_records_by_flight(
+    records: &HashMap<String, Record>,
+) -> HashMap<String, &Record> {
+    let mut latest_by_flight: HashMap<String, &Record> = HashMap::new();
+
+    for (_key, record) in records.iter() {
+        let flight_number = &record.values[0];
+        latest_by_flight
+            .entry(flight_number.clone())
+            .and_modify(|existing_record| {
+                if record.last_updated > existing_record.last_updated {
+                    *existing_record = record;
+                }
+            })
+            .or_insert(record);
+    }
+    latest_by_flight
+}
+
+pub fn group_records_by_hash(
+    primary_data: &str,
+    values: &[String],
+    query: &str,
+) -> Result<HashMap<usize, String>, Error> {
+    let mut lines = primary_data.lines();
+    let header = lines.next().unwrap_or("");
+    let records: Vec<String> = lines
+        .filter(|line| !line.trim().is_empty())
+        .map(|line| line.to_string())
+        .collect();
+
+    let mut combined_values = Vec::new();
+    values_to_hash(values, query, &mut combined_values);
+    let mut records_by_hash = HashMap::new();
+
+    for value in combined_values {
+        let id_hash = hashing(value.clone());
+        let entry = records_by_hash
+            .entry(id_hash)
+            .or_insert_with(|| format!("{}\n", header));
+        choose_record_by_pk(query, value, &records, entry);
+    }
+    Ok(records_by_hash)
+}
+
+fn choose_record_by_pk(query: &str, value: String, records: &Vec<String>, entry: &mut String) {
+    if query.contains("origin") || query.contains("destiny") {
+        let value_to_match = value.split('/').next().unwrap_or("");
+        for record in records {
+            let fields: Vec<&str> = record.split(',').collect();
+            let field_value = if query.contains("origin") {
+                fields.get(2)
+            } else {
+                fields.get(3)
+            };
+    
+            if let Some(&field) = field_value {
+                if field == value_to_match {
+                    entry.push_str(record);
+                    entry.push('\n');
+                }
+            }
+        }
+    } else {
+        for record in records {
+            if record.contains(&value) {
+                entry.push_str(record);
+                entry.push('\n');
             }
         }
     }

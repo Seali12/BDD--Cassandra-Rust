@@ -16,7 +16,6 @@ pub struct FlightUpdater {
 impl FlightUpdater {
     pub fn new(pool_size: usize) -> io::Result<Self> {
         let flights_path = PathBuf::from("../files/seguimientoVuelos.txt");
-
         if !flights_path.exists() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,

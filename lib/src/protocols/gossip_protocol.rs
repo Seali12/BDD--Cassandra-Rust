@@ -1,10 +1,9 @@
 //! This module implements gossip message processing functions
 //! enabling synchronization and state updates across neighboring nodes.
 //!
-
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
+use crate::crypto::{decrypt_message, encrypt_message};
 use std::{
-    borrow::Cow,
     collections::HashMap,
     io::Read,
     net::TcpStream,
@@ -20,62 +19,6 @@ use std::io::Write;
 
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
-
-
-use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
-use aes::{cipher::generic_array::GenericArray, Aes128};
-
-fn get_fixed_key() -> [u8; 16] {
-    let key = "encriptacionkey1"; // Clave fija
-    let mut key_bytes = [0u8; 16];
-    key_bytes.copy_from_slice(key.as_bytes());
-    key_bytes
-}
-
-
-/// Función para encriptar un mensaje
-fn encrypt_message(message: &str) -> Vec<u8> {
-    let key = get_fixed_key(); // Generar la clave fija
-    let cipher = Aes128::new(GenericArray::from_slice(&key));
-
-    let mut buffer = message.as_bytes().to_vec();
-
-    // Asegurar que el tamaño sea múltiplo de 16 bytes (bloques de AES)
-    let padding_length = 16 - (buffer.len() % 16);
-    buffer.extend(vec![0; padding_length]);
-
-    // Encriptar cada bloque
-    let mut encrypted_message = Vec::new();
-    for chunk in buffer.chunks_exact_mut(16) {
-        let mut block = GenericArray::clone_from_slice(chunk);
-        cipher.encrypt_block(&mut block);
-        encrypted_message.extend_from_slice(&block);
-    }
-
-    encrypted_message
-}
-
-
-/// Función para desencriptar un mensaje
-fn decrypt_message(encrypted_data: &[u8]) -> String {
-    let key = get_fixed_key(); // Generar la clave fija
-    let cipher = Aes128::new(GenericArray::from_slice(&key));
-
-    let mut decrypted_message = Vec::new();
-
-    // Desencriptar cada bloque
-    for chunk in encrypted_data.chunks_exact(16) {
-        let mut block = GenericArray::clone_from_slice(chunk);
-        cipher.decrypt_block(&mut block);
-        decrypted_message.extend_from_slice(&block);
-    }
-
-    // Eliminar el padding (ceros)
-    let message = String::from_utf8(decrypted_message)
-        .unwrap_or_else(|_| "Error al decodificar el mensaje".to_string());
-
-    message.trim_end_matches('\0').to_string()
-}
 
 
 /// Represents basic information about a remote node, including its id,

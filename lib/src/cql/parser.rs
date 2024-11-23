@@ -11,11 +11,13 @@ use crate::cql::errors::{ErrorCql, GenericResult};
 use crate::cql::insert_query::InsertCql;
 use crate::cql::select_query::SelectCql;
 use crate::cql::update_query::UpdateCql;
+use crate::record::{parse_records, Record};
 
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fs::{self};
 use std::path::Path;
+use std::io::{self};
 
 use super::create_table_query;
 
@@ -532,8 +534,13 @@ pub fn extract_values_insert(query: &str, table_type: i32) -> GenericResult<Stri
         Box::new(ErrorCql::InvalidSyntax) as Box<dyn std::error::Error + Send + Sync>
     })?;
 
+    println!("COLUMN VALUES: {:?}", columns);
+
     let column_value_map: HashMap<String, String> = columns.into_iter().zip(values).collect();
 
+    println!("COLUMN_MAP VALUES: {:?}", column_value_map);
+
+    println!("PARTITTION KEY: {:?}", partition_keys);
     let partition_values: Vec<String> = partition_keys
         .iter()
         .map(|key| {
@@ -769,6 +776,26 @@ pub fn read_table_type(message_type: &str, parts: &[&str], table_type: &mut i32)
 pub fn file_exists_in_folder(folder_path: &str, file_name: &str) -> bool {
     let file_path = Path::new(folder_path).join(file_name);
     file_path.exists()
+}
+
+pub fn parse_header_and_data(primary_data: &str) -> io::Result<(Vec<&str>, HashMap<String, Record>)> {
+    let lines: Vec<&str> = primary_data.lines().collect();
+    if lines.is_empty() {
+        return Ok((Vec::new(), HashMap::new()));
+    }
+
+    let header_parts: Vec<&str> = lines[0].split(',').collect();
+    let headers_start = header_parts
+        .iter()
+        .position(|&h| h == "QUERY_RESULT")
+        .map(|pos| pos + 1)
+        .unwrap_or(0);
+    let headers = header_parts[headers_start..].to_vec();
+
+    let mut records = HashMap::new();
+    parse_records(primary_data, &mut records)?;
+
+    Ok((headers, records))
 }
 
 // UNIT TESTS

@@ -1,4 +1,5 @@
 pub mod consistency;
+pub mod crypto;
 pub mod flight_updater;
 pub mod hash;
 pub mod record;

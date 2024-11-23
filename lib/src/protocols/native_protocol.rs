@@ -5,7 +5,6 @@
 const VERSION: u8 = 0x03;
 const HEADER_SIZE: usize = 9;
 
-use crate::cql::parser::parse_data;
 use std::io::{self, Read};
 
 /// Enum that contains the Opcode in binary format
@@ -118,7 +117,6 @@ pub fn handle_error(message: &str) -> Frame {
 pub fn handle_startup() -> Frame {
     println!("A client has connected!");
     let frame = Frame::new(OpCode::Ready, Vec::new());
-    println!("FRAME QUE CREO: {:?}", frame);
     frame
 }
 
@@ -126,9 +124,23 @@ pub fn handle_startup() -> Frame {
 /// Native Protocolo From Cassandra, use parse data to parse the query result
 /// so it can be serialized.
 pub fn process_query_result(result: &str, result_body: &mut Vec<u8>) -> Frame {
-    let (cols, rows) = parse_data(result);
-    let flags: i32 = 0;
+    // Separar los headers del resto de los datos
+    let mut lines = result.lines();
+    let headers_line = lines.next().unwrap_or("");
+    let headers: Vec<&str> = headers_line.split(',').collect();
+    // Encontrar índice después de "QUERY_RESULT"
+    let start_idx = headers
+        .iter()
+        .position(|&x| x == "QUERY_RESULT")
+        .map(|i| i + 1)
+        .unwrap_or(0);
 
+    let cols = headers[start_idx..].to_vec();
+    let rows: Vec<Vec<&str>> = lines
+        .filter(|line| !line.is_empty())
+        .map(|line| line.split(',').collect())
+        .collect();
+    let flags: i32 = 0;
     result_body.extend_from_slice(&flags.to_be_bytes());
     result_body.extend_from_slice(&cols.len().to_be_bytes());
 
@@ -149,9 +161,7 @@ pub fn process_query_result(result: &str, result_body: &mut Vec<u8>) -> Frame {
 #[cfg(test)]
 mod tests {
     use std::io;
-
     use crate::protocols::native_protocol::OpCode;
-
     use super::process_query_result;
 
     #[test]

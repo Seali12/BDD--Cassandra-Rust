@@ -1,0 +1,133 @@
+use std::io::{self, Error, Write};
+use std::net::TcpStream;
+
+use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
+use aes::{cipher::generic_array::GenericArray, Aes128};
+
+use crate::protocols::native_protocol::{Frame, OpCode};
+
+fn get_fixed_key() -> [u8; 16] {
+    let key = "encriptacionkey1"; // Clave fija
+    let mut key_bytes = [0u8; 16];
+    key_bytes.copy_from_slice(key.as_bytes());
+    key_bytes
+}
+
+pub fn encrypt_message(message: &str) -> Vec<u8> {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+    let mut buffer = message.as_bytes().to_vec();
+    // Asegurar que el tamaño sea múltiplo de 16 bytes (bloques de AES)
+    let padding_length = 16 - (buffer.len() % 16);
+    buffer.extend(vec![0; padding_length]);
+
+    // Encriptar cada bloque
+    let mut encrypted_message = Vec::new();
+    for chunk in buffer.chunks_exact_mut(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.encrypt_block(&mut block);
+        encrypted_message.extend_from_slice(&block);
+    }
+    encrypted_message
+}
+
+pub fn decrypt_message(encrypted_data: &[u8]) -> String {
+    let key = get_fixed_key(); // Generar la clave fija
+    let cipher = Aes128::new(GenericArray::from_slice(&key));
+    let mut decrypted_message = Vec::new();
+    // Desencriptar cada bloque
+    for chunk in encrypted_data.chunks_exact(16) {
+        let mut block = GenericArray::clone_from_slice(chunk);
+        cipher.decrypt_block(&mut block);
+        decrypted_message.extend_from_slice(&block);
+    }
+
+    // Eliminar el padding (ceros)
+    let message = String::from_utf8(decrypted_message)
+        .unwrap_or_else(|_| "Error al decodificar el mensaje".to_string());
+
+    message.trim_end_matches('\0').to_string()
+}
+
+fn bytes_to_hex(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .map(|b| format!("{:02x}", b))
+        .collect::<String>()
+}
+
+fn hex_to_bytes(hex: &str) -> io::Result<Vec<u8>> {
+    let mut bytes = Vec::new();
+    for i in (0..hex.len()).step_by(2) {
+        if i + 2 > hex.len() {
+            break;
+        }
+        let byte = u8::from_str_radix(&hex[i..i + 2], 16)
+            .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+        bytes.push(byte);
+    }
+    Ok(bytes)
+}
+
+pub fn frame_to_string(frame: &Frame) -> String {
+    format!(
+        "FRAME|{}|{}|{}|{:?}|{}|{}",
+        frame.version,
+        frame.flags,
+        frame.stream,
+        frame.opcode,
+        frame.length,
+        bytes_to_hex(&frame.body)
+    )
+}
+
+pub fn string_to_frame(frame_str: &str) -> io::Result<Frame> {
+    let parts: Vec<&str> = frame_str.split('|').collect();
+    if parts.len() != 7 || parts[0] != "FRAME" {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "Invalid frame string format",
+        ));
+    }
+
+    let version = parts[1]
+        .parse()
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let flags = parts[2]
+        .parse()
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let stream = parts[3]
+        .parse()
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let opcode = match parts[4] {
+        "Startup" => OpCode::Startup,
+        "Ready" => OpCode::Ready,
+        "Error" => OpCode::Error,
+        "Result" => OpCode::Result,
+        "Query" => OpCode::Query,
+        _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid opcode")),
+    };
+    let length = parts[5]
+        .parse()
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let body = hex_to_bytes(parts[6])?;
+
+    Ok(Frame {
+        version,
+        flags,
+        stream,
+        opcode,
+        length,
+        body,
+    })
+}
+
+pub fn send_encrypted_data(frame: Frame, stream: &mut TcpStream) -> Result<(), Error> {
+    let frame_str = frame_to_string(&frame);
+    let encrypted_data = encrypt_message(&frame_str);
+    match stream.write_all(&encrypted_data) {
+        Ok(_) => println!("Respuesta enviada correctamente"),
+        Err(e) => println!("Error enviando respuesta: {:?}", e),
+    }
+    Ok(())
+}
