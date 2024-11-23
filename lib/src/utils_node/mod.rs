@@ -572,11 +572,27 @@ fn permissions_user_from_user_and_password(
 }
 
 pub fn parse_client_query(body: &[u8], accounts: Option<Arc<Vec<Account>>>) -> Result<(String, i32, Permissions), Result<Frame, Error>> {
+    println!("BODY DE LA QUERY: {:?}", body);
     let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
     if body.len() < 4 + query_length {
         return Err(Ok(Frame::new(OpCode::Error, b"Query incomplete".to_vec())));
     }
-    let query = String::from_utf8_lossy(&body[4..4 + query_length]).to_string();
+    
+    // Limpiamos los bytes antes de crear el String, manteniendo solo caracteres deseados
+    let clean_bytes: Vec<u8> = body[4..]
+        .iter()
+        .filter(|&&byte| 
+            byte.is_ascii_graphic() || // letras, números y símbolos
+            byte == b' ' ||           // espacio
+            byte == b';' ||           // punto y coma
+            byte == b'|'              // pipe para separador
+        )
+        .cloned()
+        .collect();
+    
+    let mut query = String::from_utf8_lossy(&clean_bytes).to_string();
+    println!("query que recibio EL NODE: {}", query);
+
     let table_type;
     if query.contains("origin") {
         table_type = 0;
@@ -586,9 +602,27 @@ pub fn parse_client_query(body: &[u8], accounts: Option<Arc<Vec<Account>>>) -> R
         table_type = 2;
     }
 
-    let permissions: Permissions =
-        permissions_user_from_user_and_password(accounts, body, query_length);
+    let mut permissions: Permissions = Permissions::Write;
 
+    if let Some(accounts) = accounts {
+        let vec_query_user_password: Vec<String> = query
+            .split('|')
+            .map(|s| s.to_string())
+            .collect();
+
+        query = format!("{}", vec_query_user_password[0]);  // Ya no necesitamos limpiar más
+        
+        let user: String = vec_query_user_password[1].clone();
+        let password: String = vec_query_user_password[2].clone();
+
+        for account in accounts.as_ref() {
+            if account.matches(&user, &password) {
+                permissions = account.permissions.clone();
+            }
+        }
+    }
+
+    println!("LLEGO HASTA ACA CON QUERY: {}", query);
     Ok((query, table_type, permissions))
 }
 

@@ -121,6 +121,9 @@ fn frame_parts(parts: Vec<&str>) -> Result<FrameParts, Error> {
         "Error" => OpCode::Error,
         "Result" => OpCode::Result,
         "Query" => OpCode::Query,
+        "AuthSuccess" => OpCode::AuthSuccess,
+        "AuthResponse" => OpCode::AuthResponse,
+        "Authenticate" => OpCode::Authenticate,
         _ => return Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid opcode")),
     };
     let length = parts[5]

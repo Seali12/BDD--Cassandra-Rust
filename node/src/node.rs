@@ -519,6 +519,7 @@ impl Node {
                 }
                 Ok(size) => {
                     let decrypted_message = decrypt_message(&buffer[..size]);
+                    println!("DECRPTED_MSG:{}", decrypted_message);
                     Self::manage_encrypted_farme(decrypted_message, &replicator_nodes, id, stream, accounts)?;
                 }
                 Err(e) => {
@@ -560,6 +561,8 @@ impl Node {
             Ok(value) => value,
             Err(value) => return value,
         };
+
+        println!("QUERY QUE RECIBE EL NODO: {}", query);
         let condition: String = extract_where_clause(&query);
         let values = extract_values_from_condition(&condition);
 
@@ -790,8 +793,10 @@ impl Node {
         check_value_to_hash(&mut combined_values);
 
         let mut processed_ids = HashSet::new();
+        println!("COMBINED VALUES: {:?}", combined_values);
         for (index, value) in combined_values.into_iter().enumerate() {
             let id_with_data = hashing(value);
+            println!("ID QUE DIO EL HASH: {}", id_with_data);
             if !processed_ids.insert(id_with_data) {
                 continue; //si no esta id lo inserta en el hash para ver si esta repetido
             }
@@ -809,6 +814,7 @@ impl Node {
                 Self::send_query_to_node(id_with_data, query, &replicators, index, table_type)
             };
             register.push('\n');
+            println!("REGISTRO QUE DIO: {}", register);
             total_register_str = total_register_str + &register;
         }
         result_body = Vec::new(); // limpiamos el result para el registro total
@@ -966,6 +972,7 @@ impl Node {
         index: usize,
         table_type: i32,
     ) -> String {
+        println!("QUERY QUE LE MANDA AL NODO {} : {}",  id, query);
         let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
         let buffer = [0; 1024];
         match TcpStream::connect(address) {
