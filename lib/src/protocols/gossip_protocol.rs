@@ -1,8 +1,8 @@
 //! This module implements gossip message processing functions
 //! enabling synchronization and state updates across neighboring nodes.
 //!
-use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
 use crate::crypto::{decrypt_message, encrypt_message};
+use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
 use std::{
     collections::HashMap,
     io::Read,
@@ -19,7 +19,6 @@ use std::io::Write;
 
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
-
 
 /// Represents basic information about a remote node, including its id,
 ///  endpoint address, generation, version, last update time, and additional information.

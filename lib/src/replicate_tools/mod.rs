@@ -1,11 +1,12 @@
+use crate::crypto::{decrypt_message, encrypt_message};
 use crate::utils_node::{execute_node_query, initialize_replicators};
 use std::{
     collections::HashMap,
     io::{self, Error, Read, Write},
     net::TcpStream,
+    ops::ControlFlow,
     path::PathBuf,
 };
-use crate::crypto::{decrypt_message, encrypt_message};
 
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
@@ -81,20 +82,9 @@ fn send_to_replicators(
                             eprintln!("Failed to send query to Node {}: {}", replicator, e);
                             continue;
                         }
-                        let mut buffer = [0; 1024];
-                        let size = match stream.read(&mut buffer) {
-                            Ok(size) if size > 0 => size, 
-                            Ok(_) => {
-                                eprintln!("Conexión cerrada por el nodo {}", replicator);
-                                continue; //siguiente iteración si no se leyó nada
-                            }
-                            Err(e) => {
-                                eprintln!(
-                                    "Failed to read response from Node {}: {}",
-                                    replicator, e
-                                );
-                                continue; //siguiente iteración en caso de error
-                            }
+                        let (buffer, size) = match read_replicator_response(stream, replicator) {
+                            Some(value) => value,
+                            None => continue,
                         };
 
                         let encrypted_data = &buffer[..size];
@@ -108,6 +98,25 @@ fn send_to_replicators(
         }
     }
     None
+}
+
+fn read_replicator_response(
+    mut stream: TcpStream,
+    replicator: &String,
+) -> Option<([u8; 1024], usize)> {
+    let mut buffer = [0; 1024];
+    let size = match stream.read(&mut buffer) {
+        Ok(size) if size > 0 => size,
+        Ok(_) => {
+            eprintln!("Conexión cerrada por el nodo {}", replicator);
+            return None; //siguiente iteración si no se leyó nada
+        }
+        Err(e) => {
+            eprintln!("Failed to read response from Node {}: {}", replicator, e);
+            return None; //siguiente iteración en caso de error
+        }
+    };
+    Some((buffer, size))
 }
 
 /// Fnction to send a message to a specific replicator node
@@ -178,17 +187,17 @@ pub fn manage_node_unavailable(
     }
 }
 
-fn copy_table_data(from_node: &str, to_node: &str, table_name: &str) -> io::Result<()> {
+fn copy_table_data(from: &str, to: &str, t_name: &str) -> io::Result<()> {
     let current_dir = PathBuf::from("../node/");
     let source_path = current_dir
         .join("tablas")
-        .join(format!("nodo{}", from_node))
-        .join(format!("{}.csv", table_name));
+        .join(format!("nodo{}", from))
+        .join(format!("{}.csv", t_name));
 
     let dest_path = current_dir
         .join("tablas")
-        .join(format!("nodo{}", to_node))
-        .join(format!("{}.csv", table_name));
+        .join(format!("nodo{}", to))
+        .join(format!("{}.csv", t_name));
 
     if let Some(parent) = dest_path.parent() {
         std::fs::create_dir_all(parent)?;
@@ -200,22 +209,10 @@ fn copy_table_data(from_node: &str, to_node: &str, table_name: &str) -> io::Resu
     Ok(())
 }
 
-pub fn update_node_data(node_id: &str, source_replicator: &str) -> io::Result<()> {
-    copy_table_data(
-        source_replicator,
-        node_id,
-        &format!("estadoVuelosOrigen{}", node_id),
-    )?;
-    copy_table_data(
-        source_replicator,
-        node_id,
-        &format!("estadoVuelosDestino{}", node_id),
-    )?;
-    copy_table_data(
-        source_replicator,
-        node_id,
-        &format!("seguimientoVuelos{}", node_id),
-    )?;
+pub fn update_node_data(node_id: &str, src_rep: &str) -> io::Result<()> {
+    copy_table_data(src_rep, node_id, &format!("estadoVuelosOrigen{}", node_id))?;
+    copy_table_data(src_rep, node_id, &format!("estadoVuelosDestino{}", node_id))?;
+    copy_table_data(src_rep, node_id, &format!("seguimientoVuelos{}", node_id))?;
 
     let replicators = if let Some(replicator_nodes) = initialize_replicators().get(node_id) {
         replicator_nodes.clone()
@@ -223,22 +220,10 @@ pub fn update_node_data(node_id: &str, source_replicator: &str) -> io::Result<()
         return Ok(());
     };
     //tablas de los replicadores
-    for replicator_id in replicators {
-        copy_table_data(
-            source_replicator,
-            node_id,
-            &format!("estadoVuelosOrigen{}", replicator_id),
-        )?;
-        copy_table_data(
-            source_replicator,
-            node_id,
-            &format!("estadoVuelosDestino{}", replicator_id),
-        )?;
-        copy_table_data(
-            source_replicator,
-            node_id,
-            &format!("seguimientoVuelos{}", replicator_id),
-        )?;
+    for rep_id in replicators {
+        copy_table_data(src_rep, node_id, &format!("estadoVuelosOrigen{}", rep_id))?;
+        copy_table_data(src_rep, node_id, &format!("estadoVuelosDestino{}", rep_id))?;
+        copy_table_data(src_rep, node_id, &format!("seguimientoVuelos{}", rep_id))?;
     }
     Ok(())
 }

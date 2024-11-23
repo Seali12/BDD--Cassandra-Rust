@@ -2,9 +2,9 @@
 //! specified node, including reading and sending commands to other nodes.
 
 use lib::cql::errors::ErrorCql;
+use lib::crypto::{decrypt_message, encrypt_message, frame_to_string, string_to_frame};
 use lib::flight_updater::start_flight_updates;
 use lib::protocols::native_protocol::{Frame, OpCode};
-use lib::crypto::{decrypt_message, encrypt_message, frame_to_string, string_to_frame};
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
 use std::io::Read;
 use std::net::TcpListener;
@@ -148,7 +148,7 @@ impl Client {
         println!("Connection lost. Attempting to reconnect...");
         self.reconnect()
     }
-    
+
     /// Spawns a new thread to handle reading data from the client connection.
     /// If the node dies it handle the connection to a new available node.
     pub fn manage_reading(
@@ -190,11 +190,11 @@ impl Client {
             Ok(())
         })
     }
-    
+
     fn handle_reconnection(
         recv_client: &Arc<Client>,
         reader: MutexGuard<'_, BufReader<TcpStream>>,
-        tx: &Sender<()>
+        tx: &Sender<()>,
     ) -> io::Result<()> {
         println!("Intentando reconexion a otro nodo...");
         drop(reader);
@@ -209,15 +209,13 @@ impl Client {
             }
         }
     }
-    
+
     fn process_message(encrypted_buffer: &[u8]) -> io::Result<()> {
         let decrypted_message = decrypt_message(encrypted_buffer);
         println!("Mensaje desencriptado: {}", decrypted_message);
-    
+
         match string_to_frame(&decrypted_message) {
-            Ok(frame) => {
-                handle_response(frame)
-            }
+            Ok(frame) => handle_response(frame),
             Err(e) => {
                 eprintln!("Error decodificando frame: {}", e);
                 Err(io::Error::new(io::ErrorKind::InvalidData, e))
@@ -287,10 +285,12 @@ fn handle_close_connection(
     ];
 
     for (name, handle) in handles {
-        if let Err(e) = handle
-            .join()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Error en {name} handler: {:?}", e)))?
-        {
+        if let Err(e) = handle.join().map_err(|e| {
+            io::Error::new(
+                io::ErrorKind::Other,
+                format!("Error en {name} handler: {:?}", e),
+            )
+        })? {
             println!("Error en thread de {name}: {e}");
         }
     }

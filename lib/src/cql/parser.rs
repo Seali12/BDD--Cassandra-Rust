@@ -16,8 +16,8 @@ use crate::record::{parse_records, Record};
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fs::{self};
-use std::path::Path;
 use std::io::{self};
+use std::path::Path;
 
 use super::create_table_query;
 
@@ -778,7 +778,9 @@ pub fn file_exists_in_folder(folder_path: &str, file_name: &str) -> bool {
     file_path.exists()
 }
 
-pub fn parse_header_and_data(primary_data: &str) -> io::Result<(Vec<&str>, HashMap<String, Record>)> {
+pub fn parse_header_and_data(
+    primary_data: &str,
+) -> io::Result<(Vec<&str>, HashMap<String, Record>)> {
     let lines: Vec<&str> = primary_data.lines().collect();
     if lines.is_empty() {
         return Ok((Vec::new(), HashMap::new()));

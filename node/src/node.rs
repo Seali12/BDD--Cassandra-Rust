@@ -11,14 +11,14 @@ use lib::protocols::{
 };
 use lib::record::{parse_records, Record};
 use lib::{
-    cql::file_handler::create_or_load_file,
     cql::errors::ErrorCql,
     cql::execute::execute_query,
+    cql::file_handler::create_or_load_file,
     cql::parser::{
         clear_data, extract_table_name, extract_unique_column_values,
         extract_values_from_condition, extract_values_insert, extract_where_clause,
-        parse_values_from_insert, parser, prepare_query_for_parser, query_to_select,
-        read_table_type,parse_header_and_data
+        parse_header_and_data, parse_values_from_insert, parser, prepare_query_for_parser,
+        query_to_select, read_table_type,
     },
 };
 use lib::{
@@ -29,10 +29,10 @@ use lib::{
     utils_node::{
         check_if_flight_exist, check_last_state, check_replicators_state, check_value_to_hash,
         choose_table_type, clear_files, execute_pk_query, extract_value_from_query,
-        generate_rand_neighbors, handle_query, handle_query_locally, initialize_replicators,
+        find_latest_records_by_flight, generate_rand_neighbors, get_replicator_ids,
+        group_records_by_hash, handle_query, handle_query_locally, initialize_replicators,
         initilize_node_information, is_pk_destiny_or_origin, log_node_alive, parse_client_query,
-        replace_neighbors, values_to_hash, write_files_for_insert,get_replicator_ids,find_latest_records_by_flight,
-        group_records_by_hash,
+        replace_neighbors, values_to_hash, write_files_for_insert,
     },
 };
 use rand::Rng;
@@ -1119,6 +1119,9 @@ impl Node {
     }
 
     fn validate_insert(query: &str) -> Result<Result<Vec<i32>, Frame>, Error> {
+        if !query.contains("VALUES") {
+            return Ok(Err(handle_error(&ErrorCql::InvalidSyntax.to_string())));
+        }
         let (pk_origin, pk_destiny) = match is_pk_destiny_or_origin(query) {
             Ok(value) => value,
             Err(value) => return Err(value.unwrap_err()),
@@ -1399,12 +1402,12 @@ impl Node {
             Some(ids) => ids,
             None => return Ok(()),
         };
-    
+
         let (headers, mut records) = parse_header_and_data(primary_data)?;
         if headers.is_empty() {
             return Ok(());
         }
-    
+
         let table_name = match extract_table_name(query) {
             Some(name) => name,
             None => {
@@ -1412,7 +1415,7 @@ impl Node {
                 return Ok(());
             }
         };
-    
+
         Self::process_records(
             &rep_ids,
             id,
@@ -1478,7 +1481,7 @@ impl Node {
         Self::collect_records_from_replicators(rep_ids, node_id, query, table_type, p_rec)?;
         let headers_str = headers.join(",");
         let latest_records = find_latest_records_by_flight(p_rec);
-        
+
         for (_, record) in latest_records {
             Self::update_record(
                 record,
@@ -1487,10 +1490,10 @@ impl Node {
                 node_id,
             )?;
         }
-    
+
         Ok(())
     }
-    
+
     fn collect_records_from_replicators(
         rep_ids: &[String],
         node_id: usize,
@@ -1500,13 +1503,13 @@ impl Node {
     ) -> Result<(), Error> {
         for replicator_id in rep_ids {
             if let Ok(mut stream) = TcpStream::connect(format!(
-                "{}:{}", 
+                "{}:{}",
                 BASE_IP_ADDRESS,
                 BASE_PORT + replicator_id.parse::<usize>().unwrap_or(0)
             )) {
                 let message = format!("{},{},QUERY,{},{}", node_id, 0, query, table_type);
                 let encrypted_data = encrypt_message(&message);
-                
+
                 if stream.write_all(&encrypted_data).is_ok() {
                     let mut buffer = [0; 1024];
                     if let Ok(size) = stream.read(&mut buffer) {
@@ -1588,13 +1591,9 @@ impl Node {
         if frame.opcode == OpCode::Error {
             return Ok(frame);
         }
-    
-        let records_by_hash = group_records_by_hash(
-            &primary_data,
-            values,
-            query,
-        )?;
-    
+
+        let records_by_hash = group_records_by_hash(&primary_data, values, query)?;
+
         Self::process_repair_for_hashes(records_by_hash, rep_nodes.clone(), query, table_type)?;
         Ok(frame)
     }

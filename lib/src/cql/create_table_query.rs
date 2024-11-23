@@ -83,7 +83,6 @@ pub fn parse_create_table(query: &str) -> GenericResult<CreateTableCql> {
     }
     //limitarlo al usuaruio a que no pueda definir el last_updated
     //validate_column_names(&columns)?;
-
     Ok(CreateTableCql {
         path: format!("src/cql/tablas/{}.csv", table_name),
         table_name,

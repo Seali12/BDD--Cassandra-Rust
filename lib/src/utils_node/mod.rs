@@ -1,7 +1,9 @@
 //! This module provides functions and utilities to initialize nodes and manage network
 //! connections. It includes neighbor generation, connection
 //! replacement, and configuration settings for IP and port management.
-
+use super::protocols::gossip_digest::GossipDigest;
+use crate::crypto::encrypt_message;
+use crate::record::Record;
 use crate::{
     cql::{
         errors::{ErrorCql, GenericResult},
@@ -10,10 +12,10 @@ use crate::{
             add_id_to_table_name, extract_table_name, file_exists_in_folder, parser,
             prepare_query_for_parser,
         },
-    }, hash::hashing, protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode}
+    },
+    hash::hashing,
+    protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
 };
-use crate::record::Record;
-use super::protocols::gossip_digest::GossipDigest;
 use rand::Rng;
 use std::{
     collections::{HashMap, HashSet},
@@ -26,8 +28,6 @@ use std::{
 };
 use std::{fs, io::BufRead};
 
-use crate::crypto::encrypt_message;
-
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
@@ -36,7 +36,6 @@ pub fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String>
     let socket_address: SocketAddr = listener.local_addr()?;
     let string_socket_address: String = socket_address.to_string();
     let vector_socket_address: Vec<&str> = string_socket_address.split(':').collect();
-
     Ok(vector_socket_address[0].to_string())
 }
 /// Initializes a node's listener on a specific port based on its id
@@ -185,7 +184,6 @@ pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> Generic
     if value.is_empty() || (file_name.contains("airport") && value.contains('-')) {
         return Ok(());
     }
-
     let file_path = PathBuf::from("../files").join(file_name);
 
     if !file_path.exists() {
@@ -193,7 +191,6 @@ pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> Generic
     }
 
     let mut file = OpenOptions::new().append(true).open(file_path)?;
-
     writeln!(file, "{}", value)?;
     Ok(())
 }
@@ -206,7 +203,6 @@ pub fn check_if_flight_exist(
     let content = std::fs::read_to_string(file_path)?;
     if content.lines().any(|line| line == *value) {
         if file_name.contains("Vuelos") {
-            println!("ENTRO AL ERROR");
             return Err(
                 Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>
             );
@@ -223,8 +219,7 @@ pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String
     let mut in_quote = false;
     let mut current_value = String::new();
 
-    // Extraer las columnas de la query
-    let start_idx = query.find('(')?;
+    let start_idx = query.find('(')?; // columnas de la query
     let end_idx = query[start_idx..].find(')')?;
     let columns_str = &query[start_idx + 1..start_idx + end_idx];
     let columns: Vec<String> = columns_str
@@ -232,6 +227,29 @@ pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String
         .map(|s| s.trim().to_lowercase())
         .collect();
 
+    load_values(values_content, in_quote, &mut values, current_value);
+    if column_name == "flight_number" && !columns.contains(&"flight_number".to_string()) {
+        return Some(String::new());
+    }
+    if columns.contains(&"flight_number".to_string()) {
+        let position = match column_name {
+            "flight_number" => 0,
+            "origin" => 2,
+            "destiny" => 3,
+            _ => return None,
+        };
+        values.get(position).cloned()
+    } else {
+        Some(String::new())
+    }
+}
+
+fn load_values(
+    values_content: &str,
+    mut in_quote: bool,
+    values: &mut Vec<String>,
+    mut current_value: String,
+) {
     for c in values_content.chars() {
         match c {
             '\'' => {
@@ -244,22 +262,6 @@ pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String
             _ if in_quote => current_value.push(c),
             _ => continue,
         }
-    }
-
-    if column_name == "flight_number" && !columns.contains(&"flight_number".to_string()) {
-        return Some(String::new());
-    }
-
-    if columns.contains(&"flight_number".to_string()) {
-        let position = match column_name {
-            "flight_number" => 0,
-            "origin" => 2,
-            "destiny" => 3,
-            _ => return None,
-        };
-        values.get(position).cloned()
-    } else {
-        Some(String::new())
     }
 }
 
@@ -362,40 +364,30 @@ pub fn log_node_alive(id: &String) -> io::Result<()> {
     Ok(())
 }
 
-pub fn check_replicators_state(id: &str, replicators: &Vec<String>) -> io::Result<Option<String>> {
-    // como el semilla nunca muere es el mas actualizado siempre
-    if replicators.contains(&"1".to_string()) {
+pub fn check_replicators_state(id: &str, rep: &Vec<String>) -> io::Result<Option<String>> {
+    if rep.contains(&"1".to_string()) {
+        // como el semilla nunca muere es el mas actualizado siempre
         println!("Using seed node (1) as replicator for node {}", id);
         return Ok(Some("1".to_string()));
     }
-    let mut alive_replicators = Vec::new();
-    let mut last_dead_replicator = None;
-    let mut first_alive_positions: HashMap<String, usize> = HashMap::new();
-    let current_states: HashMap<String, bool> = HashMap::new();
+    let mut a_rep = Vec::new();
+    let mut l_rep = None;
+    let mut f_alive: HashMap<String, usize> = HashMap::new();
+    let curr_st: HashMap<String, bool> = HashMap::new();
 
     let log_path = PathBuf::from("log.txt");
     let file = File::open(log_path)?;
     let reader = BufReader::new(file);
     let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
 
-    check_state(
-        lines,
-        replicators,
-        &mut first_alive_positions,
-        current_states,
-        &mut alive_replicators,
-        &mut last_dead_replicator,
-    );
-    if !alive_replicators.is_empty() {
-        alive_replicators.sort_by_key(|r| first_alive_positions.get(r).unwrap_or(&usize::MAX));
-        println!("Found longest-living replicator: {}", alive_replicators[0]);
-        Ok(Some(alive_replicators[0].clone()))
-    } else if last_dead_replicator.is_some() {
-        println!(
-            "Using last dead replicator: {}",
-            last_dead_replicator.as_ref().unwrap()
-        );
-        Ok(last_dead_replicator)
+    check_state(lines, rep, &mut f_alive, curr_st, &mut a_rep, &mut l_rep);
+    if !a_rep.is_empty() {
+        a_rep.sort_by_key(|r| f_alive.get(r).unwrap_or(&usize::MAX));
+        println!("Found longest-living replicator: {}", a_rep[0]);
+        Ok(Some(a_rep[0].clone()))
+    } else if l_rep.is_some() {
+        println!("Using last dead replicator: {}", l_rep.as_ref().unwrap());
+        Ok(l_rep)
     } else {
         println!("No replicator state found for node {}", id);
         Ok(None)
@@ -404,39 +396,39 @@ pub fn check_replicators_state(id: &str, replicators: &Vec<String>) -> io::Resul
 
 fn check_state(
     lines: Vec<String>,
-    replicators: &Vec<String>,
-    first_alive_positions: &mut HashMap<String, usize>,
-    mut current_states: HashMap<String, bool>,
-    alive_replicators: &mut Vec<String>,
-    last_dead_replicator: &mut Option<String>,
+    rep: &Vec<String>,
+    first_alive: &mut HashMap<String, usize>,
+    mut current_st: HashMap<String, bool>,
+    alive_rep: &mut Vec<String>,
+    last_rep: &mut Option<String>,
 ) {
     for (position, line) in lines.iter().enumerate() {
-        for replicator in replicators {
+        for replicator in rep {
             if line == &format!("{}=ALIVE", replicator) {
-                // guardamos la primera posicion ALIVE si no existe
-                if !first_alive_positions.contains_key(replicator) {
-                    first_alive_positions.insert(replicator.clone(), position);
+                if !first_alive.contains_key(replicator) {
+                    // guardamos la primera posicion ALIVE si no existe
+                    first_alive.insert(replicator.clone(), position);
                 }
-                current_states.insert(replicator.clone(), true);
+                current_st.insert(replicator.clone(), true);
             } else if line == &format!("{}=DEAD", replicator) {
-                current_states.insert(replicator.clone(), false);
+                current_st.insert(replicator.clone(), false);
             }
         }
     }
-    for (replicator, is_alive) in current_states.iter() {
+    for (replicator, is_alive) in current_st.iter() {
         if *is_alive {
-            alive_replicators.push(replicator.clone());
+            alive_rep.push(replicator.clone());
         }
     }
-    if alive_replicators.is_empty() {
+    if alive_rep.is_empty() {
         for line in lines.iter().rev() {
-            for replicator in replicators {
-                if line == &format!("{}=DEAD", replicator) && last_dead_replicator.is_none() {
-                    *last_dead_replicator = Some(replicator.clone());
+            for replicator in rep {
+                if line == &format!("{}=DEAD", replicator) && last_rep.is_none() {
+                    *last_rep = Some(replicator.clone());
                     break;
                 }
             }
-            if last_dead_replicator.is_some() {
+            if last_rep.is_some() {
                 break;
             }
         }
@@ -452,7 +444,6 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
             format!("Directory {} does not exist", dir_path),
         ));
     }
-
     let mut txt_files = Vec::new();
     for entry in fs::read_dir(&directory)? {
         let entry = entry?;
@@ -468,7 +459,6 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
         let file_path = directory.join(file_name);
         fs::write(file_path, "")?;
     }
-
     println!(
         "Todos los archivos .txt en '{}' han sido limpiados.",
         dir_path
@@ -482,7 +472,6 @@ pub fn write_files_for_insert(query: &str) -> GenericResult<()> {
         format!("{}.txt", extract_table_name(query).unwrap_or_default()).as_str(),
         "flight_number",
     )?;
-
     Ok(())
 }
 
@@ -517,15 +506,11 @@ fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
         .open(log_path)?;
 
     writeln!(file, "{}={}", node_id, state)?;
-
     Ok(())
 }
 
 pub fn values_to_hash(values: &[String], query: &str, combined_values: &mut Vec<String>) {
     for pair in values.chunks(2) {
-        println!("QUERY HASH: {}", query);
-        println!("pair: {:?}", pair);
-        println!("values.chunks(2): {:?}", values.chunks(2));
         if (query.contains("origin") || query.contains("destiny")) && pair.len() == 2 {
             let combined = format!("{}/{}", pair[0], pair[1]);
             combined_values.push(combined);
@@ -541,7 +526,6 @@ pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), Result<Frame
     let mut pk_origin = false;
     let mut pk_destiny = false;
     let mut t_name = String::new();
-
     match extract_table_name(query) {
         Some(table) => t_name = table,
         None => println!("{}", &ErrorCql::InvalidTable.to_string()),
@@ -607,9 +591,10 @@ pub fn get_replicator_ids(
     rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     id: usize,
 ) -> io::Result<Option<Vec<String>>> {
-    let rep_map = rep_nodes.lock().map_err(|e| {
-        io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
-    })?.clone();
+    let rep_map = rep_nodes
+        .lock()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
+        .clone();
 
     Ok(rep_map.get(&id.to_string()).cloned())
 }
@@ -669,7 +654,7 @@ fn choose_record_by_pk(query: &str, value: String, records: &Vec<String>, entry:
             } else {
                 fields.get(3)
             };
-    
+
             if let Some(&field) = field_value {
                 if field == value_to_match {
                     entry.push_str(record);

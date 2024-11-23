@@ -107,14 +107,6 @@ pub fn start_flight_updates() -> io::Result<()> {
     Ok(())
 }
 
-// Implementación para manejo de errores más detallado
-impl FlightUpdater {
-    pub fn check_files_exist() -> io::Result<bool> {
-        let flights_exists = File::open("flights.txt").is_ok();
-        Ok(flights_exists)
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;

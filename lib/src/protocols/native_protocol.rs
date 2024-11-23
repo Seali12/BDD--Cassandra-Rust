@@ -160,9 +160,9 @@ pub fn process_query_result(result: &str, result_body: &mut Vec<u8>) -> Frame {
 
 #[cfg(test)]
 mod tests {
-    use std::io;
-    use crate::protocols::native_protocol::OpCode;
     use super::process_query_result;
+    use crate::protocols::native_protocol::OpCode;
+    use std::io;
 
     #[test]
     fn assert_valid_opcodes() {
