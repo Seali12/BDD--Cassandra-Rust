@@ -182,7 +182,9 @@ impl Client {
                 let mut reader = recv_client.reader.lock().map_err(|e| {
                     io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                 })?;
+
                 let mut buffer = vec![0; BUFFER_SIZE];
+
                 match reader.read(&mut buffer) {
                     Ok(0) => {
                         if let Err(e) = Self::handle_reconnection(&recv_client, reader, &tx) {
@@ -206,6 +208,7 @@ impl Client {
                         }
                     }
                 }
+
                 thread::sleep(Duration::from_millis(100));
             }
             Ok(())
@@ -231,7 +234,7 @@ impl Client {
         }
     }
 
-    fn process_message(encrypted_buffer: &[u8], tx_auth: Sender<bool>, tx_require_auth: Sender<bool>,) -> io::Result<()> {
+    fn process_message(encrypted_buffer: &[u8], tx_auth: Sender<bool>, tx_require_auth: Sender<bool>) -> io::Result<()> {
         let decrypted_message = decrypt_message(encrypted_buffer);
 
         match string_to_frame(&decrypted_message) {
@@ -573,7 +576,23 @@ fn handle_response(
 ) -> io::Result<()> {
     match frame.opcode {
         OpCode::Error => println!("Error: {}", String::from_utf8_lossy(&frame.body[4..])),
-        OpCode::Ready => println!("Ready"),
+        OpCode::Ready => {
+            println!("Ready");
+
+            tx_require_auth.send(false).map_err(|e| {
+                io::Error::new(
+                    io::ErrorKind::Other,
+                    format!("Error while sending a value: {:?}", e),
+                )
+            })?;
+
+            tx_auth.send(true).map_err(|e| {
+                io::Error::new(
+                    io::ErrorKind::Other,
+                    format!("Error while sending a value: {:?}", e),
+                )
+            })?;
+        },
         OpCode::Authenticate => {
             println!("Received AUTHENTICATE");
 
@@ -582,7 +601,7 @@ fn handle_response(
                     io::ErrorKind::Other,
                     format!("Error while sending a value: {:?}", e),
                 )
-            });
+            })?;
         }
         OpCode::AuthSuccess => {
             println!("Successfully authenticated");
@@ -592,7 +611,7 @@ fn handle_response(
                     io::ErrorKind::Other,
                     format!("Error while sending a value: {:?}", e),
                 )
-            });
+            })?;
         }
         OpCode::Result => handle_result(&frame.body)?,
         _ => println!("Received response with opcode: {:?}", frame.opcode),
