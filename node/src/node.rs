@@ -132,7 +132,7 @@ impl Node {
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
     ) -> Result<(), Error> {
-        Ok(match initial_frame.opcode {
+        match initial_frame.opcode {
             OpCode::Startup => {
                 let ready_frame = handle_startup();
                 send_encrypted_data(ready_frame, stream)?;
@@ -154,7 +154,8 @@ impl Node {
                 let error_frame = handle_error("Unexpected OpCode");
                 send_encrypted_data(error_frame, stream)?
             }
-        })
+        };
+        Ok(())
     }
 
     fn manage_encrypted_farme(
@@ -163,9 +164,9 @@ impl Node {
         id: &String,
         stream: &mut TcpStream,
     ) -> Result<(), Error> {
-        Ok(match string_to_frame(&decrypted_message) {
-            // Convertir a Frame
+        match string_to_frame(&decrypted_message) {
             Ok(frame) => match frame.opcode {
+                // Convertir a Frame
                 OpCode::Query => {
                     match Self::handle_client_query(&frame.body, Arc::clone(replicator_nodes), id) {
                         Ok(response) => send_encrypted_data(response, stream)?,
@@ -185,7 +186,8 @@ impl Node {
                 let error_frame = handle_error(&format!("Error parsing frame: {:?}", e));
                 send_encrypted_data(error_frame, stream)?
             }
-        })
+        };
+        Ok(())
     }
 
     fn initialize_neighbors(
@@ -481,7 +483,6 @@ impl Node {
                 }
                 Ok(size) => {
                     let decrypted_message = decrypt_message(&buffer[..size]);
-                    println!("Mensaje desencriptado: {}", decrypted_message);
                     Self::manage_encrypted_farme(decrypted_message, &replicator_nodes, id, stream)?;
                 }
                 Err(e) => {
@@ -507,7 +508,6 @@ impl Node {
             }
             let encrypted_data = &buffer[..size];
             let decrypted_message = decrypt_message(encrypted_data);
-            println!("Mensaje desencriptado: {}", decrypted_message);
             Self::process_node_message(stream, gossip_digest, id, sender, &decrypted_message)?;
         }
         Ok(())
@@ -1330,7 +1330,6 @@ impl Node {
             Ok(size) => {
                 let encrypted_data = &buffer[..size];
                 let mut decrypted_message = decrypt_message(encrypted_data);
-                println!("Mensaje desencriptado: {}", decrypted_message);
                 // para un resultado que se arma de a partes en distintos se toma solo el primer header
                 if index != 0 {
                     decrypted_message = decrypted_message
@@ -1643,7 +1642,7 @@ impl Node {
     }
 
     fn handle_clear_db(
-        query: &String,
+        query: &str,
         id: &String,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) -> Option<Result<Frame, Error>> {

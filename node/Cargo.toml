@@ -8,6 +8,3 @@ rand = "0.8"
 murmur3 = "0.5.2"
 aes = "0.8.4"
 lib = { path = "../lib" }
-
-[profile.test]
-test-threads = 1

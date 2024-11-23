@@ -31,7 +31,7 @@ fn get_current_timestamp() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
-        .as_millis() as u64
+        .as_nanos() as u64
 }
 
 /// Returns Ok(()) or an Error of GenericResult

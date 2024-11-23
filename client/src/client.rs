@@ -212,7 +212,6 @@ impl Client {
 
     fn process_message(encrypted_buffer: &[u8]) -> io::Result<()> {
         let decrypted_message = decrypt_message(encrypted_buffer);
-        println!("Mensaje desencriptado: {}", decrypted_message);
 
         match string_to_frame(&decrypted_message) {
             Ok(frame) => handle_response(frame),
@@ -421,8 +420,6 @@ fn send_query(stream: &mut TcpStream, query: &str) -> io::Result<()> {
     body.extend_from_slice(&(0x0001u16).to_be_bytes()); // Consistencia uno
     body.push(0); // Flags
     let frame: Frame = Frame::new(OpCode::Query, body);
-
-    // Aquí está el cambio: usar frame_to_string en lugar de to_bytes
     let frame_str = frame_to_string(&frame);
     let encrypted_frame = encrypt_message(&frame_str);
     stream.write_all(&encrypted_frame)?;

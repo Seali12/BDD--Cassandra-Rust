@@ -5,6 +5,7 @@ use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
 use aes::{cipher::generic_array::GenericArray, Aes128};
 
 use crate::protocols::native_protocol::{Frame, OpCode};
+type FrameParts = (u8, u8, i16, OpCode, i32, Vec<u8>);
 
 fn get_fixed_key() -> [u8; 16] {
     let key = "encriptacionkey1"; // Clave fija
@@ -17,7 +18,7 @@ pub fn encrypt_message(message: &str) -> Vec<u8> {
     let key = get_fixed_key(); // Generar la clave fija
     let cipher = Aes128::new(GenericArray::from_slice(&key));
     let mut buffer = message.as_bytes().to_vec();
-    // Asegurar que el tamaño sea múltiplo de 16 bytes (bloques de AES)
+    // que el tamaño sea múltiplo de 16 bytes
     let padding_length = 16 - (buffer.len() % 16);
     buffer.extend(vec![0; padding_length]);
 
@@ -41,7 +42,6 @@ pub fn decrypt_message(encrypted_data: &[u8]) -> String {
         cipher.decrypt_block(&mut block);
         decrypted_message.extend_from_slice(&block);
     }
-
     // Eliminar el padding (ceros)
     let message = String::from_utf8(decrypted_message)
         .unwrap_or_else(|_| "Error al decodificar el mensaje".to_string());
@@ -52,8 +52,11 @@ pub fn decrypt_message(encrypted_data: &[u8]) -> String {
 fn bytes_to_hex(bytes: &[u8]) -> String {
     bytes
         .iter()
-        .map(|b| format!("{:02x}", b))
-        .collect::<String>()
+        .fold(String::with_capacity(bytes.len() * 2), |mut acc, b| {
+            use std::fmt::Write;
+            write!(acc, "{:02x}", b).unwrap();
+            acc
+        })
 }
 
 fn hex_to_bytes(hex: &str) -> io::Result<Vec<u8>> {
@@ -90,6 +93,19 @@ pub fn string_to_frame(frame_str: &str) -> io::Result<Frame> {
         ));
     }
 
+    let (version, flags, stream, opcode, length, body) = frame_parts(parts)?;
+
+    Ok(Frame {
+        version,
+        flags,
+        stream,
+        opcode,
+        length,
+        body,
+    })
+}
+
+fn frame_parts(parts: Vec<&str>) -> Result<FrameParts, Error> {
     let version = parts[1]
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
@@ -111,15 +127,7 @@ pub fn string_to_frame(frame_str: &str) -> io::Result<Frame> {
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
     let body = hex_to_bytes(parts[6])?;
-
-    Ok(Frame {
-        version,
-        flags,
-        stream,
-        opcode,
-        length,
-        body,
-    })
+    Ok((version, flags, stream, opcode, length, body))
 }
 
 pub fn send_encrypted_data(frame: Frame, stream: &mut TcpStream) -> Result<(), Error> {

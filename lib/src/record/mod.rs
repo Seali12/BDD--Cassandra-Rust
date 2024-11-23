@@ -28,13 +28,10 @@ pub fn parse_records(data: &str, records: &mut HashMap<String, Record>) -> io::R
         .position(|&h| h == "last_updated")
         .ok_or_else(|| Error::new(ErrorKind::Other, "No timestamp column found"))?;
 
-    // Modificamos el proceso para manejar los caracteres nulos
     let mut cleaned_lines = Vec::new();
-    cleaned_lines.push(lines[0]); // Agregamos el header
+    cleaned_lines.push(lines[0]); // agregamos el header
 
-    // Procesamos el resto de las líneas buscando registros válidos
     for line in lines.iter().skip(1) {
-        // Separamos por caracteres nulos y procesamos cada parte
         for part in line.split('\0') {
             let trimmed = part.trim();
             if !trimmed.is_empty() && trimmed.contains(',') {
@@ -43,14 +40,11 @@ pub fn parse_records(data: &str, records: &mut HashMap<String, Record>) -> io::R
         }
     }
 
-    // Pasamos las líneas limpias a load_rec
     load_rec(cleaned_lines, headers, key_indices, timestamp_idx, records);
 
-    println!("FINAL RECORDS: {:?}", records);
     Ok(())
 }
 
-// Las demás funciones se mantienen igual
 fn get_key_indices(headers: &[&str]) -> io::Result<Vec<usize>> {
     let mut indices = Vec::new();
     for (idx, &header) in headers.iter().enumerate() {
@@ -75,7 +69,6 @@ fn load_rec(
     timestamp_idx: usize,
     records: &mut HashMap<String, Record>,
 ) {
-    println!("lines:  {:?}", lines);
     for line in lines.iter().skip(1) {
         let values: Vec<&str> = line.split(',').collect();
         if values.len() != headers.len() {

@@ -116,8 +116,7 @@ pub fn handle_error(message: &str) -> Frame {
 /// and return an Opcode Ready
 pub fn handle_startup() -> Frame {
     println!("A client has connected!");
-    let frame = Frame::new(OpCode::Ready, Vec::new());
-    frame
+    Frame::new(OpCode::Ready, Vec::new())
 }
 
 /// Process the query result, serializing the columns and rows following the

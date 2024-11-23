@@ -4,7 +4,6 @@ use std::{
     collections::HashMap,
     io::{self, Error, Read, Write},
     net::TcpStream,
-    ops::ControlFlow,
     path::PathBuf,
 };
 
@@ -89,7 +88,6 @@ fn send_to_replicators(
 
                         let encrypted_data = &buffer[..size];
                         let decrypted_message = decrypt_message(encrypted_data);
-                        println!("Mensaje desencriptado: {}", decrypted_message);
                         return Some(decrypted_message.into());
                     }
                     Err(_) => continue,

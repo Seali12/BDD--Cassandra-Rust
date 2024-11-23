@@ -74,7 +74,7 @@ impl FlightUpdater {
             loop {
                 let (fuel, speed, lat, lon) = Self::generate_flight_data();
 
-                // Leer y actualizar por origen
+                // leer y actualizar por origen
                 if let Ok(Some(flight)) = Self::read_next_airport(&flights_reader) {
                     let update_query = format!(
                         "UPDATE seguimientoVuelos SET fuel={}, speed={}, coordenates='{}:{}' WHERE flight_number= '{}';",
@@ -91,7 +91,7 @@ impl FlightUpdater {
         });
     }
 
-    // Método para reiniciar la lectura desde el principio de los archivos
+    //Reinicio lectura
     pub fn reset_file_positions(&self) -> io::Result<()> {
         self.flights_reader
             .lock()

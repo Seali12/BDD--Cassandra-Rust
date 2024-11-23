@@ -216,9 +216,8 @@ pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String
     let values_start = query.find("VALUES")?;
     let values_content = &query[values_start..];
     let mut values = Vec::new();
-    let mut in_quote = false;
-    let mut current_value = String::new();
-
+    let in_quote = false;
+    let current_value = String::new();
     let start_idx = query.find('(')?; // columnas de la query
     let end_idx = query[start_idx..].find(')')?;
     let columns_str = &query[start_idx + 1..start_idx + end_idx];
@@ -437,8 +436,8 @@ fn check_state(
 
 pub fn clear_files(dir_path: &str) -> io::Result<()> {
     let directory = PathBuf::from(dir_path);
-    // verificoque la carpeta existe
     if !directory.exists() {
+        // verifico que la carpeta existe
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             format!("Directory {} does not exist", dir_path),
@@ -448,8 +447,8 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
     for entry in fs::read_dir(&directory)? {
         let entry = entry?;
         let path = entry.path();
-        // solo los archivos .txt
         if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("txt") {
+            // solo los archivos .txt
             if let Some(file_name) = path.file_name().and_then(|s| s.to_str()) {
                 txt_files.push(file_name.to_string());
             }
@@ -562,19 +561,20 @@ pub fn parse_client_query(body: &[u8]) -> Result<(String, i32), Result<Frame, Er
 pub fn check_last_state(
     is_alive: bool,
     last_state: bool,
-    node_id: &String,
+    node_id: &str,
     digest: &mut GossipDigest,
     last_seen_states: &mut HashMap<String, bool>,
 ) -> Result<(), Error> {
-    Ok(if is_alive != last_state {
+    if is_alive != last_state {
         if is_alive {
             write_node_state(node_id, "ALIVE")?;
             digest.last_updated = std::time::Instant::now();
         } else if check_previous_state(node_id)? {
             write_node_state(node_id, "DEAD")?;
         }
-        last_seen_states.insert(node_id.clone(), is_alive);
-    })
+        last_seen_states.insert(node_id.to_string(), is_alive);
+    };
+    Ok(())
 }
 
 /// Check if values to be hashed are the same
