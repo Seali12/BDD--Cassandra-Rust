@@ -1,10 +1,13 @@
 use std::sync::mpsc::Sender;
 
+use lib::configuration::Configuration;
+
 use crate::{airport::Airport, plane::Plane};
 
 pub enum Command {
     NewPlane(Plane),
     NewAirport(Airport),
+    Configure(Configuration),
 }
 impl Command {
     fn send(channel: &Sender<Self>, command: Self) {
@@ -17,5 +20,9 @@ impl Command {
 
     pub fn new_airport(channel: &Sender<Self>, airport: Airport) {
         Self::send(channel, Command::NewAirport(airport));
+    }
+
+    pub fn configure(channel: &Sender<Command>, configuration: Configuration) {
+        Self::send(channel, Command::Configure(configuration));
     }
 }

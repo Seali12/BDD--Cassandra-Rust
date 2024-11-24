@@ -5,6 +5,8 @@ use walkers::{extras::Style, Position};
 pub struct State {
     pub airports: Vec<Airport>,
     pub planes: Vec<Plane>,
+    pub connected: bool,
+    pub error_message: Option<String>,
 }
 
 impl State {
@@ -121,7 +123,7 @@ impl State {
             },
         ];
 
-        Self { airports, planes }
+        Self { airports, planes, connected: false, error_message: None }
     }
 
     pub fn add_airport(&mut self, airport: Airport) {
