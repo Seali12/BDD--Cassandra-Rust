@@ -5,7 +5,6 @@ use murmur3::murmur3_32;
 use std::io::{self, Cursor};
 const CANTIDAD_NODOS: usize = 8;
 // *** FUNCIONES HASHING ***
-
 /// Return the value of the node who has the value hash
 pub fn hashing(value: String) -> usize {
     let id_data: usize = return_id_with_data(value);

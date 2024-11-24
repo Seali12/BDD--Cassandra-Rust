@@ -17,7 +17,6 @@ impl Permissions {
             _ => Permissions::None,
         }
     }
-
     pub fn error_permissions_are_none(&self) -> Option<io::Result<Frame>> {
         match self {
             Self::None => {

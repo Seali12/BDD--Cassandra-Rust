@@ -8,7 +8,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     if argv.len() < MIN_CLIENT_ARGS || argv.len() > MAX_CLIENT_ARGS {
         println!("Invalid number of arguments");
         println!("Specify at least host and port (user and password only if required)");
-
         return Err("Invalid arguments".into());
     }
 

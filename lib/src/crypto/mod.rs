@@ -1,10 +1,8 @@
-use std::io::{self, Error, Write};
-use std::net::TcpStream;
-
+use crate::protocols::native_protocol::{Frame, OpCode};
 use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
 use aes::{cipher::generic_array::GenericArray, Aes128};
-
-use crate::protocols::native_protocol::{Frame, OpCode};
+use std::io::{self, Error, Write};
+use std::net::TcpStream;
 type FrameParts = (u8, u8, i16, OpCode, i32, Vec<u8>);
 
 fn get_fixed_key() -> [u8; 16] {
@@ -94,7 +92,6 @@ pub fn string_to_frame(frame_str: &str) -> io::Result<Frame> {
     }
 
     let (version, flags, stream, opcode, length, body) = frame_parts(parts)?;
-
     Ok(Frame {
         version,
         flags,

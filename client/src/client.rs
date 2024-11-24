@@ -1,12 +1,12 @@
 //! A struct representing a `Client` that manages a TCP connection with a
 //! specified node, including reading and sending commands to other nodes.
-
-//! // When only address and port are specified
+//!
+//! //only address and port are specified
 pub const MIN_CLIENT_ARGS: usize = 3;
-
-// When user and password are specified
+// user and password are specified
 pub const MAX_CLIENT_ARGS: usize = 5;
 
+use lib::account::add_user_and_password_if_existent;
 use lib::cql::errors::ErrorCql;
 use lib::crypto::{decrypt_message, encrypt_message, frame_to_string, string_to_frame};
 use lib::flight_updater::start_flight_updates;
@@ -28,7 +28,6 @@ use std::{
 };
 
 const BUFFER_SIZE: usize = 8192;
-
 const BASE_PORT: u16 = 8000;
 const LOCALHOST: &str = "127.0.0.1";
 /// A struct representing a `Client` that manages a TCP connection with a
@@ -70,17 +69,15 @@ impl Client {
             available_nodes,
         }))
     }
-
     pub fn connect(port: &u16) -> io::Result<()> {
         Self::connect_with_user_and_pass(port, None, None)
     }
-
     pub fn connect_with_user_and_pass(
         port: &u16,
         user: Option<String>,
         pass: Option<String>,
     ) -> io::Result<()> {
-        client_run((*port).into(), user, pass)
+        client_run(*port, user, pass)
     }
 
     fn reconnect_node(
@@ -118,7 +115,6 @@ impl Client {
             if node == 1 {
                 continue;
             }
-
             let port: u16 = BASE_PORT + node;
             let address: String = format!("{}:{}", LOCALHOST, port);
             println!("Attempting to connect to node {} at port {}", node, port);
@@ -159,7 +155,6 @@ impl Client {
                 thread::sleep(Duration::from_secs(2));
             }
         }
-
         send_startup(&self.stream)
     }
 
@@ -182,9 +177,7 @@ impl Client {
                 let mut reader = recv_client.reader.lock().map_err(|e| {
                     io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                 })?;
-
                 let mut buffer = vec![0; BUFFER_SIZE];
-
                 match reader.read(&mut buffer) {
                     Ok(0) => {
                         if let Err(e) = Self::handle_reconnection(&recv_client, reader, &tx) {
@@ -193,7 +186,11 @@ impl Client {
                         }
                     }
                     Ok(size) => {
-                        if let Err(e) = Self::process_message(&buffer[..size], tx_auth.clone(), tx_require_auth.clone()) {
+                        if let Err(e) = Self::process_message(
+                            &buffer[..size],
+                            tx_auth.clone(),
+                            tx_require_auth.clone(),
+                        ) {
                             eprintln!("Error procesando mensaje: {}", e);
                         }
                     }
@@ -208,7 +205,6 @@ impl Client {
                         }
                     }
                 }
-
                 thread::sleep(Duration::from_millis(100));
             }
             Ok(())
@@ -234,9 +230,12 @@ impl Client {
         }
     }
 
-    fn process_message(encrypted_buffer: &[u8], tx_auth: Sender<bool>, tx_require_auth: Sender<bool>) -> io::Result<()> {
+    fn process_message(
+        encrypted_buffer: &[u8],
+        tx_auth: Sender<bool>,
+        tx_require_auth: Sender<bool>,
+    ) -> io::Result<()> {
         let decrypted_message = decrypt_message(encrypted_buffer);
-
         match string_to_frame(&decrypted_message) {
             Ok(frame) => handle_response(frame, tx_auth.clone(), tx_require_auth.clone()),
             Err(e) => {
@@ -262,6 +261,7 @@ impl Client {
         Ok(())
     }
 }
+
 /// Creates a client instance connected to the specified server port and
 /// starts several threads for managing different tasks:
 /// - It sends an initial startup command to the server.
@@ -273,16 +273,12 @@ impl Client {
 ///
 pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> io::Result<()> {
     let client: Arc<Client> = Client::new(port)?;
-
     println!("Connected to server at {}:{}", LOCALHOST, port);
-
     let (tx_auth, rx_auth) = channel::<bool>();
     let (tx_require_auth, rx_require_auth) = channel::<bool>();
 
     send_startup(&client.stream)?;
-
     let (tx, rx) = channel();
-
     if port == 8001 {
         start_flight_updates()?;
     }
@@ -290,13 +286,13 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> 
     let listener = TcpListener::bind(format!("127.0.0.1:{}", ui_port))?;
 
     let recv_client: Arc<Client> = Arc::clone(&client);
-    let recv_handle: JoinHandle<Result<(), io::Error>> = client.manage_reading(recv_client, tx, tx_auth, tx_require_auth);
-    // Thread para leer del socket TCP
-    let socket_handle = manage_command_sending_from_ui(&client, listener, user.clone(), password.clone());
+    let recv_handle: JoinHandle<Result<(), io::Error>> =
+        client.manage_reading(recv_client, tx, tx_auth, tx_require_auth);
 
-    // Thread para leer de stdin
-    let stdin_handle = manage_command_sending(client, user, password, rx_auth, rx_require_auth);
+    let socket_handle =
+        manage_command_sending_from_ui(&client, listener, user.clone(), password.clone()); // Thread para leer del socket TCP
 
+    let stdin_handle = manage_command_sending(client, user, password, rx_auth, rx_require_auth); // Thread para leer de stdin
     handle_close_connection(rx, recv_handle, socket_handle, stdin_handle)?;
     Ok(())
 }
@@ -350,11 +346,15 @@ fn manage_command_sending_from_ui(
                         query.pop();
                     }
                     println!("Received query from UI: {}", query);
-
                     if query.to_lowercase() == "x" {
                         break;
                     }
-                    if let Err(e) = Client::send_command(&send_client_socket, &query, user.clone(), password.clone()) {
+                    if let Err(e) = Client::send_command(
+                        &send_client_socket,
+                        &query,
+                        user.clone(),
+                        password.clone(),
+                    ) {
                         if handle_send_error(&send_client_socket, e)? {
                             break;
                         }
@@ -375,36 +375,29 @@ fn send_user_and_pass_for_auth(
     user: &Option<String>,
     password: &Option<String>,
 ) -> Result<(), io::Error> {
-    let mut stream: MutexGuard<'_, TcpStream> = send_client_stdin.stream.lock()
-    .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
+    let mut stream: MutexGuard<'_, TcpStream> = send_client_stdin
+        .stream
+        .lock()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
 
     let mut body: Vec<u8> = Vec::new();
-
     if let Some(ref user_auth) = *user {
         let user_auth_bytes: Vec<u8> = <String as Clone>::clone(user_auth).into_bytes();
-
         body.extend_from_slice(&user_auth_bytes);
-
         body.push(b'|');
     }
 
     if let Some(ref password_auth) = *password {
         let password_auth_bytes = <String as Clone>::clone(password_auth).into_bytes();
-
         body.extend_from_slice(&password_auth_bytes);
     }
 
     let frame: Frame = Frame::new(OpCode::AuthResponse, body);
-
     let frame_str = frame_to_string(&frame);
-    // Encriptar el string
-    let encrypted_frame = encrypt_message(&frame_str);
-
+    let encrypted_frame = encrypt_message(&frame_str); // Encriptar el string
     stream.write_all(&encrypted_frame)?;
     stream.flush()?;
-
     println!("Sent AUTH RESPONSE");
-
     Ok(())
 }
 
@@ -425,7 +418,6 @@ fn verify_if_auth_is_required(
             Err(_) => {}
         }
     }
-
     Ok(())
 }
 
@@ -441,10 +433,7 @@ fn manage_command_sending(
         thread::spawn(move || -> io::Result<()> {
             let stdin: io::Stdin = io::stdin();
             let mut stdin_reader: io::StdinLock<'_> = stdin.lock();
-
             verify_if_auth_is_required(rx_requires_auth, &send_client_stdin, &user, &password)?;
-
-            // Cuando paso esto a una función, se rompe
             loop {
                 match rx_auth.recv() {
                     Ok(true) => break,
@@ -455,15 +444,14 @@ fn manage_command_sending(
                     Err(_) => {}
                 }
             }
-
             loop {
                 let input: String = read_input(&mut stdin_reader)?;
-
                 if input.to_lowercase() == "x" {
                     break;
                 }
-
-                if let Err(e) = Client::send_command(&send_client_stdin, &input, user.clone(), password.clone()) {
+                if let Err(e) =
+                    Client::send_command(&send_client_stdin, &input, user.clone(), password.clone())
+                {
                     if handle_send_error(&send_client_stdin, e)? {
                         break;
                     }
@@ -478,12 +466,10 @@ fn handle_send_error(send_client: &Arc<Client>, error: io::Error) -> io::Result<
     if error.kind() == io::ErrorKind::BrokenPipe || error.kind() == io::ErrorKind::ConnectionReset {
         if let Err(reconnect_err) = send_client.handle_connection_error() {
             eprintln!("Failed to reconnect: {}", reconnect_err);
-
             return Ok(true);
         }
     } else {
         eprintln!("Error sending query: {}", error);
-
         return Ok(true);
     }
     Ok(false)
@@ -491,14 +477,12 @@ fn handle_send_error(send_client: &Arc<Client>, error: io::Error) -> io::Result<
 
 fn read_input(stdin_reader: &mut io::StdinLock) -> io::Result<String> {
     let mut input: String = String::new();
-
     if stdin_reader.read_line(&mut input)? == 0 {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
             "EOF encountered",
         ));
     }
-
     Ok(input.trim().to_string())
 }
 /// Envia el startup arbitrariamente cuando se inicia una conexion
@@ -523,28 +507,9 @@ fn send_startup(stream: &Mutex<TcpStream>) -> io::Result<()> {
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
     stream_guard.write_all(&encrypted_frame)?;
     stream_guard.flush()?;
-
     println!("Sent STARTUP message");
 
     Ok(())
-}
-
-fn add_user_and_password_if_existent(
-    user: Option<String>,
-    body: &mut Vec<u8>,
-    password: Option<String>,
-) {
-    if let Some(user_query) = user {
-        body.push(b'|');
-
-        body.extend_from_slice(user_query.as_bytes());
-    }
-
-    if let Some(pass_query) = password {
-        body.push(b'|');
-
-        body.extend_from_slice(pass_query.as_bytes());
-    }
 }
 
 fn send_query(
@@ -560,7 +525,6 @@ fn send_query(
     body.push(0); // Flags
 
     add_user_and_password_if_existent(user, &mut body, password);
-
     let frame: Frame = Frame::new(OpCode::Query, body);
     let frame_str = frame_to_string(&frame);
     let encrypted_frame = encrypt_message(&frame_str);
@@ -578,24 +542,10 @@ fn handle_response(
         OpCode::Error => println!("Error: {}", String::from_utf8_lossy(&frame.body[4..])),
         OpCode::Ready => {
             println!("Ready");
-
-            tx_require_auth.send(false).map_err(|e| {
-                io::Error::new(
-                    io::ErrorKind::Other,
-                    format!("Error while sending a value: {:?}", e),
-                )
-            })?;
-
-            tx_auth.send(true).map_err(|e| {
-                io::Error::new(
-                    io::ErrorKind::Other,
-                    format!("Error while sending a value: {:?}", e),
-                )
-            })?;
-        },
+            check_auth(&tx_require_auth, &tx_auth)?;
+        }
         OpCode::Authenticate => {
             println!("Received AUTHENTICATE");
-
             tx_require_auth.send(true).map_err(|e| {
                 io::Error::new(
                     io::ErrorKind::Other,
@@ -605,7 +555,6 @@ fn handle_response(
         }
         OpCode::AuthSuccess => {
             println!("Successfully authenticated");
-
             tx_auth.send(true).map_err(|e| {
                 io::Error::new(
                     io::ErrorKind::Other,
@@ -617,6 +566,22 @@ fn handle_response(
         _ => println!("Received response with opcode: {:?}", frame.opcode),
     };
 
+    Ok(())
+}
+
+fn check_auth(tx_require_auth: &Sender<bool>, tx_auth: &Sender<bool>) -> Result<(), io::Error> {
+    tx_require_auth.send(false).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::Other,
+            format!("Error while sending a value: {:?}", e),
+        )
+    })?;
+    tx_auth.send(true).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::Other,
+            format!("Error while sending a value: {:?}", e),
+        )
+    })?;
     Ok(())
 }
 
@@ -644,11 +609,9 @@ fn parse_rows_result(body: &[u8]) -> io::Result<()> {
     let mut offset = 4;
     offset += 4;
     let (columns_count, column_specs) = parse_columns(body, &mut offset)?;
-
     // Sumamos 4 mas al offset antes para compensar por que ahora parse_string lo aumenta una vez
     offset += 4;
     let rows_count = parse_rows(body, offset, column_specs)?;
-
     println!(
         "Rows result: {} columns, {} rows",
         columns_count, rows_count
@@ -720,9 +683,7 @@ fn parse_value(data: &[u8]) -> io::Result<(String, usize)> {
     if len == 0xFFFFFFFF {
         return Ok(("NULL".to_string(), 4));
     }
-
     let value: String = String::from_utf8_lossy(&data[4..4 + len]).to_string();
-
     Ok((value, 4 + len))
 }
 

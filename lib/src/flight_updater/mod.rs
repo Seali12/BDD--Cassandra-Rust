@@ -73,7 +73,6 @@ impl FlightUpdater {
         thread::spawn(move || {
             loop {
                 let (fuel, speed, lat, lon) = Self::generate_flight_data();
-
                 // leer y actualizar por origen
                 if let Ok(Some(flight)) = Self::read_next_airport(&flights_reader) {
                     let update_query = format!(
@@ -90,7 +89,6 @@ impl FlightUpdater {
             }
         });
     }
-
     //Reinicio lectura
     pub fn reset_file_positions(&self) -> io::Result<()> {
         self.flights_reader

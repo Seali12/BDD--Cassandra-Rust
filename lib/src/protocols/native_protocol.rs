@@ -5,9 +5,13 @@
 const VERSION: u8 = 0x03;
 const HEADER_SIZE: usize = 9;
 
-use std::{io::{self, Read}, sync::Arc, net::TcpStream, borrow::Cow};
+use std::{
+    borrow::Cow,
+    io::{self, Read},
+    sync::Arc,
+};
 
-use crate::{account::Account, crypto::send_encrypted_data};
+use crate::account::Account;
 
 /// Enum that contains the Opcode in binary format
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -98,7 +102,6 @@ impl Frame {
 
         let mut body = vec![0u8; length as usize];
         reader.read_exact(&mut body)?;
-
         Ok(Frame {
             version,
             flags,
@@ -114,9 +117,7 @@ pub fn handle_authentication(accounts: &Option<Arc<Vec<Account>>>) -> Frame {
     if accounts.is_none() {
         return handle_startup();
     }
-
     println!("A client is trying to connect, authentication is required");
-
     Frame::new(OpCode::Authenticate, Vec::new())
 }
 
@@ -129,7 +130,6 @@ pub fn verify_autentication(accounts: &Option<Arc<Vec<Account>>>, body: &[u8]) -
 
         let user: String = vec_user_password[0].clone();
         let password: String = vec_user_password[1].clone();
-
         for account in accounts.as_ref() {
             if account.matches(&user, &password) {
                 println!("User {} valid", user);
@@ -162,12 +162,11 @@ pub fn handle_startup() -> Frame {
 /// Native Protocolo From Cassandra, use parse data to parse the query result
 /// so it can be serialized.
 pub fn process_query_result(result: &str, result_body: &mut Vec<u8>) -> Frame {
-    // Separar los headers del resto de los datos
     let mut lines = result.lines();
     let headers_line = lines.next().unwrap_or("");
     let headers: Vec<&str> = headers_line.split(',').collect();
-    // Encontrar índice después de "QUERY_RESULT"
-    let start_idx = headers
+
+    let start_idx = headers // busco el índice después de "QUERY_RESULT"
         .iter()
         .position(|&x| x == "QUERY_RESULT")
         .map(|i| i + 1)

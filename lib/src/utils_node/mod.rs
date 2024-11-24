@@ -19,7 +19,6 @@ use crate::{
     protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
 };
 use rand::Rng;
-use std::borrow::Cow;
 use std::{
     collections::{HashMap, HashSet},
     env,
@@ -219,9 +218,11 @@ pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String
     let values_start = query.find("VALUES")?;
     let values_content = &query[values_start..];
     let mut values = Vec::new();
+
     let in_quote = false;
     let current_value = String::new();
     let start_idx = query.find('(')?; // columnas de la query
+
     let end_idx = query[start_idx..].find(')')?;
     let columns_str = &query[start_idx + 1..start_idx + end_idx];
     let columns: Vec<String> = columns_str
@@ -544,55 +545,24 @@ pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), Result<Frame
     Ok((pk_origin, pk_destiny))
 }
 
-fn permissions_user_from_user_and_password(
-    accounts: Option<Arc<Vec<Account>>>,
+pub fn parse_client_query(
     body: &[u8],
-    query_length: usize,
-) -> Permissions {
-    let mut permissions: Permissions = Permissions::Write;
-
-    if let Some(accounts) = accounts {
-        let user_password: Cow<'_, str> = String::from_utf8_lossy(&body[14 + query_length..]);
-
-        let vec_user_password: Vec<String> =
-            user_password.split('|').map(|s| s.to_string()).collect();
-
-        let user: String = vec_user_password[0].clone();
-
-        let password: String = vec_user_password[1].clone();
-
-        for account in accounts.as_ref() {
-            if account.matches(&user, &password) {
-                permissions = account.permissions.clone();
-            }
-        }
-    }
-
-    permissions
-}
-
-pub fn parse_client_query(body: &[u8], accounts: Option<Arc<Vec<Account>>>) -> Result<(String, i32, Permissions), Result<Frame, Error>> {
-    println!("BODY DE LA QUERY: {:?}", body);
+    accounts: Option<Arc<Vec<Account>>>,
+) -> Result<(String, i32, Permissions), Result<Frame, Error>> {
     let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
     if body.len() < 4 + query_length {
         return Err(Ok(Frame::new(OpCode::Error, b"Query incomplete".to_vec())));
     }
-    
-    // Limpiamos los bytes antes de crear el String, manteniendo solo caracteres deseados
+    // limpieza de los bytes antes de crear el String, manteniendo solo caracteres deseados
     let clean_bytes: Vec<u8> = body[4..]
         .iter()
-        .filter(|&&byte| 
-            byte.is_ascii_graphic() || // letras, números y símbolos
-            byte == b' ' ||           // espacio
-            byte == b';' ||           // punto y coma
-            byte == b'|'              // pipe para separador
+        .filter(
+            |&&byte| byte.is_ascii_graphic() || byte == b' ' || byte == b';' || byte == b'|', // pipe
         )
         .cloned()
         .collect();
-    
-    let mut query = String::from_utf8_lossy(&clean_bytes).to_string();
-    println!("query que recibio EL NODE: {}", query);
 
+    let mut query = String::from_utf8_lossy(&clean_bytes).to_string();
     let table_type;
     if query.contains("origin") {
         table_type = 0;
@@ -601,17 +571,19 @@ pub fn parse_client_query(body: &[u8], accounts: Option<Arc<Vec<Account>>>) -> R
     } else {
         table_type = 2;
     }
+    let permissions = permission_from_user_pass(accounts, &mut query);
+    Ok((query, table_type, permissions))
+}
 
+fn permission_from_user_pass(
+    accounts: Option<Arc<Vec<Account>>>,
+    query: &mut String,
+) -> Permissions {
     let mut permissions: Permissions = Permissions::Write;
-
     if let Some(accounts) = accounts {
-        let vec_query_user_password: Vec<String> = query
-            .split('|')
-            .map(|s| s.to_string())
-            .collect();
-
-        query = format!("{}", vec_query_user_password[0]);  // Ya no necesitamos limpiar más
-        
+        let vec_query_user_password: Vec<String> =
+            query.split('|').map(|s| s.to_string()).collect();
+        *query = vec_query_user_password[0].to_string();
         let user: String = vec_query_user_password[1].clone();
         let password: String = vec_query_user_password[2].clone();
 
@@ -621,9 +593,7 @@ pub fn parse_client_query(body: &[u8], accounts: Option<Arc<Vec<Account>>>) -> R
             }
         }
     }
-
-    println!("LLEGO HASTA ACA CON QUERY: {}", query);
-    Ok((query, table_type, permissions))
+    permissions
 }
 
 pub fn check_last_state(
@@ -663,7 +633,6 @@ pub fn get_replicator_ids(
         .lock()
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
         .clone();
-
     Ok(rep_map.get(&id.to_string()).cloned())
 }
 
@@ -701,7 +670,6 @@ pub fn group_records_by_hash(
     let mut combined_values = Vec::new();
     values_to_hash(values, query, &mut combined_values);
     let mut records_by_hash = HashMap::new();
-
     for value in combined_values {
         let id_hash = hashing(value.clone());
         let entry = records_by_hash

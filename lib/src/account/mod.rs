@@ -35,7 +35,6 @@ impl Serializable for Account {
         let line: String =
             String::from_utf8(data.to_vec()).map_err(|_| DeserializationError::InvalidData)?;
         let mut parameters: IntoIter<String> = csv_parse_line(line.as_str()).into_iter();
-
         let user: String = parameters
             .next()
             .ok_or(DeserializationError::MissingField)?;
@@ -43,7 +42,6 @@ impl Serializable for Account {
         let pass: String = parameters
             .next()
             .ok_or(DeserializationError::MissingField)?;
-
         let permissions_str: String = parameters
             .next()
             .ok_or(DeserializationError::MissingField)?;
@@ -53,6 +51,21 @@ impl Serializable for Account {
             pass: pass.to_string(),
             permissions: Permissions::from_string(&permissions_str),
         })
+    }
+}
+
+pub fn add_user_and_password_if_existent(
+    user: Option<String>,
+    body: &mut Vec<u8>,
+    password: Option<String>,
+) {
+    if let Some(user_query) = user {
+        body.push(b'|');
+        body.extend_from_slice(user_query.as_bytes());
+    }
+    if let Some(pass_query) = password {
+        body.push(b'|');
+        body.extend_from_slice(pass_query.as_bytes());
     }
 }
 

@@ -1,16 +1,16 @@
+pub mod account;
+pub mod configuration;
 pub mod consistency;
 pub mod crypto;
+pub mod csv;
 pub mod flight_updater;
 pub mod hash;
+pub mod permissions;
 pub mod record;
 pub mod replicate_tools;
+pub mod serializables;
 pub mod threadpool;
 pub mod utils_node;
-pub mod account; 
-pub mod configuration; 
-pub mod csv; 
-pub mod permissions;
-pub mod serializables;
 pub mod protocols {
     pub mod gossip_digest;
     pub mod gossip_protocol;

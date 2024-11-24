@@ -1,8 +1,12 @@
 //! This module implements gossip message processing functions
 //! enabling synchronization and state updates across neighboring nodes.
 //!
+use super::gossip_digest::GossipDigest;
+use super::heartbeat_state::HeartBeatState;
 use crate::crypto::{decrypt_message, encrypt_message};
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
+use std::io;
+use std::io::Write;
 use std::{
     collections::HashMap,
     io::Read,
@@ -11,11 +15,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-
-use super::gossip_digest::GossipDigest;
-use super::heartbeat_state::HeartBeatState;
-use std::io;
-use std::io::Write;
 
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
@@ -60,7 +59,6 @@ pub fn process_gossip(
     to_modify: bool,
 ) -> Vec<String> {
     let mut outdated_nodes: Vec<String> = Vec::new();
-
     for node_info in serialized_gossip.split('|') {
         let info_parts: Vec<&str> = node_info.split(':').collect();
         if info_parts.len() == 6 {
@@ -125,7 +123,6 @@ pub fn handle_ack_message(
     message: &str,
 ) -> io::Result<()> {
     let parts: Vec<&str> = message.split(',').collect();
-
     if parts.len() >= 4 && parts[2] == "ACK" {
         let mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest
             .lock()
@@ -161,7 +158,6 @@ fn send_ack2(
     node_id: &str,
 ) {
     ack2_gossip.pop(); // elimino '|'
-
     let message: String = format!(
         "{},{},ACK2,{}",
         id, gossip_digest_guard[id].heartbeat_state.version, ack2_gossip
@@ -224,7 +220,6 @@ fn read_from_stream(
         Ok(_) => println!("Conexión cerrada por el nodo {}", node_id),
         Err(e) => println!("Error al recibir respuesta del nodo {}: {}", node_id, e),
     };
-
     Ok(())
 }
 
@@ -277,9 +272,7 @@ pub fn send_syn_to_random_nodes(
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
         .clone();
     drop(gossip_digest_guard);
-
     let selected_nodes = choose_nodes(neighbors, id);
-
     for node_id in selected_nodes {
         let _ = send_syn_to_node(gossip_digest, id, &node_id, &serialized_gossip);
     }

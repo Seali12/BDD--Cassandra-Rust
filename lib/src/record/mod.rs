@@ -30,7 +30,6 @@ pub fn parse_records(data: &str, records: &mut HashMap<String, Record>) -> io::R
 
     let mut cleaned_lines = Vec::new();
     cleaned_lines.push(lines[0]); // agregamos el header
-
     for line in lines.iter().skip(1) {
         for part in line.split('\0') {
             let trimmed = part.trim();
@@ -39,9 +38,7 @@ pub fn parse_records(data: &str, records: &mut HashMap<String, Record>) -> io::R
             }
         }
     }
-
     load_rec(cleaned_lines, headers, key_indices, timestamp_idx, records);
-
     Ok(())
 }
 
@@ -77,7 +74,6 @@ fn load_rec(
 
         let key = build_key(&values, &key_indices);
         let timestamp = values[timestamp_idx].parse::<u64>().unwrap_or_default();
-
         records.insert(
             key,
             Record {
