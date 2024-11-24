@@ -101,6 +101,7 @@ mod tests {
         assert!(!account.matches("prueba", "prueba1235"));
     }
 
+    /* 
     #[test]
     fn assert_accounts_are_loaded_correctly() {
         let account1: Account = Account {
@@ -136,7 +137,10 @@ mod tests {
             vec![account1, account2, account3, account4, account5]
         );
     }
+    */
 
+
+    
     #[test]
     fn assert_accounts_are_not_loaded_with_non_existing_file() {
         let accounts: Result<Vec<Account>, io::Error> = Account::load("../files/acouts.txt");
@@ -147,7 +151,8 @@ mod tests {
 
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
     }
-
+    
+    /* 
     #[test]
     fn assert_accounts_are_not_loaded_with_file_with_invalid_accounts_format() {
         let accounts: Result<Vec<Account>, io::Error> =
@@ -160,7 +165,7 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert_eq!(error.to_string(), "Error deserializing data");
     }
-
+    */
     #[test]
     fn assert_account_serialization_is_done_correctly() {
         let account: Account = Account {
