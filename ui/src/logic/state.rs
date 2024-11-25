@@ -167,7 +167,7 @@ impl State {
         let plane_number = parts[0];
         let fuel = parts[1].trim();
         let speed = parts[2].trim();
-        let coordenates: Vec<&str> = parts[3].split(':').collect();
+        let coordenates: Vec<&str> = parts[3].split(":").collect();
         let latitude = coordenates[0]
             .trim()
             .parse()
@@ -233,7 +233,7 @@ impl State {
         }
 
         if let Some(plane) = self.planes.iter_mut().find(|p| p.name == plane_number) {
-            println!("Moving Plane: {}", plane_number);
+            println!("moviendo avion: {}", plane_number);
             update_plane(plane);
         }
     }
@@ -244,8 +244,8 @@ impl State {
                     plane.change_status(status.to_string());
                     let info = plane.information.clone();
                     let new_info = info.replace(
-                        &format!("Status: {}", plane.return_last_status()),
-                        &format!("Status: {}", status),
+                        &format!("status: {}", plane.return_last_status()),
+                        &format!("status: {}", status),
                     );
                     plane.information = new_info;
                 }
@@ -260,8 +260,8 @@ impl State {
                         plane.change_status(status.to_string());
                         let info = plane.information.clone();
                         let new_info = info.replace(
-                            &format!("Status: {}", plane.return_last_status()),
-                            &format!("Status: {}", status),
+                            &format!("status: {}", plane.return_last_status()),
+                            &format!("status: {}", status),
                         );
                         plane.information = new_info;
                     }
@@ -271,8 +271,8 @@ impl State {
             plane.change_status(status.to_string());
             let info = plane.information.clone();
             let new_info = info.replace(
-                &format!("Status: {}", plane.return_last_status()),
-                &format!("Status: {}", status),
+                &format!("status: {}", plane.return_last_status()),
+                &format!("status: {}", status),
             );
             plane.information = new_info;
         }

@@ -90,7 +90,14 @@ impl System {
         &mut self,
         //client: &Client,
     ) -> io::Result<()> {
+        /*
+        for airport in airports {
+            self.state.add_airport(airport);
+        }
+        */
+
         self.update_ui_state();
+
         Ok(())
     }
 

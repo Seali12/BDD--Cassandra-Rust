@@ -61,6 +61,7 @@ pub fn insert_date(ui: &mut Ui, open_popup: &mut bool, my_string: &mut String) {
                 });
                 ui.horizontal(|ui| {
                     if ui.button("Save").clicked() {
+                        println!("FECHA GUARDADA: {}", my_string);
                         *open_popup = false;
                     }
                     if ui.button("Cancel").clicked() {
@@ -109,7 +110,6 @@ pub fn change_status(
                 });
                 ui.horizontal(|ui| {
                     if ui.button("Save").clicked() {
-                        // UPDATE estadoVuelos SET status = 'AYUDA' WHERE origin ='Aalborg' AND date ='2024-10-28';
                         result = format!("UPDATE estadoVuelos SET status = '{new_status}' WHERE origin ='{new_airport}' AND date ='{new_date}';");
 
                         *open_popup = false;

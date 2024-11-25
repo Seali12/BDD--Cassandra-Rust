@@ -85,9 +85,10 @@ pub struct Aplication {
     plane_name: String,
     new_status: String,
     name_airport: String,
+    permission: String,
 }
 impl Aplication {
-    pub fn new(receive_state: Receiver<State>, context: Context) -> Self {
+    pub fn new(receive_state: Receiver<State>, context: Context, permission: String) -> Self {
         egui_extras::install_image_loaders(&context);
         let state = Arc::new(Mutex::new(State::new_airports_origin()));
 
@@ -124,6 +125,7 @@ impl Aplication {
             plane_name: "".to_string(),
             new_status: "".to_string(),
             name_airport: "".to_string(),
+            permission,
         }
     }
 }
@@ -156,28 +158,41 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
         .show(ui.ctx(), |ui| {
             egui::ScrollArea::horizontal().show(ui, |ui| {
                 ui.horizontal(|ui| {
-                    if ui.button("Airports_Origin").clicked() {
-                        aplication.list = List::Airports;
+                    if aplication.permission == "write" {
+                        if ui.button("Airports_Origin").clicked() {
+                            aplication.list = List::Airports;
+                        }
+                        if ui.button("Airports_Destiny").clicked() {
+                            aplication.list = List::AirportsDestiny;
+                        }
+                        if ui.button("New Plane").clicked() {
+                            SHOW_INSERT_DIALOG.with(|show| {
+                                *show.borrow_mut() = true;
+                            });
+                        }
+                        if ui.button("New Plane Tracked").clicked() {
+                            SHOW_INSERT_DIALOG_TRACKED.with(|show| {
+                                *show.borrow_mut() = true;
+                            });
+                        }
+                        if ui.button("Select Date").clicked(){
+                           aplication.open_popup_date = true;
+                        }
+                        if ui.button("Change status").clicked(){
+                            aplication.open_popup_update = true;
+                         }
                     }
-                    if ui.button("Airports_Destiny").clicked() {
-                        aplication.list = List::AirportsDestiny;
+                    if aplication.permission == "read"{
+                        if ui.button("Airports_Origin").clicked() {
+                            aplication.list = List::Airports;
+                        }
+                        if ui.button("Airports_Destiny").clicked() {
+                            aplication.list = List::AirportsDestiny;
+                        }
+                        if ui.button("Select Date").clicked(){
+                            aplication.open_popup_date = true;
+                         }
                     }
-                    if ui.button("New Plane").clicked() {
-                        SHOW_INSERT_DIALOG.with(|show| {
-                            *show.borrow_mut() = true;
-                        });
-                    }
-                    if ui.button("New Plane Tracked").clicked() {
-                        SHOW_INSERT_DIALOG_TRACKED.with(|show| {
-                            *show.borrow_mut() = true;
-                        });
-                    }
-                    if ui.button("Select Date").clicked(){
-                       aplication.open_popup_date = true;
-                    }
-                    if ui.button("Change status").clicked(){
-                        aplication.open_popup_update = true;
-                     }
                 });
             });
             NEW_FLIGHT.with(|flight| {
@@ -281,6 +296,7 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
 }
 
 fn update_status(query: String) {
+    println!("SE ENVIO LA QUERY {}", query);
     if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
         let encrypted_query = encrypt_message(query.as_str());
 
@@ -516,6 +532,7 @@ fn start_listening_client(state: Arc<Mutex<State>>) -> io::Result<JoinHandle<()>
 fn parse_response_and_add_plane(parts: Vec<&str>, state: &Arc<Mutex<State>>) {
     if parts.len() == 6 {
         let plane_name = parts[0];
+        println!("AVION QUE PROCESOS {}", plane_name);
         let status_plane: &str = parts[1].trim();
         let airport_origin_name = parts[2].trim();
         let airport_destiny_name = parts[3].trim();

@@ -1,1 +1,8 @@
 flight_number,status,origin,destiny,date,last_updated
+AA123,landed,Aalborg,SFO,2024-10-28,1732576494384396500
+EE505,landed,Edinburgh,Rome,2024-10-28,1732576428010683800
+MM413,flying,Melbourne,Dubai,2024-10-28,1732576084597148200
+QQ817,on time,Quebec,Bangkok,2024-10-28,1732576084630623700
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-28,1732576433217448200
+WW523,flying,Warsaw,Ezeiza,2024-10-28,1732576084732373700
+YY725,boarding,Yokohama,Lisbon,2024-10-28,1732576764960454900
