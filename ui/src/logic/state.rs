@@ -11,8 +11,6 @@ pub struct State {
     pub airports: Vec<Airport>,
     pub airports_destiny: Vec<Airport>,
     pub planes: Vec<Plane>,
-    pub connected: bool,
-    pub error_message: Option<String>,
 }
 
 impl State {
@@ -48,8 +46,6 @@ impl State {
             airports,
             airports_destiny,
             planes: Vec::new(),
-            connected: false,
-            error_message: None,
         }
     }
 
@@ -90,14 +86,16 @@ impl State {
         // se genra una sola vez
         let longitude = rand::random::<f64>() * 180.0 - 90.0;
         let latitude = rand::random::<f64>() * 360.0 - 180.0;
-        let new_plane = vec![
+
+        self.add_plane_to_the_airports(
             airport_name,
             plane_name,
+            longitude,
+            latitude,
             status_plane,
             airport_name_destiny,
             plane_date,
-        ];
-        self.add_plane_to_the_airports(new_plane, longitude, latitude)?;
+        )?;
 
         if !self.planes.iter().any(|p| p.name == plane_name) {
             let new_plane = Plane {
@@ -117,16 +115,14 @@ impl State {
 
     fn add_plane_to_the_airports(
         &mut self,
-        plane: Vec<&str>,
+        airport_name: &str,
+        plane_name: &str,
         longitude: f64,
         latitude: f64,
+        status_plane: &str,
+        airport_name_destiny: &str,
+        plane_date: &str,
     ) -> Result<(), String> {
-        let airport_name = plane[0];
-        let plane_name = plane[1];
-        let status_plane = plane[2];
-        let airport_name_destiny = plane[3];
-        let plane_date = plane[4];
-
         let airport_index = self
             .airports
             .iter()
@@ -139,13 +135,7 @@ impl State {
                 plane_name, airport_name
             ));
         }
-        airport.add_new_plane_with_position(
-            plane_name,
-            longitude,
-            latitude,
-            status_plane,
-            plane_date,
-        );
+        airport.add_new_plane_with_position(plane_name, longitude, latitude, status_plane, plane_date);
         let airport_index = self
             .airports_destiny
             .iter()
@@ -158,13 +148,7 @@ impl State {
                 plane_name, airport_name_destiny
             ));
         }
-        airport.add_new_plane_with_position(
-            plane_name,
-            longitude,
-            latitude,
-            status_plane,
-            plane_date,
-        );
+        airport.add_new_plane_with_position(plane_name, longitude, latitude, status_plane,plane_date);
         Ok(())
     }
 
@@ -173,98 +157,55 @@ impl State {
         let fuel = parts[1].trim();
         let speed = parts[2].trim();
         let coordenates: Vec<&str> = parts[3].split(":").collect();
-        let latitude = coordenates[0]
-            .trim()
-            .parse()
-            .expect("no se pudo parsear a f64");
-        let longitude = coordenates[1]
-            .trim()
-            .parse()
-            .expect("no se pudo parsear a f64");
+        let latitude = coordenates[0].trim().parse().expect("no se pudo parsear a f64");
+        let longitude = coordenates[1].trim().parse().expect("no se pudo parsear a f64");
         let airport_origin = parts[4];
         let airport_destiny = parts[5];
         let date = parts[6];
-
+    
         // funcion actualizar el avion
         let update_plane = |plane: &mut Plane| {
             plane.position = Position::from_lat_lon(latitude, longitude);
-            plane.information = format!(
-                "
+            plane.information = format!("
                 Plane Number: {plane_number} 
                 status: {}
                 Fuel: {}   -  Speed: {} 
                 Origin: {} - Destiny: {} 
                 Date: {}
                 Position: {}, {}",
-                plane.status,
-                fuel,
-                speed,
-                airport_origin,
-                airport_destiny,
-                date,
-                longitude,
-                latitude
+                plane.status,fuel, speed, airport_origin, airport_destiny, date, longitude, latitude
             );
         };
-
+    
         self.update_plane(airport_origin, plane_number, update_plane, airport_destiny);
     }
-
-    fn update_plane(
-        &mut self,
-        airport_origin: &str,
-        plane_number: &str,
-        update_plane: impl Fn(&mut Plane),
-        airport_destiny: &str,
-    ) {
-        if let Some(airport) = self
-            .airports
-            .iter_mut()
-            .find(|a| a.name.trim() == airport_origin.trim())
-        {
+        
+    fn update_plane(&mut self, airport_origin: &str, plane_number: &str, update_plane: impl Fn(&mut Plane), airport_destiny: &str) {
+        if let Some(airport) = self.airports.iter_mut().find(|a| a.name.trim() == airport_origin.trim()) {
             if let Some(plane) = airport.planes.iter_mut().find(|p| p.name == plane_number) {
                 update_plane(plane);
             }
         }
-
-        if let Some(airport) = self
-            .airports_destiny
-            .iter_mut()
-            .find(|a| a.name.trim() == airport_destiny.trim())
-        {
+            
+        if let Some(airport) = self.airports_destiny.iter_mut().find(|a| a.name.trim() == airport_destiny.trim()) {
             if let Some(plane) = airport.planes.iter_mut().find(|p| p.name == plane_number) {
                 update_plane(plane);
             }
         }
-
+            
         if let Some(plane) = self.planes.iter_mut().find(|p| p.name == plane_number) {
             println!("moviendo avion: {}", plane_number);
             update_plane(plane);
         }
-    }
-    pub fn update_plane_status(&mut self, plane_number: &str, status: &str) {
+            }
+    pub fn update_plane_status(&mut self , plane_number: &str, status: &str) {
         self.airports.iter_mut().for_each(|airport| {
             airport.planes.iter_mut().for_each(|plane| {
                 if plane.name == plane_number {
                     plane.change_status(status.to_string());
-                    let info = plane.information.clone();
-                    let new_info = info.replace(
-                        &format!("status: {}", plane.return_last_status()),
-                        &format!("status: {}", status),
-                    );
-                    plane.information = new_info;
                 }
             });
         });
-        if let Some(plane) = self.planes.iter_mut().find(|p| p.name == plane_number) {
-            plane.change_status(status.to_string());
-            let info = plane.information.clone();
-            let new_info = info.replace(
-                &format!("status: {}", plane.return_last_status()),
-                &format!("status: {}", status),
-            );
-            plane.information = new_info;
-        }
     }
 }
 

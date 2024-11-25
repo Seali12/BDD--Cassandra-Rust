@@ -34,6 +34,7 @@ impl Airport {
             plane_name.to_string(),
             status_plane.to_string(),
             plane_date.to_string(),
+
         );
         self.planes.push(plane);
     }
