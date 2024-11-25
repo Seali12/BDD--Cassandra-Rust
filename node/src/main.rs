@@ -15,10 +15,7 @@ fn main() -> io::Result<()> {
 
                 return Ok(());
             }
-
-            println!("Accounts loaded successfully");
         }
-
         node.run().unwrap_or_else(|e| {
             println!("An unexpected error ocurred: {e}");
             std::process::exit(1);

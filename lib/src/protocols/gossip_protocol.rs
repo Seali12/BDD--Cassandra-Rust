@@ -217,7 +217,7 @@ fn read_from_stream(
             let decrypted_message = decrypt_message(encrypted_data);
             handle_ack_message(gossip_digest, &decrypted_message)?;
         }
-        Ok(_) => println!("Conexión cerrada por el nodo {}", node_id),
+        Ok(_) => println!("Connection closed by node {}", node_id),
         Err(e) => println!("Error al recibir respuesta del nodo {}: {}", node_id, e),
     };
     Ok(())
@@ -256,6 +256,8 @@ fn send_syn_to_node(
 }
 
 /// Send SYN gossip message to a randomly select nodes from the neighbors
+/// The neighbors are chosen based on the current node's ID, and each selected
+/// neighbor receives the serialized gossip message.
 pub fn send_syn_to_random_nodes(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     id: &str,
@@ -276,7 +278,6 @@ pub fn send_syn_to_random_nodes(
     for node_id in selected_nodes {
         let _ = send_syn_to_node(gossip_digest, id, &node_id, &serialized_gossip);
     }
-
     Ok(())
 }
 
@@ -293,6 +294,9 @@ fn choose_nodes(neighbors: Vec<String>, id: &str) -> Vec<String> {
     selected_nodes
 }
 
+/// Handles a SYN gossip message received from another node.
+/// This function processes the received gossip message, 
+/// updates the gossip digest with the information, and responds with an ACK message 
 pub fn handle_syn(
     id: &str,
     gossip_digest_guard: &mut HashMap<String, GossipDigest>,

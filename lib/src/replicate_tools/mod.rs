@@ -6,10 +6,12 @@ use std::{
     net::TcpStream,
     path::PathBuf,
 };
-
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
+/// Handles a replicate query message, extracts and executes the query.
+/// This function processes a replicate query received from a node, reconstructs the query string, 
+/// and calls `execute_node_query` to execute it. If the message format is invalid, it logs an error.
 pub fn handle_replicate(
     parts: Vec<&str>,
     node_id: &String,
@@ -28,6 +30,10 @@ pub fn handle_replicate(
     Ok(())
 }
 
+/// Replicates a query to specified replicator nodes.
+/// This function sends a query to the replicator nodes of the given node, establishing a connection 
+/// and sending the query with its associated table type. If the connection to a replicator fails, 
+/// an error message is printed.
 pub fn replicate_query(
     query: &str,
     replicator_nodes: &HashMap<String, Vec<String>>,
@@ -106,7 +112,7 @@ fn read_replicator_response(
     let size = match stream.read(&mut buffer) {
         Ok(size) if size > 0 => size,
         Ok(_) => {
-            eprintln!("Conexión cerrada por el nodo {}", replicator);
+            eprintln!("Connection closed by Node {}", replicator);
             return None; //siguiente iteración si no se leyó nada
         }
         Err(e) => {
@@ -153,6 +159,10 @@ pub fn send_to_replicator(
     None
 }
 
+/// Manages the scenario where a node is unavailable and handles replication.
+/// This function attempts to send query to the replicator nodes. if connection is successful, 
+/// it processes the response. if node and its replicators are unavailable, it logs an error and 
+/// returns an error message.
 pub fn manage_node_unavailable(
     replicator_nodes: &HashMap<String, Vec<String>>,
     id: usize,
@@ -207,6 +217,9 @@ fn copy_table_data(from: &str, to: &str, t_name: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Updates the data for a node by copying table data from a source replicator.
+/// This function copies data for the specified node and its replicators from the source replicator. 
+/// It updates tables related to flight status for both the node and its replicators.
 pub fn update_node_data(node_id: &str, src_rep: &str) -> io::Result<()> {
     copy_table_data(src_rep, node_id, &format!("estadoVuelosOrigen{}", node_id))?;
     copy_table_data(src_rep, node_id, &format!("estadoVuelosDestino{}", node_id))?;

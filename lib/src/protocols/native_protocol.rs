@@ -4,15 +4,12 @@
 //!
 const VERSION: u8 = 0x03;
 const HEADER_SIZE: usize = 9;
-
 use std::{
     borrow::Cow,
     io::{self, Read},
     sync::Arc,
 };
-
 use crate::account::Account;
-
 /// Enum that contains the Opcode in binary format
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum OpCode {
@@ -113,14 +110,18 @@ impl Frame {
     }
 }
 
+/// Handles authentication for a given set of accounts.
+/// This function checks whether the provided `accounts` option is `None`.
 pub fn handle_authentication(accounts: &Option<Arc<Vec<Account>>>) -> Frame {
     if accounts.is_none() {
         return handle_startup();
     }
-    println!("A client is trying to connect, authentication is required");
     Frame::new(OpCode::Authenticate, Vec::new())
 }
 
+/// Verifies user authentication by checking provided credentials against stored accounts.
+/// This function accepts an optional reference to a list of accounts and a byte array representing the 
+/// user's credentials.
 pub fn verify_autentication(accounts: &Option<Arc<Vec<Account>>>, body: &[u8]) -> Frame {
     if let Some(accounts) = accounts {
         let user_password: Cow<'_, str> = String::from_utf8_lossy(body);
@@ -133,12 +134,10 @@ pub fn verify_autentication(accounts: &Option<Arc<Vec<Account>>>, body: &[u8]) -
         for account in accounts.as_ref() {
             if account.matches(&user, &password) {
                 println!("User {} valid", user);
-
                 return Frame::new(OpCode::AuthSuccess, Vec::new());
             }
         }
     }
-
     handle_error("User invalid")
 }
 

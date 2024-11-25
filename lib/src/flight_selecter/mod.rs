@@ -63,6 +63,7 @@ impl FlightSelecter {
         }
     }
 
+    /// Initiates continuous monitoring of flights by sending periodic queries. Part of tracking system.
     pub fn start_periodic_queries(&self) {
         let flights_reader = Arc::clone(&self.flights_reader);
         let thread_pool = Arc::clone(&self.thread_pool);
@@ -85,6 +86,7 @@ impl FlightSelecter {
         });
     }
 
+    /// Resets the flight reader to the beginning of the file. Used for cyclic reading.
     pub fn reset_file_position(&self) -> io::Result<()> {
         self.flights_reader
             .lock()
@@ -94,6 +96,7 @@ impl FlightSelecter {
     }
 }
 
+/// Creates and starts a FlightSelecter instance to monitor flight tracking data.
 pub fn start_flight_queries() -> io::Result<()> {
     let selecter = FlightSelecter::new(4)?;
     selecter.start_periodic_queries();

@@ -1,6 +1,11 @@
 use std::{fmt::Display, fs, io, str::Lines};
 
+
 #[derive(Debug)]
+/// Represents errors that can occur during deserialization.
+/// # Variants
+/// * `InvalidData` - Indicates that the data is not in a valid format.
+/// * `MissingField` - Indicates that a required field is missing.
 pub enum DeserializationError {
     InvalidData,
     MissingField,
@@ -15,9 +20,12 @@ impl Display for DeserializationError {
     }
 }
 
+/// A trait for types that can be serialized and deserialized.
+/// Methods
+/// `serialize` - Converts the object into a vector of bytes.
+/// `deserialize` - Converts a slice of bytes back into an object, returning a `DeserializationError` if failed.
 pub trait Serializable {
     fn serialize(&self) -> Vec<u8>;
-
     fn deserialize(data: &[u8]) -> Result<Self, DeserializationError>
     where
         Self: Sized;
@@ -62,7 +70,6 @@ impl<T: Serializable> Serializable for Vec<T> {
             }
             let bytes: &[u8] = line.as_bytes();
             let element: T = T::deserialize(bytes)?;
-
             result.push(element);
         }
 

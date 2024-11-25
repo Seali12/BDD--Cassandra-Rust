@@ -3,6 +3,7 @@ pub enum ConsistencyLevel {
     Weak,
 }
 
+/// Determines the consistency level for a table: Strong for estadoVuelos, Weak for seguimientoVuelos.
 pub fn get_consistency_level(table_name: &str) -> ConsistencyLevel {
     if table_name.contains("estadoVuelos") {
         ConsistencyLevel::Strong

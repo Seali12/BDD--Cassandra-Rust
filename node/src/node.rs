@@ -271,7 +271,7 @@ impl Node {
                             let error_message = String::from_utf8_lossy(&body);
                             println!("Error executing query {}: {}", index + 1, error_message);
                         }
-                        _ => println!("Unexpected response from query {} execution", index + 1),
+                        _ => println!(""),
                     }
                 }
                 Err(e) => println!("Error reading line {}: {}", index + 1, e),
@@ -287,7 +287,8 @@ impl Node {
             .map_or(true, |connections| connections.len() < 2)
     }
 
-    /// Load file with the accounts available
+    /// Loads accounts from the specified file and 
+    /// stores them in the `accounts` field as a shared reference.
     pub fn load_accounts(&mut self, path_accounts_file: String) -> io::Result<()> {
         let accounts: Vec<Account> = Account::load(&path_accounts_file)?;
         self.accounts = Some(Arc::new(accounts));
@@ -547,6 +548,10 @@ impl Node {
     }
 
     // ************************************************** EJECUCION Y MENEJO DE QUERYS *****************************************************************************************
+    
+    /// Process client queries (SELECT, INSERT, CREATE TABLE, DELETE, UPDATE) and executes them 
+    /// with permission checking and read repairs for SELECT operations.
+    /// Returns a Frame with the query result or error message
     pub fn handle_client_query(
         body: &[u8],
         rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,

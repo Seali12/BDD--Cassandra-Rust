@@ -496,13 +496,9 @@ pub fn extract_values_from_condition(condition: &str) -> Vec<String> {
             _ => {}
         }
     }
-    for value in &values {
-        println!("Extracted value from condition: {}", value);
-    }
-
     values
 }
-//takes a string representing CSV data and splits it into
+/// Takes a string representing CSV data and splits it into
 /// headers and rows. Each line is split by commas, and the last row is removed
 pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     let lines: Vec<&str> = data.split('\n').collect();
@@ -517,7 +513,7 @@ pub fn parse_data(data: &str) -> (Vec<&str>, Vec<Vec<&str>>) {
     (headers, rows)
 }
 
-/// extracts the table name from a query, retrieves its partition keys
+/// Extracts the table name from a query, retrieves its partition keys
 /// from metadata, and extracts the corresponding values based on the columns in the query
 pub fn extract_values_insert(query: &str, table_type: i32) -> GenericResult<String> {
     let table_name = extract_table_name(query).ok_or_else(|| {
@@ -533,14 +529,7 @@ pub fn extract_values_insert(query: &str, table_type: i32) -> GenericResult<Stri
     let columns = extract_columns_from_query(query).ok_or_else(|| {
         Box::new(ErrorCql::InvalidSyntax) as Box<dyn std::error::Error + Send + Sync>
     })?;
-
-    println!("COLUMN VALUES: {:?}", columns);
-
     let column_value_map: HashMap<String, String> = columns.into_iter().zip(values).collect();
-
-    println!("COLUMN_MAP VALUES: {:?}", column_value_map);
-
-    println!("PARTITTION KEY: {:?}", partition_keys);
     let partition_values: Vec<String> = partition_keys
         .iter()
         .map(|key| {
@@ -553,6 +542,7 @@ pub fn extract_values_insert(query: &str, table_type: i32) -> GenericResult<Stri
     Ok(partition_values.join("/"))
 }
 
+/// Extracts table name from query, supporting INSERT, SELECT, and UPDATE statements.
 pub fn extract_table_name(query: &str) -> Option<String> {
     let upper_query = query.to_uppercase();
 
@@ -592,6 +582,7 @@ pub fn extract_table_name(query: &str) -> Option<String> {
     None
 }
 
+/// Reads partition keys from table metadata file based on table type (origin/destiny/flight_number).
 pub fn read_partition_keys(table_name: &str, table_type: i32) -> GenericResult<Vec<String>> {
     let metadata_path = if table_type == 0 {
         Path::new("tablas")
@@ -638,6 +629,8 @@ fn extract_values_from_query(query: &str) -> Option<Vec<String>> {
     None
 }
 
+/// Extracts values from INSERT query for specified columns, maintaining column order
+/// and handling quoted strings.
 pub fn parse_values_from_insert(query: &str, columns: &[&str]) -> Vec<String> {
     let mut values = Vec::new();
     if let Some(values_start) = query.find("VALUES") {
@@ -688,6 +681,7 @@ fn extract_columns_from_query(query: &str) -> Option<Vec<String>> {
     )
 }
 
+/// Returns unique combinations of column value and date from CSV data for tracking flight changes.
 pub fn extract_unique_column_values(
     csv_data: &str,
     column_name: &str,
@@ -726,6 +720,7 @@ pub fn extract_unique_column_values(
     unique_values
 }
 
+/// Converts DELETE or UPDATE queries into equivalent SELECT queries for data retrieval.
 pub fn query_to_select(query: &str) -> String {
     let trimmed_query = query.trim_start().to_uppercase();
     if trimmed_query.starts_with("DELETE") {
@@ -750,6 +745,7 @@ pub fn query_to_select(query: &str) -> String {
     query.to_string()
 }
 
+/// Removes protocol headers and null characters from flight data records.
 pub fn clear_data(input: &str) -> String {
     let start = input
         .find("flight_number,status,origin,destiny,date,last_updated")
@@ -762,6 +758,7 @@ pub fn clear_data(input: &str) -> String {
     result
 }
 
+/// Extracts and assigns table type from message parts in replication and query messages.
 pub fn read_table_type(message_type: &str, parts: &[&str], table_type: &mut i32) {
     if message_type == "REPLICATE" || message_type == "QUERY" {
         match parts.last() {
@@ -773,11 +770,14 @@ pub fn read_table_type(message_type: &str, parts: &[&str], table_type: &mut i32)
     }
 }
 
+/// Checks if a specific file exists given the folder path.
 pub fn file_exists_in_folder(folder_path: &str, file_name: &str) -> bool {
     let file_path = Path::new(folder_path).join(file_name);
     file_path.exists()
 }
 
+/// Separates CSV data into headers and records, skipping any protocol metadata.
+/// Processed results are used for record reconciliation.
 pub fn parse_header_and_data(
     primary_data: &str,
 ) -> io::Result<(Vec<&str>, HashMap<String, Record>)> {

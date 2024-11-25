@@ -334,17 +334,10 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
                          let current_record = String::new();
                          let mut records: Vec<String> = Vec::new();
                          let chars: Vec<char> = fila_leida.chars().collect();
-                         println!("respuesta comppleta a enviar a la UI: {}", fila_leida);
                          clean_response(chars, current_record, &mut records);
-                        println!("RECORD A ENVIAR: {:?}", records);
-                        println!("lend RECORD A ENVIAR: {}", records.len());
-
-                         // Enviar cada registro
                          for record in records {
-                            println!("enviado a la UI: {}", record);
                             let record_encrypted = encrypt_message(&record);
                              if !record.trim().is_empty() {
-                                 //println!("Sending to UI: {}", record);
                                  stream.write_all(&record_encrypted)?;
                                  stream.write_all(b"\n")?;
                                  stream.flush()?;
@@ -651,7 +644,6 @@ fn send_query(
     user: &Option<String>,
     password: &Option<String>,
 ) -> io::Result<()> {
-    println!("SENT QUERY: {}", query);
     let mut body: Vec<u8> = Vec::new();
     body.extend_from_slice(&(query.len() as i32).to_be_bytes());
     body.extend_from_slice(query.as_bytes());

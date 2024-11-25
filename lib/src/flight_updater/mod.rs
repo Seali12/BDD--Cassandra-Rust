@@ -8,12 +8,14 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+/// Manages flight tracking updates using a thread pool and file reader for concurrent processing.
 pub struct FlightUpdater {
     thread_pool: Arc<ThreadPool>,
     flights_reader: Arc<Mutex<BufReader<File>>>,
 }
 
 impl FlightUpdater {
+    /// Creates new instance with specified thread pool size for update processing.
     pub fn new(pool_size: usize) -> io::Result<Self> {
         let flights_path = PathBuf::from("../files/seguimientoVuelos.txt");
         if !flights_path.exists() {
@@ -66,6 +68,7 @@ impl FlightUpdater {
         Ok(Some(line.trim().to_string()))
     }
 
+    /// Starts continuous flight position updates by generating random coordinates and sending updates.
     pub fn start_periodic_updates(&self) {
         let flights_reader = Arc::clone(&self.flights_reader);
         let thread_pool = Arc::clone(&self.thread_pool); // Clonar el Arc del thread_pool
@@ -89,7 +92,8 @@ impl FlightUpdater {
             }
         });
     }
-    //Reinicio lectura
+
+    /// Resets file reader to beginning. Used to restart reading flight data.
     pub fn reset_file_positions(&self) -> io::Result<()> {
         self.flights_reader
             .lock()
@@ -99,6 +103,7 @@ impl FlightUpdater {
     }
 }
 
+/// Creates and starts a FlightUpdater instance to maintain flight positions.
 pub fn start_flight_updates() -> io::Result<()> {
     let updater = FlightUpdater::new(4)?;
     updater.start_periodic_updates();

@@ -1,12 +1,18 @@
 use std::collections::HashMap;
 use std::io::{self, Error, ErrorKind};
 
+/// Represents a record containing a set of values and the timestamp of its last update.
+/// This structure is used to store values associated with a record and the timestamp when the record was last updated.
 #[derive(Debug, Clone)]
 pub struct Record {
     pub values: Vec<String>,
     pub last_updated: u64,
 }
 
+/// Parses the input data string and loads records into a provided HashMap.
+/// This function processes a CSV-like data input, cleans it up, and extracts relevant records into a HashMap. The function
+/// looks for a column named `QUERY_RESULT` to start extracting headers and 
+/// then processes the remaining data to identify key columns and timestamps. 
 pub fn parse_records(data: &str, records: &mut HashMap<String, Record>) -> io::Result<()> {
     let lines: Vec<&str> = data.lines().collect();
     if lines.is_empty() {

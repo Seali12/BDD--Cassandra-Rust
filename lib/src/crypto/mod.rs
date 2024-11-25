@@ -12,6 +12,7 @@ fn get_fixed_key() -> [u8; 16] {
     key_bytes
 }
 
+/// Encrypts a message using AES-128 block cipher with fixed key and padding.
 pub fn encrypt_message(message: &str) -> Vec<u8> {
     let key = get_fixed_key(); // Generar la clave fija
     let cipher = Aes128::new(GenericArray::from_slice(&key));
@@ -30,6 +31,7 @@ pub fn encrypt_message(message: &str) -> Vec<u8> {
     encrypted_message
 }
 
+/// Decrypts AES-128 encrypted data and removes padding to recover original message.
 pub fn decrypt_message(encrypted_data: &[u8]) -> String {
     let key = get_fixed_key(); // Generar la clave fija
     let cipher = Aes128::new(GenericArray::from_slice(&key));
@@ -70,6 +72,7 @@ fn hex_to_bytes(hex: &str) -> io::Result<Vec<u8>> {
     Ok(bytes)
 }
 
+/// Converts a Frame structure to string format for transmission.
 pub fn frame_to_string(frame: &Frame) -> String {
     format!(
         "FRAME|{}|{}|{}|{:?}|{}|{}",
@@ -82,6 +85,7 @@ pub fn frame_to_string(frame: &Frame) -> String {
     )
 }
 
+/// Parses a string representation back into a Frame structure. Used in protocol communication.
 pub fn string_to_frame(frame_str: &str) -> io::Result<Frame> {
     let parts: Vec<&str> = frame_str.split('|').collect();
     if parts.len() != 7 || parts[0] != "FRAME" {
@@ -130,6 +134,7 @@ fn frame_parts(parts: Vec<&str>) -> Result<FrameParts, Error> {
     Ok((version, flags, stream, opcode, length, body))
 }
 
+/// Converts frame to string, encrypts it and sends through TCP stream. Used for secure communication.
 pub fn send_encrypted_data(frame: Frame, stream: &mut TcpStream) -> Result<(), Error> {
     let frame_str = frame_to_string(&frame);
     let encrypted_data = encrypt_message(&frame_str);

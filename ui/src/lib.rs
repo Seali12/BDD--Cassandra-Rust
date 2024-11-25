@@ -274,7 +274,6 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
 }
 
 fn update_status(query: String) {
-    println!("SE ENVIO LA QUERY {}", query);
     if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
         let encrypted_query = encrypt_message(query.as_str());
 
@@ -513,7 +512,6 @@ fn start_listening_client(state: Arc<Mutex<State>>) -> io::Result<JoinHandle<()>
 fn parse_response_and_add_plane(parts: Vec<&str>, state: &Arc<Mutex<State>>) {
     if parts.len() == 6 {
         let plane_name = parts[0];
-        println!("AVION QUE PROCESOS {}", plane_name);
         let status_plane: &str = parts[1].trim();
         let airport_origin_name = parts[2].trim();
         let airport_destiny_name = parts[3].trim();

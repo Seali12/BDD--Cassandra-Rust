@@ -29,7 +29,6 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 use std::{fs, io::BufRead};
-
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
@@ -126,6 +125,9 @@ pub fn replace_neighbors(
     }
 }
 
+/// Executes a query for a specific node and sends the result or error back through the stream.
+/// This function parses and executes the given query, formats the response or error, 
+/// encrypts it, and writes it to the provided `TcpStream`.
 pub fn execute_node_query(
     query: &str,
     node_id: &String,
@@ -162,6 +164,11 @@ pub fn execute_node_query(
     Ok(())
 }
 
+
+/// Modifies a query to include the table type based on the presence of specific keys in its definition.
+/// This function checks if the query contains a `PRIMARY KEY` definition. If found, it determines 
+/// whether the key refers to "origin", "destiny", or another key, and updates the `modified_query` string 
+/// with the appropriate table type identifier.
 pub fn choose_table_type(query: &str, modified_query: &mut String, id: &String) {
     if let Some(pk) = query.find("PRIMARY KEY") {
         if let Some(pk_end) = query[pk..].find(')') {
@@ -177,6 +184,10 @@ pub fn choose_table_type(query: &str, modified_query: &mut String, id: &String) 
     }
 }
 
+/// Writes a value extracted from a query to a specified file if certain conditions are met.
+/// This function extracts a value from the query based on a given column name, validates the value, 
+/// and appends it to the file specified by `file_name`. If the file does not exist or the value 
+/// fails validation, the function returns an error.
 pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> GenericResult<()> {
     let value = match extract_value_from_query(query, column_name) {
         Some(v) => v,
@@ -187,16 +198,18 @@ pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> Generic
         return Ok(());
     }
     let file_path = PathBuf::from("../files").join(file_name);
-
     if !file_path.exists() {
         return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
     }
-
     let mut file = OpenOptions::new().append(true).open(file_path)?;
     writeln!(file, "{}", value)?;
     Ok(())
 }
 
+/// Checks if a specific value exists in the content of a file.
+/// This function reads the content of the file at the specified `file_path` and checks if the `value` 
+/// exists as a line. If the file name contains "Vuelos" and the value exists, it returns an error 
+/// indicating a duplicate flight. Otherwise, it indicates success.
 pub fn check_if_flight_exist(
     file_path: &PathBuf,
     value: &String,
@@ -214,6 +227,10 @@ pub fn check_if_flight_exist(
     Ok(())
 }
 
+
+/// This function parses the `VALUES` section of a query to retrieve the value corresponding to the 
+/// specified `column_name`. If the column is not present in the query, it returns `None` or an empty 
+/// string depending on the conditions.
 pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String> {
     let values_start = query.find("VALUES")?;
     let values_content = &query[values_start..];
@@ -268,6 +285,9 @@ fn load_values(
     }
 }
 
+/// This function determines the type of primary key (`origin`, `destiny`, or neither) associated with 
+/// the query and invokes the provided callback function with the appropriate parameters. 
+/// It returns a `Frame` indicating the result of the operation.
 pub fn execute_pk_query<F>(
     query: &str,
     rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
@@ -305,6 +325,8 @@ where
     Ok(frame)
 }
 
+/// This function processes a query message received from a node, reconstructs the query string, 
+/// and calls `execute_node_query` to execute it. If the message format is invalid, an error response is sent back.
 pub fn handle_query(
     parts: Vec<&str>,
     node_id: &String,
@@ -325,7 +347,8 @@ pub fn handle_query(
     Ok(())
 }
 
-//para cuando toca insertar en el mismo nodo que recibe el insert, no pide el dato a otro nodo ya que es si mismo
+/// Processes and executes a query on the local node, returning both a Frame response and formatted result string.
+/// Used when query should be handled by current node rather than forwarding.
 pub fn handle_query_locally(
     query: &str,
     result_body: &mut Vec<u8>,
@@ -354,6 +377,7 @@ pub fn handle_query_locally(
     }
 }
 
+/// Writes ALIVE in the log file if the node revives.
 pub fn log_node_alive(id: &String) -> io::Result<()> {
     let line = format!("{}=ALIVE", id);
     let log_path = PathBuf::from("../node/log.txt");
@@ -367,10 +391,11 @@ pub fn log_node_alive(id: &String) -> io::Result<()> {
     Ok(())
 }
 
-pub fn check_replicators_state(id: &str, rep: &Vec<String>) -> io::Result<Option<String>> {
+/// Determines most actualized replicator by checking node states in log.
+/// Returns seed node if available, otherwise finds most recently alive replicator.
+pub fn check_replicators_state(_id: &str, rep: &Vec<String>) -> io::Result<Option<String>> {
     if rep.contains(&"1".to_string()) {
         // como el semilla nunca muere es el mas actualizado siempre
-        println!("Using seed node (1) as replicator for node {}", id);
         return Ok(Some("1".to_string()));
     }
     let mut a_rep = Vec::new();
@@ -386,13 +411,11 @@ pub fn check_replicators_state(id: &str, rep: &Vec<String>) -> io::Result<Option
     check_state(lines, rep, &mut f_alive, curr_st, &mut a_rep, &mut l_rep);
     if !a_rep.is_empty() {
         a_rep.sort_by_key(|r| f_alive.get(r).unwrap_or(&usize::MAX));
-        println!("Found longest-living replicator: {}", a_rep[0]);
         Ok(Some(a_rep[0].clone()))
     } else if l_rep.is_some() {
         println!("Using last dead replicator: {}", l_rep.as_ref().unwrap());
         Ok(l_rep)
     } else {
-        println!("No replicator state found for node {}", id);
         Ok(None)
     }
 }
@@ -438,6 +461,8 @@ fn check_state(
     }
 }
 
+/// Clears all .txt files in specified directory by emptying their contents.
+/// Used for database cleanup operations.
 pub fn clear_files(dir_path: &str) -> io::Result<()> {
     let directory = PathBuf::from(dir_path);
     if !directory.exists() {
@@ -469,6 +494,7 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Writes flight number information to corresponding table file when doing an insert operation.
 pub fn write_files_for_insert(query: &str) -> GenericResult<()> {
     write_to_file(
         query,
@@ -478,6 +504,8 @@ pub fn write_files_for_insert(query: &str) -> GenericResult<()> {
     Ok(())
 }
 
+/// Reads log file to determine the last recorded state (ALIVE/DEAD) of a node.
+/// Used in node failure detection.
 pub fn check_previous_state(node_id: &str) -> io::Result<bool> {
     let current_dir = env::current_dir()?;
     let log_path = current_dir.join("log.txt");
@@ -512,6 +540,8 @@ fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Processes values for hashing, combining pairs for origin/destiny queries or using individual 
+/// values otherwise. Prepares values for node assignment.
 pub fn values_to_hash(values: &[String], query: &str, combined_values: &mut Vec<String>) {
     for pair in values.chunks(2) {
         if (query.contains("origin") || query.contains("destiny")) && pair.len() == 2 {
@@ -525,6 +555,8 @@ pub fn values_to_hash(values: &[String], query: &str, combined_values: &mut Vec<
     }
 }
 
+/// Checks if a table has primary keys for origin, destiny, or both by examining metadata files.
+/// Returns a tuple of booleans indicating existence of each key type.
 pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), Result<Frame, Error>> {
     let mut pk_origin = false;
     let mut pk_destiny = false;
@@ -545,6 +577,8 @@ pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), Result<Frame
     Ok((pk_origin, pk_destiny))
 }
 
+/// Parses and validates raw query data from client, extracts query string, table type, 
+/// and user permissions. Handles authentication information if provided.
 pub fn parse_client_query(
     body: &[u8],
     accounts: Option<Arc<Vec<Account>>>,
@@ -596,6 +630,8 @@ fn permission_from_user_pass(
     permissions
 }
 
+/// Updates node state (ALIVE/DEAD) if changed from last check and records it in the log file.
+/// Used for node monitoring in gossip protocol.
 pub fn check_last_state(
     is_alive: bool,
     last_state: bool,
@@ -625,6 +661,7 @@ pub fn check_value_to_hash(combined_values: &mut Vec<String>) {
     combined_values.retain(|value| value.contains('/') == has_slash);
 }
 
+/// Returns the list of replicator node IDs for a given node. Used in replication process.
 pub fn get_replicator_ids(
     rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     id: usize,
@@ -636,6 +673,8 @@ pub fn get_replicator_ids(
     Ok(rep_map.get(&id.to_string()).cloned())
 }
 
+/// Returns a HashMap containing the most recent record for each flight number
+/// based on the last_updated timestamp. Used for data synchronization.
 pub fn find_latest_records_by_flight(
     records: &HashMap<String, Record>,
 ) -> HashMap<String, &Record> {
@@ -655,6 +694,8 @@ pub fn find_latest_records_by_flight(
     latest_by_flight
 }
 
+/// Groups records from primary data based on hash values. Records are organized by nodes 
+/// that should contain them according to their hashing value. Used for read repair process.
 pub fn group_records_by_hash(
     primary_data: &str,
     values: &[String],

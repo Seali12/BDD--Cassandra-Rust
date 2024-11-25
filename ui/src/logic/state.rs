@@ -234,7 +234,7 @@ impl State {
         }
 
         if let Some(plane) = self.planes.iter_mut().find(|p| p.name == plane_number) {
-            println!("moviendo avion: {}", plane_number);
+            println!("Moving Plane: {}", plane_number);
             update_plane(plane);
         }
     }
@@ -245,8 +245,8 @@ impl State {
                     plane.change_status(status.to_string());
                     let info = plane.information.clone();
                     let new_info = info.replace(
-                        &format!("status: {}", plane.return_last_status()),
-                        &format!("status: {}", status),
+                        &format!("Status: {}", plane.return_last_status()),
+                        &format!("Status: {}", status),
                     );
                     plane.information = new_info;
                 }
@@ -259,8 +259,8 @@ impl State {
                     plane.change_status(status.to_string());
                     let info = plane.information.clone();
                     let new_info = info.replace(
-                        &format!("status: {}", plane.return_last_status()),
-                        &format!("status: {}", status),
+                        &format!("Status: {}", plane.return_last_status()),
+                        &format!("Status: {}", status),
                     );
                     plane.information = new_info;
                 }
@@ -270,8 +270,8 @@ impl State {
             plane.change_status(status.to_string());
             let info = plane.information.clone();
             let new_info = info.replace(
-                &format!("status: {}", plane.return_last_status()),
-                &format!("status: {}", status),
+                &format!("Status: {}", plane.return_last_status()),
+                &format!("Status: {}", status),
             );
             plane.information = new_info;
         }

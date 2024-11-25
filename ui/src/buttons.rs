@@ -61,7 +61,6 @@ pub fn insert_date(ui: &mut Ui, open_popup: &mut bool, my_string: &mut String) {
                 });
                 ui.horizontal(|ui| {
                     if ui.button("Save").clicked() {
-                        println!("FECHA GUARDADA: {}", my_string);
                         *open_popup = false;
                     }
                     if ui.button("Cancel").clicked() {

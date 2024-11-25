@@ -4,6 +4,9 @@ use std::thread;
 // Define a `Job` type as a trait object that is safe to share across threads
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
+/// A simple thread pool implementation to manage and execute tasks concurrently.
+/// The `ThreadPool` struct manages a pool of worker threads that can execute jobs sent through 
+/// a channel. It consists of a vector of `Worker` instances and an optional sender to dispatch jobs.
 pub struct ThreadPool {
     workers: Vec<Worker>,
     sender: Option<mpsc::Sender<Job>>,
@@ -11,9 +14,7 @@ pub struct ThreadPool {
 
 impl ThreadPool {
     /// Creates a new `ThreadPool` with a specified number of threads.
-    ///
     /// # Panics
-    ///
     /// Panics if `size` is zero.
     pub fn new(size: usize) -> ThreadPool {
         assert!(size > 0);
@@ -48,7 +49,6 @@ impl Drop for ThreadPool {
     fn drop(&mut self) {
         // Close the sender to signal the workers to stop.
         drop(self.sender.take());
-
         // Join each worker thread to ensure they complete execution.
         for worker in &mut self.workers {
             if let Some(thread) = worker.thread.take() {
