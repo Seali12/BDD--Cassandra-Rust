@@ -1,1 +1,5 @@
 flight_number,status,origin,destiny,date,last_updated
+DD404,flying,Dublin,Paris,2024-10-28,1732567734582963200
+FF606,delayed,Frankfurt,Sydney,2024-10-28,1732567735384069700
+SS119,landed,Gran Canaria,Seoul,2024-10-28,1732567740591074100
+ZZ823,landed,Zurich,San Francisco,2024-10-28,1732567742994483700

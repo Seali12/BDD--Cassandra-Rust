@@ -4,6 +4,7 @@ pub mod consistency;
 pub mod crypto;
 pub mod csv;
 pub mod flight_updater;
+pub mod flight_selecter;
 pub mod hash;
 pub mod permissions;
 pub mod record;

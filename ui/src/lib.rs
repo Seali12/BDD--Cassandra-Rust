@@ -9,7 +9,7 @@ mod provide_carto;
 use std::{
     collections::HashMap, fs::File, io::{self, BufRead, BufReader, Read}, net::{TcpListener, TcpStream}, sync::{mpsc::Receiver, Arc, Mutex}, thread::{self, JoinHandle}, time::Duration
 };
-use lib::crypto::{decrypt_message, encrypt_message};
+use lib::{crypto::{decrypt_message, encrypt_message}, flight_selecter::start_flight_queries};
 
 use crate::plugins::ClickWatcher;
 use airport::Airport;
@@ -426,78 +426,18 @@ fn list_airports_destiny(ui: &mut Ui, airports: &[Airport], application: &mut Ap
         list_planes_of_airport(ui, &selected_airport.planes, application);
     }
 }
-// fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
-//     let pool = ThreadPool::new(5);
-//     Ok(thread::spawn(move || {
-//         loop {
-//             match File::open("../files/seguimientoVuelos.txt") {
-//                 Ok(file) => {
-//                     let reader = BufReader::new(file);
-//                     let lines: Vec<String> = reader.lines()
-//                         .map_while(Result::ok)
-//                         .collect();
-//                     // Procesar queries en paralelo
-//                     for line in lines {
-//                         pool.execute(move || {
-//                             let query = format!(
-//                                 "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'", 
-//                                 line
-//                             );
-//                             if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
-//                                 let encrypted_query = encrypt_message(query.as_str());
 
-//                                 //let query_with_newline = format!("{}\n", query);
-//                                 if let Err(e) = stream.write_all(&encrypted_query) {
-//                                     eprintln!("Error sending query: {}", e);
-//                                 }
-//                                 if let Err(e) = stream.flush() {
-//                                     eprintln!("Error flushing stream: {}", e);
-//                                 }
-//                             }
-//                         });
-//                         //ver tema del tiempo, tiene que estar a la par 
-//                         //del thread pool, si lo pongo en 1 segundo lo hace secuencial
-//                         //thread::sleep(Duration::from_secs(1));
-//                     }
-//                 }
-//                 Err(e) => eprintln!("Error leyendo archivo: {}", e),
-//             }
-           
-//             thread::sleep(Duration::from_secs(2));
-//         }
-//     }))
-// }
 fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
-    Ok(thread::spawn(move || loop {
-        let file = File::open("../files/seguimientoVuelos.txt")
-            .unwrap_or_else(|_| panic!("Error opening file seguimientos vuelos"));
-        let reader = BufReader::new(file);
-
-        for line in reader.lines() {
-            let line = line.expect("failed to read the line");
-            let query = format!(
-                "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'",
-                line
-            );
-
-            if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
-                let encrypted_query = encrypt_message(query.as_str());
-
-                if let Err(e) = stream.write_all(&encrypted_query) {
-                    eprintln!("Error sending query: {}", e);
-                }
-                if let Err(e) = stream.flush() {
-                    eprintln!("Error flushing stream: {}", e);
-                }
-            }
+    Ok(thread::spawn(move || {
+        if let Err(e) = start_flight_queries() {
+            eprintln!("Error starting flight queries: {}", e);
+        }
+        loop {
             thread::sleep(Duration::from_secs(1));
         }
-
-        thread::sleep(Duration::from_millis(100));
     }))
 }
-//DELETE * FROM estadoVuelos 
-//DELETE FROM seguimientoVuelos WHERE flight_number = 'BB202';
+
 
 fn split_merged_records(message: &str) -> Vec<String> {
     //  dividir por saltos de linea para separar registros

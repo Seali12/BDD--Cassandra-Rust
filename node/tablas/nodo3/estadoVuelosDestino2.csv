@@ -1,1 +1,5 @@
 flight_number,status,origin,destiny,date,last_updated
+JJ110,delayed,Jakarta,Cairo,2024-10-28,1732567717279498000
+KK211,on time,Kyoto,Moscow,2024-10-28,1732567717286781100
+VV422,on time,Vancouver,Vienna,2024-10-28,1732567717374275200
+Nacho,Fliying,Brasil,Geneva,2024-10-31,1732567809908394700
