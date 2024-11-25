@@ -21,7 +21,6 @@ use plane::Plane;
 use provide_carto::CartoMap;
 use std::io::Write;
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
-
 pub enum List {
     Airports,
     AirportsDestiny,
@@ -302,20 +301,23 @@ fn list_planes_of_airport(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplica
             .show(ui.ctx(), |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for plane in planes {
-                        let name = format!("{}: {}", plane.icon, plane.name);
+                        if plane.get_date() == aplication.airport_date{
+                            let name = format!("{}: {}", plane.icon, plane.name);
+    
+                            ui.scope(|ui| {
+                                ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
+                                    Color32::TRANSPARENT;
+                                if ui
+                                    .add_sized([350., 40.], |ui: &mut Ui| ui.button(name))
+                                    .clicked()
+                                {
+                                    aplication.memory_map.center_at(plane.position);
+                                    aplication.show_plane_info = Some(plane.information.clone());
+    
+                                }
+                            });
 
-                        ui.scope(|ui| {
-                            ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
-                                Color32::TRANSPARENT;
-                            if ui
-                                .add_sized([350., 40.], |ui: &mut Ui| ui.button(name))
-                                .clicked()
-                            {
-                                aplication.memory_map.center_at(plane.position);
-                                aplication.show_plane_info = Some(plane.information.clone());
-
-                            }
-                        });
+                        }
                     }
                 });
             });
@@ -507,8 +509,9 @@ fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
         }
     }))
 } 
-//DELETE * FROM estadoVuelos
-//DELETE * FROM seguimientoVuelos
+//DELETE * FROM estadoVuelos 
+//DELETE FROM seguimientoVuelos WHERE flight_number = 'BB202';
+
 fn split_merged_records(message: &str) -> Vec<String> {
     // 1. Primero dividir por saltos de línea para separar registros
     message.lines()
@@ -586,12 +589,14 @@ fn parse_response_and_add_plane(parts: Vec<&str>, state: &Arc<Mutex<State>>) {
         let status_plane: &str = parts[1].trim();
         let airport_origin_name = parts[2].trim();
         let airport_destiny_name = parts[3].trim();
+        let plane_date = parts[4].trim();
         if let Ok(mut state) = state.lock() {
             match state.add_plane_to_airport(
                 airport_origin_name,
                 airport_destiny_name,
                 plane_name,
                 status_plane,
+                plane_date,
             ) {
                 Ok(_) => println!("Avión {} agregado exitosamente al aeropuerto {} y en {}", 
                 plane_name, airport_origin_name,airport_destiny_name),

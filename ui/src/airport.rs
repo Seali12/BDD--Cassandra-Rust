@@ -1,4 +1,5 @@
 use walkers::{extras::Style, Position};
+
 use crate::plane::Plane;
 
 #[derive(Clone)]
@@ -25,12 +26,15 @@ impl Airport {
         longitude: f64,
         latitude: f64,
         status_plane: &str,
+        plane_date: &str,
     ) {
         let plane = Plane::new(
             longitude,
             latitude,
             plane_name.to_string(),
             status_plane.to_string(),
+            plane_date.to_string(),
+
         );
         self.planes.push(plane);
     }

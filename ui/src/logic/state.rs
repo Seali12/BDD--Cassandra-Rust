@@ -81,6 +81,7 @@ impl State {
         airport_name_destiny: &str,
         plane_name: &str,
         status_plane: &str,
+        plane_date: &str,
     ) -> Result<(), String> {
         // se genra una sola vez
         let longitude = rand::random::<f64>() * 180.0 - 90.0;
@@ -93,6 +94,7 @@ impl State {
             latitude,
             status_plane,
             airport_name_destiny,
+            plane_date,
         )?;
 
         if !self.planes.iter().any(|p| p.name == plane_name) {
@@ -103,6 +105,7 @@ impl State {
                 style: Style::default(),
                 status: status_plane.to_string(),
                 information: "".to_string(),
+                date_plane: plane_date.to_string(),
             };
             self.planes.push(new_plane);
         }
@@ -118,6 +121,7 @@ impl State {
         latitude: f64,
         status_plane: &str,
         airport_name_destiny: &str,
+        plane_date: &str,
     ) -> Result<(), String> {
         let airport_index = self
             .airports
@@ -131,7 +135,7 @@ impl State {
                 plane_name, airport_name
             ));
         }
-        airport.add_new_plane_with_position(plane_name, longitude, latitude, status_plane);
+        airport.add_new_plane_with_position(plane_name, longitude, latitude, status_plane, plane_date);
         let airport_index = self
             .airports_destiny
             .iter()
@@ -144,7 +148,7 @@ impl State {
                 plane_name, airport_name_destiny
             ));
         }
-        airport.add_new_plane_with_position(plane_name, longitude, latitude, status_plane);
+        airport.add_new_plane_with_position(plane_name, longitude, latitude, status_plane,plane_date);
         Ok(())
     }
 
