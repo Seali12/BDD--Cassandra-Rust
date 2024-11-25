@@ -6,14 +6,24 @@ pub struct Plane {
     pub name: String,
     pub icon: String,
     pub style: Style,
+    pub status: String,
+    pub information: String,
 }
 impl Plane {
-    pub fn new(longitude: f64, latitude: f64, name: String) -> Self {
+    pub fn new(longitude: f64, latitude: f64, name: String, status: String) -> Self {
         Self {
             position: Position::from_lon_lat(longitude, latitude),
             name,
             icon: "✈️".to_string(),
             style: Style::default(),
+            status,
+            information: "".to_string(),
         }
+    }
+    pub fn change_status(&mut self, new_status: String) {
+        self.status = new_status;
+    }
+    pub fn return_last_status(&self) -> String {
+        self.status.clone()
     }
 }

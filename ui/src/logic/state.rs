@@ -1,129 +1,52 @@
-use crate::{airport::Airport, plane::Plane};
+use std::{
+    fs::File,
+    io::{BufRead, BufReader},
+};
+
+use crate::{airport::Airport, plane:: Plane};
 use walkers::{extras::Style, Position};
 
 #[derive(Clone)]
 pub struct State {
     pub airports: Vec<Airport>,
+    pub airports_destiny: Vec<Airport>,
     pub planes: Vec<Plane>,
-    pub connected: bool,
-    pub error_message: Option<String>,
 }
 
 impl State {
-    pub fn new() -> Self {
-        let airports = vec![
-            Airport {
-                position: Position::from_lat_lon(-34.8222, -58.5358),
-                name: String::from("Ezeiza"),
-                icon: '🏢',
-                style: Style::default(),
-                planes: vec![
-                    Plane {
-                        position: Position::from_lat_lon(-33.8688, -59.5000),
-                        name: String::from("AR1420"),
-                        icon: "✈️".chars().nth(0).unwrap().to_string(),
-                        style: Style::default(),
-                    },
-                    Plane {
-                        position: Position::from_lat_lon(27.9506, -15.5657),
-                        name: String::from("ZZ826"),
-                        icon: "✈️".chars().nth(0).unwrap().to_string(),
-                        style: Style::default(),
-                    },
-                ],
-            },
-            Airport {
-                position: Position::from_lat_lon(28.0445, -15.4177),
-                name: String::from("Gran Canaria"),
-                icon: '🏢',
-                style: Style::default(),
-                planes: vec![
-                    Plane {
-                        position: Position::from_lat_lon(-37.0000, -64.0000),
-                        name: String::from("LA7504"),
-                        icon: "✈️".chars().nth(0).unwrap().to_string(),
-                        style: Style::default(),
-                    },
-                    Plane {
-                        position: Position::from_lat_lon(-32.0000, -62.0000),
-                        name: String::from("AR1132"),
-                        icon: "✈️".chars().nth(0).unwrap().to_string(),
-                        style: Style::default(),
-                    },
-                    Plane {
-                        position: Position::from_lat_lon(-30.0000, -58.0000),
-                        name: String::from("SS119"),
-                        icon: "✈️".chars().nth(0).unwrap().to_string(),
-                        style: Style::default(),
-                    },
-                    Plane {
-                        position: Position::from_lat_lon(-34.0000, -70.0000),
-                        name: String::from("LA0530"),
-                        icon: "✈️".chars().nth(0).unwrap().to_string(),
-                        style: Style::default(),
-                    },
-                ],
-            },
-            Airport {
-                position: Position::from_lat_lon(-34.5589, -58.4159),
-                name: String::from("Jorge Newbery"),
-                icon: '🏢',
-                style: Style::default(),
-                planes: vec![Plane {
-                    position: Position::from_lat_lon(-27.0000, -59.0000),
-                    name: String::from("NN514"),
-                    icon: "✈️".chars().nth(0).unwrap().to_string(),
-                    style: Style::default(),
-                }],
-            },
-        ];
 
-        let planes = vec![
-            Plane {
-                position: Position::from_lat_lon(-33.8688, -59.5000),
-                name: String::from("AR1420"),
-                icon: "✈️".chars().nth(0).unwrap().to_string(),
-                style: Style::default(),
-            },
-            Plane {
-                position: Position::from_lat_lon(27.9506, -15.5657),
-                name: String::from("IB6845"),
-                icon: "✈️".chars().nth(0).unwrap().to_string(),
-                style: Style::default(),
-            },
-            Plane {
-                position: Position::from_lat_lon(-37.0000, -64.0000),
-                name: String::from("LA7504"),
-                icon: "✈️".chars().nth(0).unwrap().to_string(),
-                style: Style::default(),
-            },
-            Plane {
-                position: Position::from_lat_lon(-32.0000, -62.0000),
-                name: String::from("AR1132"),
-                icon: "✈️".chars().nth(0).unwrap().to_string(),
-                style: Style::default(),
-            },
-            Plane {
-                position: Position::from_lat_lon(-30.0000, -58.0000),
-                name: String::from("G32050"),
-                icon: "✈️".chars().nth(0).unwrap().to_string(),
-                style: Style::default(),
-            },
-            Plane {
-                position: Position::from_lat_lon(-34.0000, -70.0000),
-                name: String::from("LA0530"),
-                icon: "✈️".chars().nth(0).unwrap().to_string(),
-                style: Style::default(),
-            },
-            Plane {
-                position: Position::from_lat_lon(-27.0000, -59.0000),
-                name: String::from("AR2740"),
-                icon: "✈️".chars().nth(0).unwrap().to_string(),
-                style: Style::default(),
-            },
-        ];
+    fn read_airports_from_file(path: &str) -> Vec<Airport> {
+        let file = File::open(path).unwrap_or_else(|_| panic!("Error opening file: {}", path));
+        let reader = BufReader::new(file);
+        let mut airports = Vec::new();
 
-        Self { airports, planes, connected: false, error_message: None }
+        for line in reader.lines() {
+            let line = line.expect("failed to read the line");
+            let parts: Vec<&str> = line.split(',').collect();
+
+            if parts.len() == 3 {
+                if let (Ok(lat), Ok(lon)) = (parts[1].parse::<f64>(), parts[2].parse::<f64>()) {
+                    airports.push(Airport::new(lon, lat, parts[0].to_string()));
+                }
+            } else {
+                let longitude = rand::random::<f64>() * 180.0 - 90.0;
+                let latitude = rand::random::<f64>() * 360.0 - 180.0;
+                airports.push(Airport::new(longitude, latitude, line));
+            }
+        }
+        airports
+    }
+
+    pub fn new_airports_origin() -> Self {
+        let airports = Self::read_airports_from_file("src/logic/airports_news/airportOrigin.txt");
+        let airports_destiny =
+            Self::read_airports_from_file("src/logic/airports_news/airportDestiny.txt");
+
+        Self {
+            airports,
+            airports_destiny,
+            planes: Vec::new(),
+        }
     }
 
     pub fn add_airport(&mut self, airport: Airport) {
@@ -138,6 +61,9 @@ impl State {
         self.airports.clone()
     }
 
+    pub fn airports_destiny(&self) -> Vec<Airport> {
+        self.airports_destiny.clone()
+    }
     pub fn planes(&self) -> Vec<Plane> {
         self.planes.clone()
     }
@@ -149,10 +75,138 @@ impl State {
     pub fn plane(&self, id: String) -> Option<Plane> {
         self.planes.iter().find(|&p| p.name == id).cloned()
     }
+    pub fn add_plane_to_airport(
+        &mut self,
+        airport_name: &str,
+        airport_name_destiny: &str,
+        plane_name: &str,
+        status_plane: &str,
+    ) -> Result<(), String> {
+        // se genra una sola vez
+        let longitude = rand::random::<f64>() * 180.0 - 90.0;
+        let latitude = rand::random::<f64>() * 360.0 - 180.0;
+
+        self.add_plane_to_the_airports(
+            airport_name,
+            plane_name,
+            longitude,
+            latitude,
+            status_plane,
+            airport_name_destiny,
+        )?;
+
+        if !self.planes.iter().any(|p| p.name == plane_name) {
+            let new_plane = Plane {
+                position: Position::from_lon_lat(longitude, latitude),
+                name: plane_name.to_string(),
+                icon: "✈️".chars().nth(0).unwrap().to_string(),
+                style: Style::default(),
+                status: status_plane.to_string(),
+                information: "".to_string(),
+            };
+            self.planes.push(new_plane);
+        }
+
+        Ok(())
+    }
+
+    fn add_plane_to_the_airports(
+        &mut self,
+        airport_name: &str,
+        plane_name: &str,
+        longitude: f64,
+        latitude: f64,
+        status_plane: &str,
+        airport_name_destiny: &str,
+    ) -> Result<(), String> {
+        let airport_index = self
+            .airports
+            .iter()
+            .position(|a| a.name == airport_name)
+            .ok_or_else(|| format!("No se encontró el aeropuerto: {}", airport_name))?;
+        let airport = &mut self.airports[airport_index];
+        if airport.planes.iter().any(|p| p.name == plane_name) {
+            return Err(format!(
+                "El avión {} ya existe en el aeropuerto {}",
+                plane_name, airport_name
+            ));
+        }
+        airport.add_new_plane_with_position(plane_name, longitude, latitude, status_plane);
+        let airport_index = self
+            .airports_destiny
+            .iter()
+            .position(|a| a.name == airport_name_destiny)
+            .ok_or_else(|| format!("No se encontró el aeropuerto: {}", airport_name_destiny))?;
+        let airport = &mut self.airports_destiny[airport_index];
+        if airport.planes.iter().any(|p| p.name == plane_name) {
+            return Err(format!(
+                "El avión {} ya existe en el aeropuerto {}",
+                plane_name, airport_name_destiny
+            ));
+        }
+        airport.add_new_plane_with_position(plane_name, longitude, latitude, status_plane);
+        Ok(())
+    }
+
+    pub fn info_plane(&mut self, parts: Vec<&str>) {
+        let plane_number = parts[0];
+        let fuel = parts[1].trim();
+        let speed = parts[2].trim();
+        let coordenates: Vec<&str> = parts[3].split(":").collect();
+        let latitude = coordenates[0].trim().parse().expect("no se pudo parsear a f64");
+        let longitude = coordenates[1].trim().parse().expect("no se pudo parsear a f64");
+        let airport_origin = parts[4];
+        let airport_destiny = parts[5];
+        let date = parts[6];
+    
+        // funcion actualizar el avion
+        let update_plane = |plane: &mut Plane| {
+            plane.position = Position::from_lat_lon(latitude, longitude);
+            plane.information = format!("
+                Plane Number: {plane_number} 
+                status: {}
+                Fuel: {}   -  Speed: {} 
+                Origin: {} - Destiny: {} 
+                Date: {}
+                Position: {}, {}",
+                plane.status,fuel, speed, airport_origin, airport_destiny, date, longitude, latitude
+            );
+        };
+    
+        self.update_plane(airport_origin, plane_number, update_plane, airport_destiny);
+    }
+        
+    fn update_plane(&mut self, airport_origin: &str, plane_number: &str, update_plane: impl Fn(&mut Plane), airport_destiny: &str) {
+        if let Some(airport) = self.airports.iter_mut().find(|a| a.name.trim() == airport_origin.trim()) {
+            if let Some(plane) = airport.planes.iter_mut().find(|p| p.name == plane_number) {
+                update_plane(plane);
+            }
+        }
+            
+        if let Some(airport) = self.airports_destiny.iter_mut().find(|a| a.name.trim() == airport_destiny.trim()) {
+            if let Some(plane) = airport.planes.iter_mut().find(|p| p.name == plane_number) {
+                update_plane(plane);
+            }
+        }
+            
+        if let Some(plane) = self.planes.iter_mut().find(|p| p.name == plane_number) {
+            println!("moviendo avion: {}", plane_number);
+            update_plane(plane);
+        }
+            }
+    pub fn update_plane_status(&mut self , plane_number: &str, status: &str) {
+        self.airports.iter_mut().for_each(|airport| {
+            airport.planes.iter_mut().for_each(|plane| {
+                if plane.name == plane_number {
+                    plane.change_status(status.to_string());
+                }
+            });
+        });
+    }
 }
 
 impl Default for State {
     fn default() -> Self {
-        Self::new()
+        Self::new_airports_origin()
     }
 }

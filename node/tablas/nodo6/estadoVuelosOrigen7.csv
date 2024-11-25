@@ -1,1 +1,4 @@
 flight_number,status,origin,destiny,date,last_updated
+NN514,boarding,Jorge Newbery,Amsterdam,2024-10-28,1732501695116158600
+TT220,boarding,Tokyo,Los Angeles,2024-10-28,1732501664950321000
+WW523,flying,Warsaw,Ezeiza,2024-10-28,1732501666150714300

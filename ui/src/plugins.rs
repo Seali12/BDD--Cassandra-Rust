@@ -1,4 +1,4 @@
-use egui::{Color32, Painter, Response};
+use egui::{ Color32, Painter, Response};
 use walkers::{
     extras::{Place, Places, Style},
     Plugin, Position, Projector,
@@ -9,12 +9,11 @@ use crate::{airport::Airport, plane::Plane};
 pub fn show_planes(planes: &[Plane]) -> impl Plugin {
     let mut places: Vec<Place> = Vec::new();
 
-    let state: &str = "boarding";
-
     for plane in planes.iter() {
         places.push(Place {
             position: plane.position,
-            label: format!("Flight number: {}, state: {}", plane.name, state),
+            // label: format!("Flight number: {}, state: {}", plane.name, plane.return_last_status()),
+            label: format!("Flight number: {}", plane.name),
             symbol: "✈️".chars().next().unwrap(),
             style: Style::default(),
         });
@@ -37,6 +36,21 @@ pub fn show_airports(airports: &[Airport]) -> impl Plugin {
 
     Places::new(places)
 }
+pub fn show_airports_destiny(airports: &[Airport]) -> impl Plugin {
+    let mut places: Vec<Place> = Vec::new();
+
+    for airport in airports.iter() {
+        places.push(Place {
+            position: airport.position,
+            label: airport.name.clone(),
+            symbol: '🏢',
+            style: Style::default(),
+        });
+    }
+
+    Places::new(places)
+}
+
 #[derive(Default, Clone)]
 pub struct ClickWatcher {
     pub clicked_at: Option<Position>,

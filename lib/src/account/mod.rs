@@ -55,9 +55,9 @@ impl Serializable for Account {
 }
 
 pub fn add_user_and_password_if_existent(
-    user: Option<String>,
+    user: &Option<String>,
     body: &mut Vec<u8>,
-    password: Option<String>,
+    password: &Option<String>,
 ) {
     if let Some(user_query) = user {
         body.push(b'|');
