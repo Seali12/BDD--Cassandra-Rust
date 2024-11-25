@@ -102,18 +102,10 @@ pub fn change_status(
                         ui.label("Origin:");
                         ui.text_edit_singleline( new_airport);
                     });
-
-                    // ui.horizontal(|ui| {
-                    //     ui.label("Destiny:");
-                    //     ui.text_edit_singleline(&mut new_flight.destiny);
-                    // });
-
                     ui.horizontal(|ui| {
                         ui.label("Date (YYYY-MM-DD):");
                         ui.text_edit_singleline( new_date);
                     });
-                
-            
                 });
                 ui.horizontal(|ui| {
                     if ui.button("Save").clicked() {
@@ -241,10 +233,6 @@ pub fn insert_tracked_flight(
                         ui.label("Coordenates (x:y):");
                         ui.text_edit_singleline(&mut new_flight.coordenates);
                     });
-
-                   
-
-                    
                     ui.horizontal(|ui| {
                         if ui.button("Save").clicked() {
                             submitted = Some(NewFlightTracked {
@@ -254,8 +242,7 @@ pub fn insert_tracked_flight(
                                 date: new_flight.date.clone(),
                                 fuel: new_flight.fuel.clone(),
                                 speed: new_flight.speed.clone(),
-                                coordenates: new_flight.coordenates.clone(),
-                                
+                                coordenates: new_flight.coordenates.clone(),        
                             });
                             *show_dialog = false;
                         }
