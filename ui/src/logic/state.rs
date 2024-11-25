@@ -3,7 +3,7 @@ use std::{
     io::{BufRead, BufReader},
 };
 
-use crate::{airport::Airport, plane:: Plane};
+use crate::{airport::Airport, plane::Plane};
 use walkers::{extras::Style, Position};
 
 #[derive(Clone)]
@@ -14,7 +14,6 @@ pub struct State {
 }
 
 impl State {
-
     fn read_airports_from_file(path: &str) -> Vec<Airport> {
         let file = File::open(path).unwrap_or_else(|_| panic!("Error opening file: {}", path));
         let reader = BufReader::new(file);
@@ -168,7 +167,7 @@ impl State {
         let plane_number = parts[0];
         let fuel = parts[1].trim();
         let speed = parts[2].trim();
-        let coordenates: Vec<&str> = parts[3].split(":").collect();
+        let coordenates: Vec<&str> = parts[3].split(':').collect();
         let latitude = coordenates[0]
             .trim()
             .parse()
@@ -253,19 +252,21 @@ impl State {
             });
         });
 
-        self.airports_destiny.iter_mut().for_each(|airport_destiny| {
-            airport_destiny.planes.iter_mut().for_each(|plane| {
-                if plane.name == plane_number {
-                    plane.change_status(status.to_string());
-                    let info = plane.information.clone();
-                    let new_info = info.replace(
-                        &format!("Status: {}", plane.return_last_status()),
-                        &format!("Status: {}", status),
-                    );
-                    plane.information = new_info;
-                }
+        self.airports_destiny
+            .iter_mut()
+            .for_each(|airport_destiny| {
+                airport_destiny.planes.iter_mut().for_each(|plane| {
+                    if plane.name == plane_number {
+                        plane.change_status(status.to_string());
+                        let info = plane.information.clone();
+                        let new_info = info.replace(
+                            &format!("Status: {}", plane.return_last_status()),
+                            &format!("Status: {}", status),
+                        );
+                        plane.information = new_info;
+                    }
+                });
             });
-        });
         if let Some(plane) = self.planes.iter_mut().find(|p| p.name == plane_number) {
             plane.change_status(status.to_string());
             let info = plane.information.clone();

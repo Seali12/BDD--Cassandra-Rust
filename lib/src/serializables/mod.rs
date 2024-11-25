@@ -1,6 +1,5 @@
 use std::{fmt::Display, fs, io, str::Lines};
 
-
 #[derive(Debug)]
 /// Represents errors that can occur during deserialization.
 /// # Variants

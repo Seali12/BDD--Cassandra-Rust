@@ -1,3 +1,5 @@
+use crate::crypto::encrypt_message;
+use crate::threadpool::ThreadPool;
 use std::fs::File;
 use std::io::{self, BufRead, BufReader, Seek, SeekFrom, Write};
 use std::net::TcpStream;
@@ -5,8 +7,6 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
-use crate::threadpool::ThreadPool;
-use crate::crypto::encrypt_message;
 
 pub struct FlightSelecter {
     thread_pool: Arc<ThreadPool>,
@@ -53,7 +53,7 @@ impl FlightSelecter {
     fn send_query(query: String) {
         if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
             let encrypted_query = encrypt_message(query.as_str());
-            
+
             if let Err(e) = stream.write_all(&encrypted_query) {
                 eprintln!("Error sending query: {}", e);
             }
@@ -68,21 +68,19 @@ impl FlightSelecter {
         let flights_reader = Arc::clone(&self.flights_reader);
         let thread_pool = Arc::clone(&self.thread_pool);
 
-        thread::spawn(move || {
-            loop {
-                if let Ok(Some(flight)) = Self::read_next_flight(&flights_reader) {
-                    let query = format!(
-                        "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'",
-                        flight
-                    );
+        thread::spawn(move || loop {
+            if let Ok(Some(flight)) = Self::read_next_flight(&flights_reader) {
+                let query = format!(
+                    "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'",
+                    flight
+                );
 
-                    let query_clone = query.clone();
-                    thread_pool.execute(move || {
-                        Self::send_query(query_clone);
-                    });
-                }
-                thread::sleep(Duration::from_secs(2));
+                let query_clone = query.clone();
+                thread_pool.execute(move || {
+                    Self::send_query(query_clone);
+                });
             }
+            thread::sleep(Duration::from_secs(2));
         });
     }
 

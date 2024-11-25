@@ -18,7 +18,7 @@ pub struct NewFlightTracked {
     pub date: String,
     pub fuel: String,
     pub speed: String,
-    pub coordenates: String,   
+    pub coordenates: String,
 }
 
 pub fn zoom(ui: &Ui, map_memory: &mut MapMemory) {
@@ -72,8 +72,8 @@ pub fn insert_date(ui: &mut Ui, open_popup: &mut bool, my_string: &mut String) {
 }
 
 pub fn change_status(
-    ui: &mut Ui, 
-    open_popup: &mut bool, 
+    ui: &mut Ui,
+    open_popup: &mut bool,
     plane_name: &mut String,
     new_status: &mut String,
     new_airport: &mut String,
@@ -106,7 +106,6 @@ pub fn change_status(
                         ui.label("Date (YYYY-MM-DD):");
                         ui.text_edit_singleline( new_date);
                     });
-            
                 });
                 ui.horizontal(|ui| {
                     if ui.button("Save").clicked() {
@@ -121,7 +120,7 @@ pub fn change_status(
                 });
             });
     }
-    
+
     result
 }
 
@@ -229,7 +228,7 @@ pub fn insert_tracked_flight(
                         ui.label("Speed:");
                         ui.text_edit_singleline(&mut new_flight.speed);
                     });
-                    
+
                     ui.horizontal(|ui| {
                         ui.label("Coordenates (x:y):");
                         ui.text_edit_singleline(&mut new_flight.coordenates);
@@ -244,7 +243,6 @@ pub fn insert_tracked_flight(
                                 fuel: new_flight.fuel.clone(),
                                 speed: new_flight.speed.clone(),
                                 coordenates: new_flight.coordenates.clone(),
-                                
                             });
                             *show_dialog = false;
                         }
@@ -258,7 +256,6 @@ pub fn insert_tracked_flight(
 
     submitted
 }
-
 
 pub fn go_to_initial_position(ui: &Ui, map_memory: &mut MapMemory) {
     if let Some(position) = map_memory.detached() {

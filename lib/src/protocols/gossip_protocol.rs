@@ -295,8 +295,8 @@ fn choose_nodes(neighbors: Vec<String>, id: &str) -> Vec<String> {
 }
 
 /// Handles a SYN gossip message received from another node.
-/// This function processes the received gossip message, 
-/// updates the gossip digest with the information, and responds with an ACK message 
+/// This function processes the received gossip message,
+/// updates the gossip digest with the information, and responds with an ACK message
 pub fn handle_syn(
     id: &str,
     gossip_digest_guard: &mut HashMap<String, GossipDigest>,

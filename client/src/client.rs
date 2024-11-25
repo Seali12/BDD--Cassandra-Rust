@@ -46,7 +46,6 @@ pub struct Client {
     available_nodes: Vec<u16>,
 
     pub port: u16,
-
 }
 
 impl Client {
@@ -244,16 +243,15 @@ impl Client {
     ) -> io::Result<()> {
         let decrypted_message = decrypt_message(encrypted_buffer);
         match string_to_frame(&decrypted_message) {
-
             Ok(frame) => {
                 let fila_leida = handle_response(frame, tx_auth.clone(), tx_require_auth.clone())?;
                 result_tx.send(fila_leida).map_err(|e| {
                     io::Error::new(
-                    io::ErrorKind::Other,
-                    format!("Error while sending fila_leida: {:?}", e),
+                        io::ErrorKind::Other,
+                        format!("Error while sending fila_leida: {:?}", e),
                     )
                 })?;
-                Ok(()) 
+                Ok(())
             }
             Err(e) => {
                 eprintln!("Error decodificando frame: {}", e);
@@ -297,25 +295,25 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> 
     let (tx_auth, rx_auth) = channel::<bool>();
     let (tx_require_auth, rx_require_auth) = channel::<bool>();
     let (result_tx, result_rx) = channel();
-    
+
     let recv_client: Arc<Client> = Arc::clone(&client);
-    let socket_handle = manage_command_sending_from_ui(&client, listener, user.clone(), password.clone()); // Thread para leer del socket TCP
+    let socket_handle =
+        manage_command_sending_from_ui(&client, listener, user.clone(), password.clone()); // Thread para leer del socket TCP
 
     let (tx, rx) = channel();
     if port == 8001 {
         start_flight_updates()?;
         let recv_handle: JoinHandle<Result<(), io::Error>> =
-        client.manage_reading(recv_client, tx, tx_auth, tx_require_auth,result_tx);
+            client.manage_reading(recv_client, tx, tx_auth, tx_require_auth, result_tx);
         let stdin_handle = manage_command_sending(client, user, password, rx_auth, rx_require_auth); // Thread para leer de stdin
         let handle_ui = thread::spawn(|| Ok(()));
-        handle_close_connection(rx, recv_handle, socket_handle, stdin_handle,handle_ui)?;    
-    }
-    else{
+        handle_close_connection(rx, recv_handle, socket_handle, stdin_handle, handle_ui)?;
+    } else {
         let recv_handle: JoinHandle<Result<(), io::Error>> =
-            client.manage_reading(recv_client, tx, tx_auth, tx_require_auth,result_tx);
+            client.manage_reading(recv_client, tx, tx_auth, tx_require_auth, result_tx);
         let stdin_handle = manage_command_sending(client, user, password, rx_auth, rx_require_auth);
         let handle_ui = send_rows_to_ui(result_rx);
-        handle_close_connection(rx, recv_handle, socket_handle, stdin_handle,handle_ui)?;
+        handle_close_connection(rx, recv_handle, socket_handle, stdin_handle, handle_ui)?;
     }
     Ok(())
 }
@@ -323,26 +321,26 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> 
 fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
     thread::spawn(move || -> io::Result<()> {
         let address = format!("{}:{}", "127.0.0.1", 9020);
-        let mut stream = TcpStream::connect(&address)?;
+        let mut stream = TcpStream::connect(address)?;
         println!("Connected to UI port 9020");
-        
+
         loop {
             match result_rx.recv() {
                 Ok(fila_leida) => {
                     if !fila_leida.is_empty() {
-                         // Procesar la cadena caracter por caracter
-                         let current_record = String::new();
-                         let mut records: Vec<String> = Vec::new();
-                         let chars: Vec<char> = fila_leida.chars().collect();
-                         clean_response(chars, current_record, &mut records);
-                         for record in records {
+                        // Procesar la cadena caracter por caracter
+                        let current_record = String::new();
+                        let mut records: Vec<String> = Vec::new();
+                        let chars: Vec<char> = fila_leida.chars().collect();
+                        clean_response(chars, current_record, &mut records);
+                        for record in records {
                             let record_encrypted = encrypt_message(&record);
-                             if !record.trim().is_empty() {
-                                 stream.write_all(&record_encrypted)?;
-                                 stream.write_all(b"\n")?;
-                                 stream.flush()?;
-                             }
-                         }
+                            if !record.trim().is_empty() {
+                                stream.write_all(&record_encrypted)?;
+                                stream.write_all(b"\n")?;
+                                stream.flush()?;
+                            }
+                        }
                     }
                 }
                 Err(e) => {
@@ -358,25 +356,25 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
 fn clean_response(chars: Vec<char>, mut current_record: String, records: &mut Vec<String>) {
     let mut i = 0;
     while i < chars.len() {
-         if i + 4 < chars.len() && 
-            chars[i].is_ascii_alphabetic() && 
-            chars[i+1].is_ascii_alphabetic() &&
-            chars[i+2].is_ascii_digit() &&
-            chars[i+3].is_ascii_digit() &&
-            chars[i+4].is_ascii_digit() {
-         
-             if !current_record.is_empty() {
-                 records.push(current_record);
-             }
-             current_record = String::new();
-         }
-         current_record.push(chars[i]);
-         i += 1;
-     }
-                         
+        if i + 4 < chars.len()
+            && chars[i].is_ascii_alphabetic()
+            && chars[i + 1].is_ascii_alphabetic()
+            && chars[i + 2].is_ascii_digit()
+            && chars[i + 3].is_ascii_digit()
+            && chars[i + 4].is_ascii_digit()
+        {
+            if !current_record.is_empty() {
+                records.push(current_record);
+            }
+            current_record = String::new();
+        }
+        current_record.push(chars[i]);
+        i += 1;
+    }
+
     if !current_record.is_empty() {
-         records.push(current_record);
-     }
+        records.push(current_record);
+    }
 }
 
 fn handle_close_connection(
@@ -421,14 +419,19 @@ fn manage_command_sending_from_ui(
     let send_client_socket: Arc<Client> = Arc::clone(client);
     thread::spawn(move || {
         if send_client_socket.port == 8001 {
-            handle_plain_text_connections(&send_client_socket, listener,&user,&password)
+            handle_plain_text_connections(&send_client_socket, listener, &user, &password)
         } else {
-            handle_encrypted_connections(&send_client_socket, listener,&user,&password)
+            handle_encrypted_connections(&send_client_socket, listener, &user, &password)
         }
     })
 }
 
-fn handle_plain_text_connections(client: &Arc<Client>, listener: TcpListener,user: &Option<String>,password: &Option<String>) -> io::Result<()> {
+fn handle_plain_text_connections(
+    client: &Arc<Client>,
+    listener: TcpListener,
+    user: &Option<String>,
+    password: &Option<String>,
+) -> io::Result<()> {
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
@@ -442,7 +445,12 @@ fn handle_plain_text_connections(client: &Arc<Client>, listener: TcpListener,use
     Ok(())
 }
 
-fn handle_encrypted_connections(client: &Arc<Client>, listener: TcpListener,user: &Option<String>,password: &Option<String>) -> io::Result<()> {
+fn handle_encrypted_connections(
+    client: &Arc<Client>,
+    listener: TcpListener,
+    user: &Option<String>,
+    password: &Option<String>,
+) -> io::Result<()> {
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
@@ -456,7 +464,12 @@ fn handle_encrypted_connections(client: &Arc<Client>, listener: TcpListener,user
     Ok(())
 }
 
-fn process_plain_text_stream(client: &Arc<Client>, stream: TcpStream,user: &Option<String>,password: &Option<String>) -> io::Result<()> {
+fn process_plain_text_stream(
+    client: &Arc<Client>,
+    stream: TcpStream,
+    user: &Option<String>,
+    password: &Option<String>,
+) -> io::Result<()> {
     let mut reader = BufReader::new(stream);
     let mut query = String::new();
     reader.read_line(&mut query)?;
@@ -475,7 +488,12 @@ fn process_plain_text_stream(client: &Arc<Client>, stream: TcpStream,user: &Opti
     Ok(())
 }
 
-fn process_encrypted_stream(client: &Arc<Client>, mut stream: TcpStream,user: &Option<String>,password: &Option<String>) -> io::Result<()> {
+fn process_encrypted_stream(
+    client: &Arc<Client>,
+    mut stream: TcpStream,
+    user: &Option<String>,
+    password: &Option<String>,
+) -> io::Result<()> {
     let mut buffer = [0; 1024];
     match stream.read(&mut buffer) {
         Ok(n) if n > 0 => {
@@ -575,9 +593,12 @@ fn manage_command_sending(
                 if input.to_lowercase() == "x" {
                     break;
                 }
-                if let Err(e) =
-                    Client::send_command(&send_client_stdin, &input, &user.clone(), &password.clone())
-                {
+                if let Err(e) = Client::send_command(
+                    &send_client_stdin,
+                    &input,
+                    &user.clone(),
+                    &password.clone(),
+                ) {
                     if handle_send_error(&send_client_stdin, e)? {
                         break;
                     }
@@ -664,7 +685,7 @@ fn handle_response(
     tx_auth: Sender<bool>,
     tx_require_auth: Sender<bool>,
 ) -> io::Result<String> {
-    let mut row_result:String = String::new();
+    let mut row_result: String = String::new();
     match frame.opcode {
         OpCode::Error => println!("Error: {}", String::from_utf8_lossy(&frame.body[4..])),
         OpCode::Ready => {
@@ -713,7 +734,7 @@ fn check_auth(tx_require_auth: &Sender<bool>, tx_auth: &Sender<bool>) -> Result<
 }
 
 fn handle_result(body: &[u8]) -> io::Result<String> {
-    let mut row_result :String = String::new();
+    let mut row_result: String = String::new();
     let kind: i32 = i32::from_be_bytes(
         body[0..4]
             .try_into()
@@ -722,7 +743,7 @@ fn handle_result(body: &[u8]) -> io::Result<String> {
 
     match kind {
         1 => println!("Resultado vacío"),
-        2 => row_result  = parse_rows_result(&body[4..])?,
+        2 => row_result = parse_rows_result(&body[4..])?,
         3 => println!("Set keyspace: {}", String::from_utf8_lossy(&body[4..])),
         4 => println!("Prepared"),
         5 => println!("Schema change"),
@@ -739,7 +760,7 @@ fn parse_rows_result(body: &[u8]) -> io::Result<String> {
     let (columns_count, column_specs) = parse_columns(body, &mut offset)?;
     // Sumamos 4 mas al offset antes para compensar por que ahora parse_string lo aumenta una vez
     offset += 4;
-    let (rows_count,row_result) = parse_rows(body, offset, column_specs)?;
+    let (rows_count, row_result) = parse_rows(body, offset, column_specs)?;
     println!(
         "Rows result: {} columns, {} rows",
         columns_count, rows_count
@@ -747,8 +768,12 @@ fn parse_rows_result(body: &[u8]) -> io::Result<String> {
     Ok(row_result)
 }
 
-fn parse_rows(body: &[u8], mut offset: usize, column_specs: Vec<String>) -> Result<(i32,String), io::Error> {
-    let mut row_result:String = String::new();
+fn parse_rows(
+    body: &[u8],
+    mut offset: usize,
+    column_specs: Vec<String>,
+) -> Result<(i32, String), io::Error> {
+    let mut row_result: String = String::new();
     let rows_count = i32::from_be_bytes(
         body[offset..offset + 4]
             .try_into()
@@ -764,7 +789,6 @@ fn parse_rows(body: &[u8], mut offset: usize, column_specs: Vec<String>) -> Resu
         }
         println!("{}", row_values.join(", "));
         row_result.push_str(&row_values.join(", "));
-
     }
     Ok((rows_count, row_result))
 }
@@ -883,7 +907,7 @@ mod tests {
         assert_eq!(specs, vec!["col", "val"]);
     }
     #[test]
-    fn assert_rows_are_parsed_correctly()->Result<(),io::Error> {
+    fn assert_rows_are_parsed_correctly() -> Result<(), io::Error> {
         let mut body: Vec<u8> = Vec::new();
 
         body.extend_from_slice(&[0, 0, 0, 1]);

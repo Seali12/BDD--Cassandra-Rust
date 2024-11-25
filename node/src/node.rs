@@ -271,7 +271,7 @@ impl Node {
                             let error_message = String::from_utf8_lossy(&body);
                             println!("Error executing query {}: {}", index + 1, error_message);
                         }
-                        _ => println!(""),
+                        _ => println!(),
                     }
                 }
                 Err(e) => println!("Error reading line {}: {}", index + 1, e),
@@ -287,7 +287,7 @@ impl Node {
             .map_or(true, |connections| connections.len() < 2)
     }
 
-    /// Loads accounts from the specified file and 
+    /// Loads accounts from the specified file and
     /// stores them in the `accounts` field as a shared reference.
     pub fn load_accounts(&mut self, path_accounts_file: String) -> io::Result<()> {
         let accounts: Vec<Account> = Account::load(&path_accounts_file)?;
@@ -548,8 +548,8 @@ impl Node {
     }
 
     // ************************************************** EJECUCION Y MENEJO DE QUERYS *****************************************************************************************
-    
-    /// Process client queries (SELECT, INSERT, CREATE TABLE, DELETE, UPDATE) and executes them 
+
+    /// Process client queries (SELECT, INSERT, CREATE TABLE, DELETE, UPDATE) and executes them
     /// with permission checking and read repairs for SELECT operations.
     /// Returns a Frame with the query result or error message
     pub fn handle_client_query(
@@ -909,44 +909,45 @@ impl Node {
         Ok(Some(frame_response))
     }
 
+    fn send_query_to_node(
+        id: usize,
+        query: &str,
+        replicator_nodes: &HashMap<String, Vec<String>>,
+        index: usize,
+        table_type: i32,
+    ) -> String {
+        let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
+        let buffer = [0; 1024];
+        //conecta con un timeout corto
+        let stream =
+            TcpStream::connect_timeout(&address.parse().unwrap(), Duration::from_millis(100));
+        match stream {
+            Ok(mut stream) => {
+                // timeouts para lectura/escritura también
+                stream
+                    .set_write_timeout(Some(Duration::from_millis(100)))
+                    .ok();
+                stream
+                    .set_read_timeout(Some(Duration::from_millis(100)))
+                    .ok();
 
-fn send_query_to_node(
-    id: usize,
-    query: &str,
-    replicator_nodes: &HashMap<String, Vec<String>>,
-    index: usize,
-    table_type: i32,
-) -> String {
-    let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
-    let buffer = [0; 1024];
-    //conecta con un timeout corto 
-    let stream = TcpStream::connect_timeout(
-        &address.parse().unwrap(),
-        Duration::from_millis(100)
-    );
-    match stream {
-        Ok(mut stream) => {
-            // timeouts para lectura/escritura también
-            stream.set_write_timeout(Some(Duration::from_millis(100))).ok();
-            stream.set_read_timeout(Some(Duration::from_millis(100))).ok();
-
-            let message = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
-            let encrypted_data = encrypt_message(&message);
-            if let Err(e) = stream.write_all(&encrypted_data) {
-                eprintln!("Failed to send query to Node {}: {}", id, e);
-                return format!("{},0,QUERY_ERROR,Failed to send query", id);
+                let message = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
+                let encrypted_data = encrypt_message(&message);
+                if let Err(e) = stream.write_all(&encrypted_data) {
+                    eprintln!("Failed to send query to Node {}: {}", id, e);
+                    return format!("{},0,QUERY_ERROR,Failed to send query", id);
+                }
+                Self::read_response(stream, buffer, id, index)
             }
-            Self::read_response(stream, buffer, id, index)
-        }
-        Err(e) => {
-            if !query.contains("INSERT") {
-                manage_node_unavailable(replicator_nodes, id, query, table_type, e, index)
-            } else {
-                format!("{},{},QUERY_RESULT,{}", id, 0, "Executed on Replicators")
+            Err(e) => {
+                if !query.contains("INSERT") {
+                    manage_node_unavailable(replicator_nodes, id, query, table_type, e, index)
+                } else {
+                    format!("{},{},QUERY_RESULT,{}", id, 0, "Executed on Replicators")
+                }
             }
         }
     }
-}
     fn handle_response(response: &str, result_body: &mut Vec<u8>) -> Frame {
         let parts: Vec<&str> = response.split(',').collect();
         if parts.is_empty() || (parts.len() == 1 && parts[0].is_empty()) {

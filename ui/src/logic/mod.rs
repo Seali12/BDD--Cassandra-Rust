@@ -90,7 +90,6 @@ impl System {
         &mut self,
         //client: &Client,
     ) -> io::Result<()> {
-    
         self.update_ui_state();
         Ok(())
     }

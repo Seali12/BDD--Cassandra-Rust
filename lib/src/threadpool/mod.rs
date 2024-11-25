@@ -5,7 +5,7 @@ use std::thread;
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
 /// A simple thread pool implementation to manage and execute tasks concurrently.
-/// The `ThreadPool` struct manages a pool of worker threads that can execute jobs sent through 
+/// The `ThreadPool` struct manages a pool of worker threads that can execute jobs sent through
 /// a channel. It consists of a vector of `Worker` instances and an optional sender to dispatch jobs.
 pub struct ThreadPool {
     workers: Vec<Worker>,

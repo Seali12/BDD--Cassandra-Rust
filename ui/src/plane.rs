@@ -11,7 +11,13 @@ pub struct Plane {
     pub date_plane: String,
 }
 impl Plane {
-    pub fn new(longitude: f64, latitude: f64, name: String, status: String, date_plane: String) -> Self {
+    pub fn new(
+        longitude: f64,
+        latitude: f64,
+        name: String,
+        status: String,
+        date_plane: String,
+    ) -> Self {
         Self {
             position: Position::from_lon_lat(longitude, latitude),
             name,

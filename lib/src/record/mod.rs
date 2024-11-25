@@ -11,8 +11,8 @@ pub struct Record {
 
 /// Parses the input data string and loads records into a provided HashMap.
 /// This function processes a CSV-like data input, cleans it up, and extracts relevant records into a HashMap. The function
-/// looks for a column named `QUERY_RESULT` to start extracting headers and 
-/// then processes the remaining data to identify key columns and timestamps. 
+/// looks for a column named `QUERY_RESULT` to start extracting headers and
+/// then processes the remaining data to identify key columns and timestamps.
 pub fn parse_records(data: &str, records: &mut HashMap<String, Record>) -> io::Result<()> {
     let lines: Vec<&str> = data.lines().collect();
     if lines.is_empty() {

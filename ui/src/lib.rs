@@ -6,10 +6,19 @@ mod plane;
 mod plugins;
 mod provide_carto;
 
-use std::{
-    collections::HashMap, fs::File, io::{self, BufRead, BufReader, Read}, net::{TcpListener, TcpStream}, sync::{mpsc::Receiver, Arc, Mutex}, thread::{self, JoinHandle}, time::Duration
+use lib::{
+    crypto::{decrypt_message, encrypt_message},
+    flight_selecter::start_flight_queries,
 };
-use lib::{crypto::{decrypt_message, encrypt_message}, flight_selecter::start_flight_queries};
+use std::{
+    collections::HashMap,
+    fs::File,
+    io::{self, BufRead, BufReader, Read},
+    net::{TcpListener, TcpStream},
+    sync::{mpsc::Receiver, Arc, Mutex},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
 
 use crate::plugins::ClickWatcher;
 use airport::Airport;
@@ -92,10 +101,10 @@ impl Aplication {
         if let Err(e) = read_airports_ask_for_planes("2024-10-28".to_string()) {
             eprintln!("Error loading initial planes: {}", e);
         }
-        
+
         // 3. Esperar un momento para que se procesen las respuestas
         thread::sleep(Duration::from_secs(1));
-        if let Err(e ) =ask_posistion_plane(){
+        if let Err(e) = ask_posistion_plane() {
             println!("Error al leer el archivo de seguimiento de vuelos {}", e);
         }
 
@@ -115,8 +124,6 @@ impl Aplication {
             plane_name: "".to_string(),
             new_status: "".to_string(),
             name_airport: "".to_string(),
-
-            
         }
     }
 }
@@ -437,7 +444,6 @@ fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
     }))
 }
 
-
 fn split_merged_records(message: &str) -> Vec<String> {
     //  dividir por saltos de linea para separar registros
     message
@@ -474,22 +480,20 @@ fn start_listening_client(state: Arc<Mutex<State>>) -> io::Result<JoinHandle<()>
                     Ok(n) => {
                         let encrypted_data = &buffer[..n];
                         let decrypted_message = decrypt_message(encrypted_data);
-                        
+
                         if !decrypted_message.is_empty() {
                             let records = split_merged_records(&decrypted_message);
-                            
+
                             for record in records {
                                 let parts: Vec<&str> = record.split(',').collect();
                                 if parts.len() >= 2 {
-                                    let parts_owned: Vec<String> = parts.iter()
-                                        .map(|&s| s.trim().to_string())
-                                        .collect();
+                                    let parts_owned: Vec<String> =
+                                        parts.iter().map(|&s| s.trim().to_string()).collect();
                                     let state = Arc::clone(&state);
-                                    
+
                                     pool.execute(move || {
-                                        let parts_ref: Vec<&str> = parts_owned.iter()
-                                            .map(|s| s.as_str())
-                                            .collect();
+                                        let parts_ref: Vec<&str> =
+                                            parts_owned.iter().map(|s| s.as_str()).collect();
                                         parse_response_and_add_plane(parts_ref, &state);
                                     });
                                 }
@@ -524,21 +528,16 @@ fn parse_response_and_add_plane(parts: Vec<&str>, state: &Arc<Mutex<State>>) {
                 status_plane,
                 plane_date,
             ) {
-                Ok(_) => println!("Avión {} agregado exitosamente al aeropuerto {} y en {}", 
-                plane_name, airport_origin_name,airport_destiny_name),
+                Ok(_) => println!(
+                    "Avión {} agregado exitosamente al aeropuerto {} y en {}",
+                    plane_name, airport_origin_name, airport_destiny_name
+                ),
                 Err(e) => eprintln!("Error al agregar el avión: {}", e),
             }
         }
-
+    } else if let Ok(mut state) = state.lock() {
+        state.info_plane(parts);
     }
-    else {
-        if let Ok(mut state) = state.lock(){
-           state.info_plane(parts);
-        
-        }
-        
-    }
-   
 }
 fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
     let file = File::open("src/logic/airports_news/airportOrigin.txt")?;
@@ -546,9 +545,7 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
     let pool = ThreadPool::new(4);
 
     // Recolectar todas las líneas primero
-    let lines: Vec<String> = reader.lines()
-        .map_while(Result::ok)
-        .collect();
+    let lines: Vec<String> = reader.lines().map_while(Result::ok).collect();
 
     // Procesar queries en paralelo
     for line in lines {
@@ -572,14 +569,12 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
             }
         });
         thread::sleep(Duration::from_millis(400));
-
     }
 
     // Esperar a que terminen todas las queries
     thread::sleep(Duration::from_secs(1));
     Ok(())
 }
-
 
 impl eframe::App for Aplication {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {

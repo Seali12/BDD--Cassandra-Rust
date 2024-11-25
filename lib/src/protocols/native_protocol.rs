@@ -4,12 +4,12 @@
 //!
 const VERSION: u8 = 0x03;
 const HEADER_SIZE: usize = 9;
+use crate::account::Account;
 use std::{
     borrow::Cow,
     io::{self, Read},
     sync::Arc,
 };
-use crate::account::Account;
 /// Enum that contains the Opcode in binary format
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum OpCode {
@@ -120,7 +120,7 @@ pub fn handle_authentication(accounts: &Option<Arc<Vec<Account>>>) -> Frame {
 }
 
 /// Verifies user authentication by checking provided credentials against stored accounts.
-/// This function accepts an optional reference to a list of accounts and a byte array representing the 
+/// This function accepts an optional reference to a list of accounts and a byte array representing the
 /// user's credentials.
 pub fn verify_autentication(accounts: &Option<Arc<Vec<Account>>>, body: &[u8]) -> Frame {
     if let Some(accounts) = accounts {

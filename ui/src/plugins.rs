@@ -1,4 +1,4 @@
-use egui::{ Color32, Painter, Response};
+use egui::{Color32, Painter, Response};
 use walkers::{
     extras::{Place, Places, Style},
     Plugin, Position, Projector,
@@ -13,7 +13,7 @@ pub fn show_planes(planes: &[Plane]) -> impl Plugin {
         places.push(Place {
             position: plane.position,
             // label: format!("Flight number: {}, state: {}", plane.name, plane.return_last_status()),
-            label: format!("{}", plane.name),
+            label: plane.name.to_string(),
             symbol: "✈️".chars().next().unwrap(),
             style: Style::default(),
         });

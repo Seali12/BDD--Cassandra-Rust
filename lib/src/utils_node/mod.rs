@@ -126,7 +126,7 @@ pub fn replace_neighbors(
 }
 
 /// Executes a query for a specific node and sends the result or error back through the stream.
-/// This function parses and executes the given query, formats the response or error, 
+/// This function parses and executes the given query, formats the response or error,
 /// encrypts it, and writes it to the provided `TcpStream`.
 pub fn execute_node_query(
     query: &str,
@@ -164,10 +164,9 @@ pub fn execute_node_query(
     Ok(())
 }
 
-
 /// Modifies a query to include the table type based on the presence of specific keys in its definition.
-/// This function checks if the query contains a `PRIMARY KEY` definition. If found, it determines 
-/// whether the key refers to "origin", "destiny", or another key, and updates the `modified_query` string 
+/// This function checks if the query contains a `PRIMARY KEY` definition. If found, it determines
+/// whether the key refers to "origin", "destiny", or another key, and updates the `modified_query` string
 /// with the appropriate table type identifier.
 pub fn choose_table_type(query: &str, modified_query: &mut String, id: &String) {
     if let Some(pk) = query.find("PRIMARY KEY") {
@@ -185,8 +184,8 @@ pub fn choose_table_type(query: &str, modified_query: &mut String, id: &String) 
 }
 
 /// Writes a value extracted from a query to a specified file if certain conditions are met.
-/// This function extracts a value from the query based on a given column name, validates the value, 
-/// and appends it to the file specified by `file_name`. If the file does not exist or the value 
+/// This function extracts a value from the query based on a given column name, validates the value,
+/// and appends it to the file specified by `file_name`. If the file does not exist or the value
 /// fails validation, the function returns an error.
 pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> GenericResult<()> {
     let value = match extract_value_from_query(query, column_name) {
@@ -207,8 +206,8 @@ pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> Generic
 }
 
 /// Checks if a specific value exists in the content of a file.
-/// This function reads the content of the file at the specified `file_path` and checks if the `value` 
-/// exists as a line. If the file name contains "Vuelos" and the value exists, it returns an error 
+/// This function reads the content of the file at the specified `file_path` and checks if the `value`
+/// exists as a line. If the file name contains "Vuelos" and the value exists, it returns an error
 /// indicating a duplicate flight. Otherwise, it indicates success.
 pub fn check_if_flight_exist(
     file_path: &PathBuf,
@@ -227,9 +226,8 @@ pub fn check_if_flight_exist(
     Ok(())
 }
 
-
-/// This function parses the `VALUES` section of a query to retrieve the value corresponding to the 
-/// specified `column_name`. If the column is not present in the query, it returns `None` or an empty 
+/// This function parses the `VALUES` section of a query to retrieve the value corresponding to the
+/// specified `column_name`. If the column is not present in the query, it returns `None` or an empty
 /// string depending on the conditions.
 pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String> {
     let values_start = query.find("VALUES")?;
@@ -285,8 +283,8 @@ fn load_values(
     }
 }
 
-/// This function determines the type of primary key (`origin`, `destiny`, or neither) associated with 
-/// the query and invokes the provided callback function with the appropriate parameters. 
+/// This function determines the type of primary key (`origin`, `destiny`, or neither) associated with
+/// the query and invokes the provided callback function with the appropriate parameters.
 /// It returns a `Frame` indicating the result of the operation.
 pub fn execute_pk_query<F>(
     query: &str,
@@ -325,7 +323,7 @@ where
     Ok(frame)
 }
 
-/// This function processes a query message received from a node, reconstructs the query string, 
+/// This function processes a query message received from a node, reconstructs the query string,
 /// and calls `execute_node_query` to execute it. If the message format is invalid, an error response is sent back.
 pub fn handle_query(
     parts: Vec<&str>,
@@ -540,7 +538,7 @@ fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Processes values for hashing, combining pairs for origin/destiny queries or using individual 
+/// Processes values for hashing, combining pairs for origin/destiny queries or using individual
 /// values otherwise. Prepares values for node assignment.
 pub fn values_to_hash(values: &[String], query: &str, combined_values: &mut Vec<String>) {
     for pair in values.chunks(2) {
@@ -577,7 +575,7 @@ pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), Result<Frame
     Ok((pk_origin, pk_destiny))
 }
 
-/// Parses and validates raw query data from client, extracts query string, table type, 
+/// Parses and validates raw query data from client, extracts query string, table type,
 /// and user permissions. Handles authentication information if provided.
 pub fn parse_client_query(
     body: &[u8],
@@ -694,7 +692,7 @@ pub fn find_latest_records_by_flight(
     latest_by_flight
 }
 
-/// Groups records from primary data based on hash values. Records are organized by nodes 
+/// Groups records from primary data based on hash values. Records are organized by nodes
 /// that should contain them according to their hashing value. Used for read repair process.
 pub fn group_records_by_hash(
     primary_data: &str,
