@@ -599,7 +599,6 @@ impl eframe::App for Aplication {
         egui::CentralPanel::default()
             .frame(frame)
             .show(context, |ui| {
-                // Obtener el estado bloqueado una vez al inicio de la actualización
                 let state_guard = self.state.lock().expect("Failed to lock state").clone();
 
                 let initial_position: walkers::Position = icons::obelisco();

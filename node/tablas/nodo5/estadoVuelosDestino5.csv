@@ -1,5 +1,1 @@
 flight_number,status,origin,destiny,date,last_updated
-BB202,delayed,Barcelona,Gran Canaria,2024-10-28,1732567778095807200
-HH808,boarding,Helsinki,Berlin,2024-10-28,1732567717262028600
-II909,flying,Istanbul,Madrid,2024-10-28,1732567717272119600
-OO615,on time,Oslo,Singapore,2024-10-28,1732567717313789600
