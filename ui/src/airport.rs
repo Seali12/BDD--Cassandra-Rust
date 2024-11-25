@@ -38,5 +38,4 @@ impl Airport {
         );
         self.planes.push(plane);
     }
-    
 }

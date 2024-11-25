@@ -890,19 +890,22 @@ mod tests {
         assert_eq!(count, 2);
         assert_eq!(specs, vec!["col", "val"]);
     }
-    // #[test]
-    // fn assert_rows_are_parsed_correctly() {
-    //     let mut body: Vec<u8> = Vec::new();
+    #[test]
+    fn assert_rows_are_parsed_correctly()->Result<(),io::Error> {
+        let mut body: Vec<u8> = Vec::new();
 
-    //     body.extend_from_slice(&[0, 0, 0, 1]);
-    //     body.extend_from_slice(&[0, 0, 0, 3, b'1', b'2', b'3']);
-    //     body.extend_from_slice(&[0, 0, 0, 3, b'a', b'b', b'c']);
+        body.extend_from_slice(&[0, 0, 0, 1]);
+        body.extend_from_slice(&[0, 0, 0, 3, b'1', b'2', b'3']);
+        body.extend_from_slice(&[0, 0, 0, 3, b'a', b'b', b'c']);
 
-    //     let column_specs: Vec<String> = vec!["col1".to_string(), "col2".to_string()];
+        let column_specs: Vec<String> = vec!["col1".to_string(), "col2".to_string()];
 
-    //     let result: Result<i32, io::Error> = parse_rows(&body, 0, column_specs);
+        let (result, _row): (i32, String) = match parse_rows(&body, 0, column_specs) {
+            Ok((result, row)) => (result, row),
+            Err(e) => return Err(e),
+        };
 
-    //     assert!(result.is_ok());
-    //     assert_eq!(result.unwrap(), 1);
-    // }
+        assert_eq!(result, 1);
+        Ok(())
+    }
 }

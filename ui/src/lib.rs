@@ -190,7 +190,6 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                             if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
                                 let encrypted_query = encrypt_message(query.as_str());
 
-                                //let query_with_newline = format!("{}\n", query);
                                 if let Err(e) = stream.write_all(&encrypted_query) {
                                     eprintln!("Error sending query: {}", e);
                                 }
@@ -223,19 +222,25 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                                 submitted_flight.date,
 
                             );
-                            let parts = vec![submitted_flight.flight_number.as_str(), 
-                            submitted_flight.fuel.as_str(), 
-                            submitted_flight.speed.as_str(), 
-                            submitted_flight.coordenates.as_str(), 
-                            submitted_flight.origin.as_str(), 
-                            submitted_flight.destiny.as_str(), 
-                            submitted_flight.date.as_str()];
+                            aplication.state.lock().unwrap().add_plane_to_airport(
+                            &submitted_flight.origin,
+                            &submitted_flight.destiny,
+                            &submitted_flight.flight_number,
+                            "In Flight",
+                            &submitted_flight.date
+                            ).ok();
+                            let parts = vec![
+                                submitted_flight.flight_number.as_str(),
+                                submitted_flight.fuel.as_str(),
+                                submitted_flight.speed.as_str(),
+                                submitted_flight.coordenates.as_str(),
+                                submitted_flight.origin.as_str(),
+                                submitted_flight.destiny.as_str(),
+                                submitted_flight.date.as_str()
+                            ];
                             aplication.state.lock().unwrap().info_plane(parts);
-                            println!("SE ACTUALIZO LA INFO DEL AVION  PARTES ");
                             if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
                                 let encrypted_query = encrypt_message(query.as_str());
-
-                                //let query_with_newline = format!("{}\n", query);
                                 if let Err(e) = stream.write_all(&encrypted_query) {
                                     eprintln!("Error sending query: {}", e);
                                 }
@@ -243,24 +248,19 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                                     eprintln!("Error flushing stream: {}", e);
                                 }
                             }
-                            
+
                             // reseteamos el formulario
                             *new_flight_tracked = NewFlightTracked::default();
                         }
                     });
                 }
             });
-
-
-            
             if aplication.open_popup_update {
-                let result = buttons::change_status(ui, &mut aplication.open_popup_update, 
-                    &mut aplication.plane_name, 
+                let result = buttons::change_status(ui, &mut aplication.open_popup_update,&mut aplication.plane_name,
                     &mut aplication.new_status,
-                    &mut aplication.name_airport,
-                    &mut aplication.airport_date
+                    &mut aplication.name_airport,&mut aplication.airport_date
                 );
-                if !result.is_empty() { // Only update if we got a valid result
+                if !result.is_empty() {
                     aplication.state.lock().unwrap().update_plane_status(aplication.plane_name.as_str(), aplication.new_status.as_str());
                     update_status(result);
                     aplication.open_popup_update = false;
@@ -269,18 +269,15 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                     aplication.airport_date = "2024-10-28".to_string();
                 }
             }
-            
             buttons::insert_date(ui, &mut aplication.open_popup_date, &mut aplication.airport_date);
-           
         });
 }
 
-fn update_status(query: String){
+fn update_status(query: String) {
     println!("SE ENVIO LA QUERY {}", query);
     if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
         let encrypted_query = encrypt_message(query.as_str());
 
-        //let query_with_newline = format!("{}\n", query);
         if let Err(e) = stream.write_all(&encrypted_query) {
             eprintln!("Error sending query: {}", e);
         }
@@ -288,7 +285,6 @@ fn update_status(query: String){
             eprintln!("Error flushing stream: {}", e);
         }
     }
-
 }
 fn list_planes_of_airport(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplication) {
     if !planes.is_empty() {
@@ -301,9 +297,9 @@ fn list_planes_of_airport(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplica
             .show(ui.ctx(), |ui| {
                 egui::ScrollArea::vertical().show(ui, |ui| {
                     for plane in planes {
-                        if plane.get_date() == aplication.airport_date{
+                        if plane.get_date() == aplication.airport_date {
                             let name = format!("{}: {}", plane.icon, plane.name);
-    
+
                             ui.scope(|ui| {
                                 ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
                                     Color32::TRANSPARENT;
@@ -313,15 +309,12 @@ fn list_planes_of_airport(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplica
                                 {
                                     aplication.memory_map.center_at(plane.position);
                                     aplication.show_plane_info = Some(plane.information.clone());
-    
                                 }
                             });
-
                         }
                     }
                 });
             });
-             // Show popup if there's plane info
         if let Some(info) = &aplication.show_plane_info.clone() {
             egui::Window::new("Plane Information")
                 .collapsible(false)
@@ -336,7 +329,6 @@ fn list_planes_of_airport(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplica
         }
     }
 }
-
 fn list_airports(ui: &mut Ui, airports: &[Airport], application: &mut Aplication) {
     if !airports.is_empty() {
         egui::Window::new("Lista de aeropuertos origen")
@@ -354,7 +346,6 @@ fn list_airports(ui: &mut Ui, airports: &[Airport], application: &mut Aplication
                             ui.scope(|ui| {
                                 ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
                                     Color32::TRANSPARENT;
-                                    
                                 if ui
                                     .add_sized([250., 50.], |ui: &mut Ui| ui.button(name))
                                     .clicked()
@@ -367,8 +358,6 @@ fn list_airports(ui: &mut Ui, airports: &[Airport], application: &mut Aplication
                                     );
                                     if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
                                         let encrypted_query = encrypt_message(query.as_str());
-
-                                        //let query_with_newline = format!("{}\n", query);
                                         if let Err(e) = stream.write_all(&encrypted_query) {
                                             eprintln!("Error sending query: {}", e);
                                         }
@@ -419,7 +408,6 @@ fn list_airports_destiny(ui: &mut Ui, airports: &[Airport], application: &mut Ap
                                     if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
                                         let encrypted_query = encrypt_message(query.as_str());
 
-                                        //let query_with_newline = format!("{}\n", query);
                                         if let Err(e) = stream.write_all(&encrypted_query) {
                                             eprintln!("Error sending query: {}", e);
                                         }
@@ -480,41 +468,41 @@ fn list_airports_destiny(ui: &mut Ui, airports: &[Airport], application: &mut Ap
 //     }))
 // }
 fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
-    Ok(thread::spawn(move || {
-        loop {
-            let file = File::open("../files/seguimientoVuelos.txt")
-                .unwrap_or_else(|_| panic!("Error opening file seguimientos vuelos"));
-            let reader = BufReader::new(file);
+    Ok(thread::spawn(move || loop {
+        let file = File::open("../files/seguimientoVuelos.txt")
+            .unwrap_or_else(|_| panic!("Error opening file seguimientos vuelos"));
+        let reader = BufReader::new(file);
 
-            for line in reader.lines() {
-                let line = line.expect("failed to read the line");
-                let query = format!("SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'", line);
-                
-                if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
-                    let encrypted_query = encrypt_message(query.as_str());
+        for line in reader.lines() {
+            let line = line.expect("failed to read the line");
+            let query = format!(
+                "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'",
+                line
+            );
 
-                    //let query_with_newline = format!("{}\n", query);
-                    if let Err(e) = stream.write_all(&encrypted_query) {
-                        eprintln!("Error sending query: {}", e);
-                    }
-                    if let Err(e) = stream.flush() {
-                        eprintln!("Error flushing stream: {}", e);
-                    }
+            if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+                let encrypted_query = encrypt_message(query.as_str());
+
+                if let Err(e) = stream.write_all(&encrypted_query) {
+                    eprintln!("Error sending query: {}", e);
                 }
-                thread::sleep(Duration::from_secs(1));
-
+                if let Err(e) = stream.flush() {
+                    eprintln!("Error flushing stream: {}", e);
+                }
             }
-            
-            thread::sleep(Duration::from_millis(100));
+            thread::sleep(Duration::from_secs(1));
         }
+
+        thread::sleep(Duration::from_millis(100));
     }))
-} 
+}
 //DELETE * FROM estadoVuelos 
 //DELETE FROM seguimientoVuelos WHERE flight_number = 'BB202';
 
 fn split_merged_records(message: &str) -> Vec<String> {
-    // 1. Primero dividir por saltos de línea para separar registros
-    message.lines()
+    //  dividir por saltos de linea para separar registros
+    message
+        .lines()
         .filter(|line| !line.trim().is_empty())
         .map(|line| {
             if line.contains("Error") {

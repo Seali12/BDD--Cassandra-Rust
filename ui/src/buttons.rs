@@ -103,16 +103,10 @@ pub fn change_status(
                         ui.text_edit_singleline( new_airport);
                     });
 
-                    // ui.horizontal(|ui| {
-                    //     ui.label("Destiny:");
-                    //     ui.text_edit_singleline(&mut new_flight.destiny);
-                    // });
-
                     ui.horizontal(|ui| {
                         ui.label("Date (YYYY-MM-DD):");
                         ui.text_edit_singleline( new_date);
                     });
-                
             
                 });
                 ui.horizontal(|ui| {
@@ -241,10 +235,6 @@ pub fn insert_tracked_flight(
                         ui.label("Coordenates (x:y):");
                         ui.text_edit_singleline(&mut new_flight.coordenates);
                     });
-
-                   
-
-                    
                     ui.horizontal(|ui| {
                         if ui.button("Save").clicked() {
                             submitted = Some(NewFlightTracked {
