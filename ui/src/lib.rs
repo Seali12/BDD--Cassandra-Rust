@@ -6,17 +6,20 @@ mod plane;
 mod plugins;
 mod provide_carto;
 
+const BASE_IP_ADDRESS: &str = "127.0.0.1";
+
 use std::{
-    collections::HashMap, fs::File, io::{self, BufRead, BufReader, Read}, net::{TcpListener, TcpStream}, sync::{mpsc::Receiver, Arc, Mutex}, thread::{self, JoinHandle}, time::Duration
+    collections::HashMap, fs::File, io::{self, BufRead, BufReader, Read}, net::{TcpListener, TcpStream}, sync::{mpsc::{Receiver, Sender}, Arc, Mutex}, thread::{self, JoinHandle}, time::Duration
 };
 use lib::crypto::{decrypt_message, encrypt_message};
+use lib::configuration::Configuration;
 
 use crate::plugins::ClickWatcher;
 use airport::Airport;
 use buttons::{NewFlight, NewFlightTracked};
 use egui::{Color32, Context, Ui};
 use lib::threadpool::ThreadPool;
-use logic::state::State;
+use logic::{state::State, command::Command};
 use plane::Plane;
 use provide_carto::CartoMap;
 use std::io::Write;
@@ -67,8 +70,10 @@ pub struct Aplication {
     clicks: ClickWatcher,
     state: Arc<Mutex<State>>,
     receive_state: Receiver<State>,
+    send_command: Sender<Command>,
     list: List,
     selected_airport: Option<Airport>,
+    configuration: Configuration,
     open_popup_date: bool,
     open_popup_update: bool,
     show_plane_info: Option<String>,
@@ -78,7 +83,7 @@ pub struct Aplication {
     name_airport: String,
 }
 impl Aplication {
-    pub fn new(receive_state: Receiver<State>, context: Context) -> Self {
+    pub fn new(receive_state: Receiver<State>, send_command: Sender<Command>, context: Context) -> Self {
         egui_extras::install_image_loaders(&context);
         let state = Arc::new(Mutex::new(State::new_airports_origin()));
 
@@ -106,8 +111,10 @@ impl Aplication {
             clicks: Default::default(),
             state,
             receive_state,
+            send_command,
             list: List::Airports,
             selected_airport: None,
+            configuration: Configuration::from_argv().unwrap_or_default(),
             open_popup_date: false,
             open_popup_update: false,
             airport_date: "2024-10-28".to_string(),
@@ -117,6 +124,124 @@ impl Aplication {
             name_airport: "".to_string(),
 
             
+        }
+    }
+
+    fn show_authentication(&mut self, ui: &mut egui::Ui) -> io::Result<()> {
+        egui::Window::new("Sign in")
+            .collapsible(false)
+            .movable(false)
+            .resizable(false)
+            .anchor(egui::Align2::CENTER_CENTER, [0., 0.])
+            .show(ui.ctx(), |ui| -> io::Result<()> {
+                let mut user = self
+                    .configuration
+                    .get::<String>("user")
+                    .unwrap_or("".to_string());
+                let mut password = self
+                    .configuration
+                    .get::<String>("password")
+                    .unwrap_or("".to_string());
+                let mut ip_address = self
+                    .configuration
+                    .get::<String>("ip_address")
+                    .unwrap_or(BASE_IP_ADDRESS.to_string());
+                let mut port = self
+                    .configuration
+                    .get::<String>("port")
+                    .unwrap_or("8002".to_string());
+
+                ui.label("User");
+                ui.add_sized([350., 20.], |ui: &mut Ui| {
+                    ui.text_edit_singleline(&mut user)
+                });
+
+                ui.label("Password");
+                ui.add_sized([350., 20.], |ui: &mut Ui| {
+                    ui.text_edit_singleline(&mut password)
+                });
+
+                ui.label("IP_address");
+                ui.add_sized([350., 20.], |ui: &mut Ui| {
+                    ui.text_edit_singleline(&mut ip_address)
+                });
+
+                ui.label("Port");
+                ui.add_sized([350., 20.], |ui: &mut Ui| {
+                    ui.text_edit_singleline(&mut port)
+                });
+
+                self.configuration.set("user", user);
+                self.configuration.set("password", password);
+                self.configuration.set("ip_address", ip_address);
+                self.configuration.set("port", port);
+
+                if let Some(error) = self.state.lock().unwrap().error_message.as_ref() {
+                    if !error.is_empty() {
+                        ui.label(
+                            egui::RichText::new(error)
+                                .heading()
+                                .color(egui::Color32::from_rgb(255, 40, 40)),
+                        );
+                    }
+                }
+
+                if ui
+                    .add_sized([350., 40.], egui::Button::new("Connect"))
+                    .clicked()
+                {
+                    Command::configure(&self.send_command, self.configuration.clone());
+                }
+
+                Ok(())
+            });
+
+        Ok(())
+    }
+
+    fn show_application(&mut self, ui: &mut Ui) {
+        // Obtener el estado bloqueado una vez al inicio de la actualización
+        let state_guard = self.state.lock().expect("Failed to lock state").clone();
+
+        let initial_position: walkers::Position = icons::obelisco();
+
+        let map: &mut (dyn TilesManager + Send) = self
+            .options_map
+            .get_mut(&self.chosen_style_map)
+            .unwrap()
+            .as_mut();
+
+        let showing_map: Map<'_, '_, '_> =
+            Map::new(Some(map), &mut self.memory_map, initial_position);
+
+        let final_map: Map<'_, '_, '_> = showing_map
+            .with_plugin(plugins::show_planes(&state_guard.planes))
+            .with_plugin(plugins::show_airports(&state_guard.airports))
+            .with_plugin(plugins::show_airports_destiny(
+                &state_guard.airports_destiny,
+            ))
+            .with_plugin(&mut self.clicks);
+
+        // Draw the map widget.
+        ui.add(final_map);
+        // Draw utility windows.
+        {
+            use buttons::*;
+
+            zoom(ui, &mut self.memory_map);
+            go_to_initial_position(ui, &mut self.memory_map);
+            self.clicks.show_position(ui);
+        }
+
+        list(ui, self);
+
+        // Usar los métodos del state mientras tenemos el lock
+        match self.list {
+            List::Airports => list_airports(ui, &state_guard.airports(), self),
+            List::AirportsDestiny => {
+                list_airports_destiny(ui, &state_guard.airports_destiny(), self)
+            }
+            List::Planes => list_planes_of_airport(ui, &state_guard.planes(), self),
         }
     }
 }
@@ -438,47 +563,7 @@ fn list_airports_destiny(ui: &mut Ui, airports: &[Airport], application: &mut Ap
         list_planes_of_airport(ui, &selected_airport.planes, application);
     }
 }
-// fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
-//     let pool = ThreadPool::new(5);
-//     Ok(thread::spawn(move || {
-//         loop {
-//             match File::open("../files/seguimientoVuelos.txt") {
-//                 Ok(file) => {
-//                     let reader = BufReader::new(file);
-//                     let lines: Vec<String> = reader.lines()
-//                         .map_while(Result::ok)
-//                         .collect();
-//                     // Procesar queries en paralelo
-//                     for line in lines {
-//                         pool.execute(move || {
-//                             let query = format!(
-//                                 "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'", 
-//                                 line
-//                             );
-//                             if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
-//                                 let encrypted_query = encrypt_message(query.as_str());
 
-//                                 //let query_with_newline = format!("{}\n", query);
-//                                 if let Err(e) = stream.write_all(&encrypted_query) {
-//                                     eprintln!("Error sending query: {}", e);
-//                                 }
-//                                 if let Err(e) = stream.flush() {
-//                                     eprintln!("Error flushing stream: {}", e);
-//                                 }
-//                             }
-//                         });
-//                         //ver tema del tiempo, tiene que estar a la par 
-//                         //del thread pool, si lo pongo en 1 segundo lo hace secuencial
-//                         //thread::sleep(Duration::from_secs(1));
-//                     }
-//                 }
-//                 Err(e) => eprintln!("Error leyendo archivo: {}", e),
-//             }
-           
-//             thread::sleep(Duration::from_secs(2));
-//         }
-//     }))
-// }
 fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
     Ok(thread::spawn(move || {
         loop {
@@ -671,48 +756,12 @@ impl eframe::App for Aplication {
         egui::CentralPanel::default()
             .frame(frame)
             .show(context, |ui| {
-                // Obtener el estado bloqueado una vez al inicio de la actualización
-                let state_guard = self.state.lock().expect("Failed to lock state").clone();
-
-                let initial_position: walkers::Position = icons::obelisco();
-
-                let map: &mut (dyn TilesManager + Send) = self
-                    .options_map
-                    .get_mut(&self.chosen_style_map)
-                    .unwrap()
-                    .as_mut();
-
-                let showing_map: Map<'_, '_, '_> =
-                    Map::new(Some(map), &mut self.memory_map, initial_position);
-
-                let final_map: Map<'_, '_, '_> = showing_map
-                    .with_plugin(plugins::show_planes(&state_guard.planes))
-                    .with_plugin(plugins::show_airports(&state_guard.airports))
-                    .with_plugin(plugins::show_airports_destiny(
-                        &state_guard.airports_destiny,
-                    ))
-                    .with_plugin(&mut self.clicks);
-
-                // Draw the map widget.
-                ui.add(final_map);
-                // Draw utility windows.
-                {
-                    use buttons::*;
-                    zoom(ui, &mut self.memory_map);
-                    go_to_initial_position(ui, &mut self.memory_map);
-                    self.clicks.show_position(ui);
+                if !self.state.lock().unwrap().connected {
+                    let _ = self.show_authentication(ui);
+                } else {
+                    self.show_application(ui);
                 }
 
-                list(ui, self);
-
-                // Usar los métodos del state mientras tenemos el lock
-                match self.list {
-                    List::Airports => list_airports(ui, &state_guard.airports(), self),
-                    List::AirportsDestiny => {
-                        list_airports_destiny(ui, &state_guard.airports_destiny(), self)
-                    }
-                    List::Planes => list_planes_of_airport(ui, &state_guard.planes(), self),
-                }
                 egui::Context::request_repaint(context)
             });
     }

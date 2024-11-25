@@ -11,6 +11,8 @@ pub struct State {
     pub airports: Vec<Airport>,
     pub airports_destiny: Vec<Airport>,
     pub planes: Vec<Plane>,
+    pub connected: bool,
+    pub error_message: Option<String>,
 }
 
 impl State {
@@ -46,6 +48,8 @@ impl State {
             airports,
             airports_destiny,
             planes: Vec::new(),
+            connected: false,
+            error_message: None,
         }
     }
 
