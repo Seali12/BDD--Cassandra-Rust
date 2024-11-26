@@ -31,7 +31,7 @@ impl LoginScreen {
 
     fn validate_credentials(&mut self) -> bool {
         if let Ok(file) =
-            File::open("D:/Tp2deymo/Finalizacion-UI/24C2-Mani-Manito/node/accounts.txt")
+            File::open("../node/accounts.txt")
         {
             let reader = BufReader::new(file);
 
