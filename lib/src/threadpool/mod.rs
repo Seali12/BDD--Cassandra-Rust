@@ -1,3 +1,4 @@
+//! A thread pool implementation to manage task concurrency.
 use std::sync::{mpsc, Arc, Mutex};
 use std::thread;
 

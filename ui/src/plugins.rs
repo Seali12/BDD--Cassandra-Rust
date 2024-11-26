@@ -1,3 +1,4 @@
+/// Module for the icons of the planes and airports
 use egui::{Color32, Painter, Response};
 use walkers::{
     extras::{Place, Places, Style},
@@ -6,6 +7,7 @@ use walkers::{
 
 use crate::{airport::Airport, plane::Plane};
 
+/// Show the planes in the map
 pub fn show_planes(planes: &[Plane]) -> impl Plugin {
     let mut places: Vec<Place> = Vec::new();
 
@@ -22,6 +24,7 @@ pub fn show_planes(planes: &[Plane]) -> impl Plugin {
     Places::new(places)
 }
 
+/// Show the airports in the map
 pub fn show_airports(airports: &[Airport]) -> impl Plugin {
     let mut places: Vec<Place> = Vec::new();
 
@@ -36,6 +39,7 @@ pub fn show_airports(airports: &[Airport]) -> impl Plugin {
 
     Places::new(places)
 }
+/// Show the airports in the map
 pub fn show_airports_destiny(airports: &[Airport]) -> impl Plugin {
     let mut places: Vec<Place> = Vec::new();
 
@@ -50,14 +54,14 @@ pub fn show_airports_destiny(airports: &[Airport]) -> impl Plugin {
 
     Places::new(places)
 }
-
+/// Struct to watch the click in the map
 #[derive(Default, Clone)]
 pub struct ClickWatcher {
     pub clicked_at: Option<Position>,
 }
 
 impl ClickWatcher {
-    // Donde hiciste click
+    /// show where did you click
     pub fn show_position(&mut self, ui: &egui::Ui) {
         if let Some(clicked_at) = self.clicked_at {
             egui::Window::new("Clicked Position")

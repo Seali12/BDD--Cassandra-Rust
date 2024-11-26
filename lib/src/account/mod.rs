@@ -1,3 +1,5 @@
+//! Module for managing accounts
+//! 
 use std::{io, vec::IntoIter};
 
 use crate::{
@@ -6,6 +8,8 @@ use crate::{
     serializables::{load_serializable, DeserializationError, Serializable},
 };
 
+/// Struct for managing accounts
+/// contain a user password and the typ of permission
 #[derive(Debug, Clone, PartialEq)]
 pub struct Account {
     pub user: String,
@@ -14,10 +18,12 @@ pub struct Account {
 }
 
 impl Account {
+    /// validate if the user_input and password_input matches
+    /// with the one of the many accounts
     pub fn matches(&self, user: &str, pass: &str) -> bool {
         self.user == user && self.pass == pass
     }
-
+    /// Deserialize the data from the file
     pub fn load(path_file: &str) -> Result<Vec<Account>, io::Error> {
         load_serializable(path_file)
     }
@@ -54,6 +60,7 @@ impl Serializable for Account {
     }
 }
 
+/// Add user and password to the body in the message
 pub fn add_user_and_password_if_existent(
     user: &Option<String>,
     body: &mut Vec<u8>,

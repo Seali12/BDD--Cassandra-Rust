@@ -1,3 +1,4 @@
+//! Module for the initialization and the logic of the system
 use std::{
     io,
     sync::mpsc::{Receiver, Sender},
@@ -9,18 +10,22 @@ use self::{command::Command, state::State};
 pub mod command;
 pub mod state;
 
+/// Struct that contains the state of the system
+/// the command to send
+/// and the recevie command
 pub struct System {
     pub state: State,
     send_state: Sender<State>,
     receive_command: Receiver<Command>,
 }
 
+///Initialize the system
+/// charges the airports and the planes
+/// and starts the main loop
 pub fn try_to_initialize_system(
     receive_command: Receiver<Command>,
     send_state: Sender<State>,
 ) -> io::Result<()> {
-    //  let state: State = State::new();
-    // let state: State = State::new_airports_origin();
     let state = State::new_airports_origin();
 
     let mut system: System = System::new(state, receive_command, send_state);
@@ -31,6 +36,7 @@ pub fn try_to_initialize_system(
 }
 
 impl System {
+    /// Create a new system
     pub fn new(
         state: State,
         receive_command: Receiver<Command>,
@@ -42,10 +48,8 @@ impl System {
             send_state,
         }
     }
-
+    /// Initialize the system
     pub fn initialize(&mut self) -> io::Result<()> {
-        //self.load_airports()?;
-        //self.load_planes()?;
 
         loop {
             if let Err(e) = self.start() {
@@ -132,10 +136,12 @@ impl System {
     }
 }
 
+/// Spawn a new thread for the logic
 pub fn start_logic_thread(receive_command: Receiver<Command>, send_state: Sender<State>) {
     thread::spawn(move || start(receive_command, send_state));
 }
 
+/// Initialize the conecction with the interface
 pub fn start(receive_command: Receiver<Command>, send_state: Sender<State>) {
     //let mut state: State = State::new();
     //let mut state: State = State::new_airports_origin();
@@ -148,6 +154,7 @@ pub fn start(receive_command: Receiver<Command>, send_state: Sender<State>) {
     }
 }
 
+/// Start the connection with the interface and send the commands
 pub fn start_connection(
     state: &mut State,
     receive_command: &Receiver<Command>,

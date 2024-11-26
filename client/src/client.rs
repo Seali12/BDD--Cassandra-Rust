@@ -72,9 +72,13 @@ impl Client {
             port,
         }))
     }
+    /// Exceute the connection to the node with the specified port
+    ///  and the user and password
+    /// 
     pub fn connect(port: &u16) -> io::Result<()> {
         Self::connect_with_user_and_pass(port, None, None)
     }
+    /// Exceute client run with a user and password
     pub fn connect_with_user_and_pass(
         port: &u16,
         user: Option<String>,

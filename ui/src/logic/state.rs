@@ -1,3 +1,6 @@
+//! Module that contains the state of the ui
+//! save the airports and planes
+
 use std::{
     fs::File,
     io::{BufRead, BufReader},
@@ -6,6 +9,8 @@ use std::{
 use crate::{airport::Airport, plane::Plane};
 use walkers::{extras::Style, Position};
 
+/// Struct that contains the state of the ui
+/// like the airports_origin and destiny and planes
 #[derive(Clone)]
 pub struct State {
     pub airports: Vec<Airport>,
@@ -35,7 +40,7 @@ impl State {
         }
         airports
     }
-
+    /// Read the airports fromt the file and then charges in they place, also charges the planes
     pub fn new_airports_origin() -> Self {
         let airports = Self::read_airports_from_file("src/logic/airports_news/airportOrigin.txt");
         let airports_destiny =
@@ -47,33 +52,35 @@ impl State {
             planes: Vec::new(),
         }
     }
-
+    /// Add a new airport to the state
     pub fn add_airport(&mut self, airport: Airport) {
         self.airports.push(airport);
     }
-
+    /// Add a new plane to the state
     pub fn add_plane(&mut self, plane: Plane) {
         self.planes.push(plane);
     }
-
+    /// Return the airports
     pub fn airports(&self) -> Vec<Airport> {
         self.airports.clone()
     }
-
+    /// Return the airports destiny
     pub fn airports_destiny(&self) -> Vec<Airport> {
         self.airports_destiny.clone()
     }
+    /// Return the planes
     pub fn planes(&self) -> Vec<Plane> {
         self.planes.clone()
     }
-
+    /// Return the airport by the name
     pub fn airport(&self, id: String) -> Option<Airport> {
         self.airports.iter().find(|&a| a.name == id).cloned()
     }
-
+    /// Return the plane by the name
     pub fn plane(&self, id: String) -> Option<Plane> {
         self.planes.iter().find(|&p| p.name == id).cloned()
     }
+    /// Add the new plane in the airport and the airport destiny
     pub fn add_plane_to_airport(
         &mut self,
         airport_name: &str,
@@ -163,6 +170,7 @@ impl State {
         Ok(())
     }
 
+    /// Charge the information from the plane so you can visualize it in the ui
     pub fn info_plane(&mut self, parts: Vec<&str>) {
         let plane_number = parts[0];
         let fuel = parts[1].trim();
@@ -237,6 +245,7 @@ impl State {
             update_plane(plane);
         }
     }
+    /// Update the status of the plane
     pub fn update_plane_status(&mut self, plane_number: &str, status: &str) {
         self.airports.iter_mut().for_each(|airport| {
             airport.planes.iter_mut().for_each(|plane| {

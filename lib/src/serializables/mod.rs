@@ -1,3 +1,4 @@
+//! Module for serialize and deserialize data
 use std::{fmt::Display, fs, io, str::Lines};
 
 #[derive(Debug)]

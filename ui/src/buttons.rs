@@ -1,6 +1,9 @@
+//! This module contains the functions that create the buttons and the popups that are used in the UI.
 use egui::{Align2, RichText, Ui, Window};
 use walkers::MapMemory;
 
+/// Struct New flight to store the flight number,
+/// status, origin, destiny and date of a new flight.
 #[derive(Default)]
 pub struct NewFlight {
     pub flight_number: String,
@@ -9,7 +12,7 @@ pub struct NewFlight {
     pub destiny: String,
     pub date: String,
 }
-
+/// Struct New flight tracked to store all the information of a new flight
 #[derive(Default)]
 pub struct NewFlightTracked {
     pub flight_number: String,
@@ -21,6 +24,7 @@ pub struct NewFlightTracked {
     pub coordenates: String,
 }
 
+/// Function that creates the zoom buttons
 pub fn zoom(ui: &Ui, map_memory: &mut MapMemory) {
     Window::new("Map")
         .collapsible(false)
@@ -46,6 +50,7 @@ pub fn zoom(ui: &Ui, map_memory: &mut MapMemory) {
         });
 }
 
+/// Function that creates the buttons to change the date
 pub fn insert_date(ui: &mut Ui, open_popup: &mut bool, my_string: &mut String) {
     if *open_popup {
         Window::new("new date")
@@ -71,7 +76,7 @@ pub fn insert_date(ui: &mut Ui, open_popup: &mut bool, my_string: &mut String) {
             });
     }
 }
-
+/// Function that creates the buttons to change the status
 pub fn change_status(
     ui: &mut Ui,
     open_popup: &mut bool,
@@ -123,7 +128,7 @@ pub fn change_status(
 
     result
 }
-
+/// Function that creates the buttons to creates a new plane
 pub fn insert_flight_dialog(
     ui: &Ui,
     show_dialog: &mut bool,
@@ -184,7 +189,7 @@ pub fn insert_flight_dialog(
 
     submitted
 }
-
+/// Function that creates the buttons to creates a new tracked flight
 pub fn insert_tracked_flight(
     ui: &Ui,
     show_dialog: &mut bool,
@@ -257,6 +262,7 @@ pub fn insert_tracked_flight(
     submitted
 }
 
+/// Fuction that creates the buttons to go to the initial position (obelisco)
 pub fn go_to_initial_position(ui: &Ui, map_memory: &mut MapMemory) {
     if let Some(position) = map_memory.detached() {
         Window::new("Center")

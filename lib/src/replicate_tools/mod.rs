@@ -1,3 +1,4 @@
+//! Module for managing replication of querys between nodes and replicators
 use crate::crypto::{decrypt_message, encrypt_message};
 use crate::utils_node::{execute_node_query, initialize_replicators};
 use std::{

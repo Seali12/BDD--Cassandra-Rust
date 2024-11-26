@@ -1,24 +1,26 @@
-// login.rs
+//! Login screen module
 use egui::{CentralPanel, Context, Window};
 use std::fs::File;
 use std::io::{BufRead, BufReader};
 
+/// Struct that represents the login screen
 pub struct LoginScreen {
     username: String,
     password: String,
     error_message: String,
     authenticated: bool,
-    permission: String, // Add permission field
+    permission: String, 
 }
 
 impl LoginScreen {
+    /// Creates a new instance of the login screen
     pub fn new() -> Self {
         Self {
             username: String::new(),
             password: String::new(),
             error_message: String::new(),
             authenticated: false,
-            permission: String::new(), // Initialize empty permission
+            permission: String::new(), 
         }
     }
 
@@ -54,7 +56,8 @@ impl LoginScreen {
         self.error_message = "Invalid username or password".to_string();
         false
     }
-
+    /// Show the ui of the login screen
+    /// ask for user and password and validate them
     pub fn show(&mut self, ctx: &Context) -> bool {
         CentralPanel::default().show(ctx, |_ui| {
             Window::new("Login")

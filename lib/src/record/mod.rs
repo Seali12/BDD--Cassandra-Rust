@@ -1,3 +1,4 @@
+//! This module contains the Record struct and functions to parse and load records from a csv data input.
 use std::collections::HashMap;
 use std::io::{self, Error, ErrorKind};
 

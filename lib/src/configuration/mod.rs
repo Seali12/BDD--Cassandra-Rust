@@ -1,3 +1,5 @@
+//! Module for managing configurations
+
 use std::{
     collections::HashMap,
     env::args,

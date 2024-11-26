@@ -1,3 +1,5 @@
+//! Module for managing encryption and decryption of messages and frames
+
 use crate::protocols::native_protocol::{Frame, OpCode};
 use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
 use aes::{cipher::generic_array::GenericArray, Aes128};

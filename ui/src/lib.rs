@@ -1,3 +1,5 @@
+//! Module that contains the main logic of the UI
+//! it send command to the client and receive the response
 mod airport;
 mod buttons;
 mod icons;
@@ -30,12 +32,14 @@ use plane::Plane;
 use provide_carto::CartoMap;
 use std::io::Write;
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
+/// Enum of the list of objects to show
 pub enum List {
     Airports,
     AirportsDestiny,
     Planes,
 }
 
+/// Enum of the map providers
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Provider {
     OpenStreetMap,
@@ -69,6 +73,7 @@ fn map_style(context: Context) -> HashMap<Provider, Box<dyn TilesManager + Send>
     providers
 }
 
+/// Struct that contains the Aplication
 pub struct Aplication {
     options_map: HashMap<Provider, Box<dyn TilesManager + Send>>,
     chosen_style_map: Provider,
@@ -88,6 +93,8 @@ pub struct Aplication {
     permission: String,
 }
 impl Aplication {
+    /// Create a new Aplication, load the the image ui, listen to the client
+    /// ask for the plane for each ariport and start the thread to ask for the position of the plane
     pub fn new(receive_state: Receiver<State>, context: Context, permission: String) -> Self {
         egui_extras::install_image_loaders(&context);
         let state = Arc::new(Mutex::new(State::new_airports_origin()));

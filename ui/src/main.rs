@@ -4,6 +4,7 @@ mod login;
 use eframe::{App, CreationContext};
 use egui::ViewportBuilder;
 use login::LoginScreen;
+/// Wrapper for the app
 struct AppWrapper {
     login: LoginScreen,
     app: Option<Aplication>,

@@ -1,7 +1,10 @@
+//! Module for the airport struct
 use walkers::{extras::Style, Position};
 
 use crate::plane::Plane;
 
+///Struct for the airport
+/// contains the position, name, icon, style and planes
 #[derive(Clone)]
 pub struct Airport {
     pub position: Position,
@@ -11,6 +14,7 @@ pub struct Airport {
     pub planes: Vec<Plane>,
 }
 impl Airport {
+    /// Create a new airport with the position, name
     pub fn new(longitude: f64, latitude: f64, name: String) -> Self {
         Self {
             position: Position::from_lon_lat(longitude, latitude),
@@ -20,6 +24,7 @@ impl Airport {
             planes: vec![],
         }
     }
+    /// Add a new plane to the airport
     pub fn add_new_plane_with_position(
         &mut self,
         plane_name: &str,

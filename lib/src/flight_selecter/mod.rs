@@ -1,3 +1,5 @@
+//! Module for selecting flights to monitor from a file and sending queries to the node
+
 use crate::crypto::encrypt_message;
 use crate::threadpool::ThreadPool;
 use std::fs::File;
@@ -8,12 +10,15 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
 
+// Struct that contains a thread_pool and a reader of the file
 pub struct FlightSelecter {
     thread_pool: Arc<ThreadPool>,
     flights_reader: Arc<Mutex<BufReader<File>>>,
 }
 
 impl FlightSelecter {
+    /// Read a file and create a FlightSelecter instance with pool_size
+    /// each thread from the pool will send a query to the node
     pub fn new(pool_size: usize) -> io::Result<Self> {
         let flights_path = PathBuf::from("../files/seguimientoVuelos.txt");
         if !flights_path.exists() {

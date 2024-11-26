@@ -1,3 +1,4 @@
+//! Module for managing flight tracking updates using a thread pool and file reader for concurrent processing
 use crate::threadpool::ThreadPool;
 use rand::Rng;
 use std::fs::File;

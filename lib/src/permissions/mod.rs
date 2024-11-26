@@ -1,3 +1,4 @@
+//! This module contains the `Permissions` enum, which represents the permissions for a user, such as "read", "write"
 use std::{fmt::Display, io};
 
 use crate::protocols::native_protocol::{handle_error, Frame};
