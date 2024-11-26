@@ -117,58 +117,6 @@ impl State {
         Ok(())
     }
 
-    // fn add_plane_to_the_airports(
-    //     &mut self,
-    //     plane: Vec<&str>,
-    //     longitude: f64,
-    //     latitude: f64,
-    // ) -> Result<(), String> {
-    //     let airport_name = plane[0];
-    //     let plane_name = plane[1];
-    //     let status_plane = plane[2];
-    //     let airport_name_destiny = plane[3];
-    //     let plane_date = plane[4];
-
-    //     let airport_index = self
-    //         .airports
-    //         .iter()
-    //         .position(|a| a.name == airport_name)
-    //         .ok_or_else(|| format!("No se encontró el aeropuerto: {}", airport_name))?;
-    //     let airport = &mut self.airports[airport_index];
-    //     if airport.planes.iter().any(|p| p.name == plane_name) {
-    //         return Err(format!(
-    //             "El avión {} ya existe en el aeropuerto {}",
-    //             plane_name, airport_name
-    //         ));
-    //     }
-    //     airport.add_new_plane_with_position(
-    //         plane_name,
-    //         longitude,
-    //         latitude,
-    //         status_plane,
-    //         plane_date,
-    //     );
-    //     let airport_index = self
-    //         .airports_destiny
-    //         .iter()
-    //         .position(|a| a.name == airport_name_destiny)
-    //         .ok_or_else(|| format!("No se encontró el aeropuerto: {}", airport_name_destiny))?;
-    //     let airport = &mut self.airports_destiny[airport_index];
-    //     if airport.planes.iter().any(|p| p.name == plane_name) {
-    //         return Err(format!(
-    //             "El avión {} ya existe en el aeropuerto {}",
-    //             plane_name, airport_name_destiny
-    //         ));
-    //     }
-    //     airport.add_new_plane_with_position(
-    //         plane_name,
-    //         longitude,
-    //         latitude,
-    //         status_plane,
-    //         plane_date,
-    //     );
-    //     Ok(())
-    // }
     fn add_plane_to_the_airports(
         &mut self,
         plane: Vec<&str>,
@@ -264,7 +212,6 @@ impl State {
         let airport_destiny = parts[5];
         let date = parts[6];
 
-        // funcion actualizar el avion
         let update_plane = |plane: &mut Plane| {
             plane.position = Position::from_lat_lon(latitude, longitude);
             plane.information = format!(
@@ -321,48 +268,7 @@ impl State {
             update_plane(plane);
         }
     }
-    /// Update the status of the plane
-    // pub fn update_plane_status(&mut self, plane_number: &str, status: &str) {
-    //     self.airports.iter_mut().for_each(|airport| {
-    //         airport.planes.iter_mut().for_each(|plane| {
-    //             if plane.name == plane_number {
-    //                 plane.change_status(status.to_string());
-    //                 let info = plane.information.clone();
-    //                 let new_info = info.replace(
-    //                     &format!("status: {}", plane.return_last_status()),
-    //                     &format!("status: {}", status),
-    //                 );
-    //                 plane.information = new_info;
-    //             }
-    //         });
-    //     });
-
-    //     self.airports_destiny
-    //         .iter_mut()
-    //         .for_each(|airport_destiny| {
-    //             airport_destiny.planes.iter_mut().for_each(|plane| {
-    //                 if plane.name == plane_number {
-    //                     plane.change_status(status.to_string());
-    //                     let info = plane.information.clone();
-    //                     let new_info = info.replace(
-    //                         &format!("status: {}", plane.return_last_status()),
-    //                         &format!("status: {}", status),
-    //                     );
-    //                     plane.information = new_info;
-    //                 }
-    //             });
-    //         });
-    //     if let Some(plane) = self.planes.iter_mut().find(|p| p.name == plane_number) {
-    //         plane.change_status(status.to_string());
-    //         let info = plane.information.clone();
-    //         let new_info = info.replace(
-    //             &format!("status: {}", plane.return_last_status()),
-    //             &format!("status: {}", status),
-    //         );
-    //         plane.information = new_info;
-    //     }
-    // }
-
+    
     pub fn update_plane_status(&mut self, plane_number: &str, status: &str) {
         Self::update_status_in_airports(&mut self.airports, plane_number, status);
         Self::update_status_in_airports(&mut self.airports_destiny, plane_number, status);

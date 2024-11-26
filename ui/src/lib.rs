@@ -99,18 +99,15 @@ impl Aplication {
         egui_extras::install_image_loaders(&context);
         let state = Arc::new(Mutex::new(State::new_airports_origin()));
 
-        // Simplificar el inicio del servidor
         let state_clone = Arc::clone(&state);
         if let Err(e) = start_listening_client(state_clone) {
             eprintln!("Error starting server: {}", e);
         }
 
-        // 2. Cargar aviones iniciales
         if let Err(e) = read_airports_ask_for_planes("2024-10-28".to_string()) {
             eprintln!("Error loading initial planes: {}", e);
         }
 
-        // 3. Esperar un momento para que se procesen las respuestas
         thread::sleep(Duration::from_secs(1));
         if let Err(e) = ask_posistion_plane() {
             println!("Error al leer el archivo de seguimiento de vuelos {}", e);
@@ -232,8 +229,7 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                     });
                 }
             });
-            // INSERT INTO seguimientoVuelos (flight_number, fuel, speed, coordenates, origin, destiny, date) 
-            //  VALUES ('OO615', 100, 800, '0.0:0.0', 'Oslo', 'Singapore', '2024-10-28')
+
             NEW_FLIGHT_TRACKED.with(|flight_tracked| {
                 let mut flight_tracked = flight_tracked.borrow_mut();
                 if let Some(new_flight_tracked) = flight_tracked.as_mut() {
@@ -315,6 +311,49 @@ fn update_status(query: String) {
         }
     }
 }
+// fn list_planes_of_airport(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplication) {
+//     if !planes.is_empty() {
+//         egui::Window::new("Lista de aviones")
+//             .collapsible(false)
+//             .movable(true)
+//             .resizable(true)
+//             .collapsible(true)
+//             .anchor(egui::Align2::LEFT_TOP, [-10., 10.])
+//             .show(ui.ctx(), |ui| {
+//                 egui::ScrollArea::vertical().show(ui, |ui| {
+//                     for plane in planes {
+//                         if plane.get_date() == aplication.airport_date {
+//                             let name = format!("{}: {}", plane.icon, plane.name);
+
+//                             ui.scope(|ui| {
+//                                 ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
+//                                     Color32::TRANSPARENT;
+//                                 if ui
+//                                     .add_sized([350., 40.], |ui: &mut Ui| ui.button(name))
+//                                     .clicked()
+//                                 {
+//                                     aplication.memory_map.center_at(plane.position);
+//                                     aplication.show_plane_info = Some(plane.information.clone());
+//                                 }
+//                             });
+//                         }
+//                     }
+//                 });
+//             });
+//         if let Some(info) = &aplication.show_plane_info.clone() {
+//             egui::Window::new("Plane Information")
+//                 .collapsible(false)
+//                 .resizable(true)
+//                 .anchor(egui::Align2::LEFT_CENTER, [0.0, 0.0])
+//                 .show(ui.ctx(), |ui| {
+//                     ui.label(info);
+//                     if ui.button("Close").clicked() {
+//                         aplication.show_plane_info = None;
+//                     }
+//                 });
+//         }
+//     }
+// }
 fn list_planes_of_airport(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplication) {
     if !planes.is_empty() {
         egui::Window::new("Lista de aviones")
@@ -324,40 +363,98 @@ fn list_planes_of_airport(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplica
             .collapsible(true)
             .anchor(egui::Align2::LEFT_TOP, [-10., 10.])
             .show(ui.ctx(), |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for plane in planes {
-                        if plane.get_date() == aplication.airport_date {
-                            let name = format!("{}: {}", plane.icon, plane.name);
-
-                            ui.scope(|ui| {
-                                ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
-                                    Color32::TRANSPARENT;
-                                if ui
-                                    .add_sized([350., 40.], |ui: &mut Ui| ui.button(name))
-                                    .clicked()
-                                {
-                                    aplication.memory_map.center_at(plane.position);
-                                    aplication.show_plane_info = Some(plane.information.clone());
-                                }
-                            });
-                        }
-                    }
-                });
+                show_planes_list(ui, planes, aplication);
             });
-        if let Some(info) = &aplication.show_plane_info.clone() {
-            egui::Window::new("Plane Information")
-                .collapsible(false)
-                .resizable(true)
-                .anchor(egui::Align2::LEFT_CENTER, [0.0, 0.0])
-                .show(ui.ctx(), |ui| {
-                    ui.label(info);
-                    if ui.button("Close").clicked() {
-                        aplication.show_plane_info = None;
-                    }
-                });
-        }
+        show_plane_info(ui, aplication);
     }
 }
+
+fn show_planes_list(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplication) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for plane in planes {
+            if plane.get_date() == aplication.airport_date {
+                let name = format!("{}: {}", plane.icon, plane.name);
+
+                ui.scope(|ui| {
+                    ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
+                        Color32::TRANSPARENT;
+                    if ui
+                        .add_sized([350., 40.], |ui: &mut Ui| ui.button(name))
+                        .clicked()
+                    {
+                        aplication.memory_map.center_at(plane.position);
+                        aplication.show_plane_info = Some(plane.information.clone());
+                    }
+                });
+            }
+        }
+    });
+}
+
+fn show_plane_info(ui: &mut Ui, aplication: &mut Aplication) {
+    if let Some(info) = &aplication.show_plane_info.clone() {
+        egui::Window::new("Plane Information")
+            .collapsible(false)
+            .resizable(true)
+            .anchor(egui::Align2::LEFT_CENTER, [0.0, 0.0])
+            .show(ui.ctx(), |ui| {
+                ui.label(info);
+                if ui.button("Close").clicked() {
+                    aplication.show_plane_info = None;
+                }
+            });
+    }
+}
+
+// fn list_airports(ui: &mut Ui, airports: &[Airport], application: &mut Aplication) {
+//     if !airports.is_empty() {
+//         egui::Window::new("Lista de aeropuertos origen")
+//             .collapsible(false)
+//             .movable(true)
+//             .resizable(true)
+//             .collapsible(true)
+//             .anchor(egui::Align2::RIGHT_TOP, [-10., 10.])
+//             .show(ui.ctx(), |ui| {
+//                 egui::ScrollArea::vertical().show(ui, |ui| {
+//                     for airport in airports {
+//                         let name = format!("{}: {}", airport.icon, airport.name);
+
+//                         ui.push_id(airport.name.clone(), |ui| {
+//                             ui.scope(|ui| {
+//                                 ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
+//                                     Color32::TRANSPARENT;
+//                                 if ui
+//                                     .add_sized([250., 50.], |ui: &mut Ui| ui.button(name))
+//                                     .clicked()
+//                                 {
+//                                     application.memory_map.center_at(airport.position);
+//                                     application.selected_airport = Some(airport.clone());
+//                                     let query = format!(
+//                                         "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '{}';",
+//                                         airport.name, application.airport_date
+//                                     );
+//                                     if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+//                                         let encrypted_query = encrypt_message(query.as_str());
+//                                         if let Err(e) = stream.write_all(&encrypted_query) {
+//                                             eprintln!("Error sending query: {}", e);
+//                                         }
+//                                         if let Err(e) = stream.flush() {
+//                                             eprintln!("Error flushing stream: {}", e);
+//                                         }
+//                                     }
+//                                 }
+//                             });
+//                         });
+//                     }
+//                 });
+//             });
+//     }
+
+//     if let Some(selected_airport) = &application.selected_airport.clone() {
+//         list_planes_of_airport(ui, &selected_airport.planes, application);
+//     }
+// }
+
 fn list_airports(ui: &mut Ui, airports: &[Airport], application: &mut Aplication) {
     if !airports.is_empty() {
         egui::Window::new("Lista de aeropuertos origen")
@@ -367,38 +464,7 @@ fn list_airports(ui: &mut Ui, airports: &[Airport], application: &mut Aplication
             .collapsible(true)
             .anchor(egui::Align2::RIGHT_TOP, [-10., 10.])
             .show(ui.ctx(), |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for airport in airports {
-                        let name = format!("{}: {}", airport.icon, airport.name);
-
-                        ui.push_id(airport.name.clone(), |ui| {
-                            ui.scope(|ui| {
-                                ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
-                                    Color32::TRANSPARENT;
-                                if ui
-                                    .add_sized([250., 50.], |ui: &mut Ui| ui.button(name))
-                                    .clicked()
-                                {
-                                    application.memory_map.center_at(airport.position);
-                                    application.selected_airport = Some(airport.clone());
-                                    let query = format!(
-                                        "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '{}';",
-                                        airport.name, application.airport_date
-                                    );
-                                    if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
-                                        let encrypted_query = encrypt_message(query.as_str());
-                                        if let Err(e) = stream.write_all(&encrypted_query) {
-                                            eprintln!("Error sending query: {}", e);
-                                        }
-                                        if let Err(e) = stream.flush() {
-                                            eprintln!("Error flushing stream: {}", e);
-                                        }
-                                    }
-                                }
-                            });
-                        });
-                    }
-                });
+                show_airports_list(ui, airports, application);
             });
     }
 
@@ -406,6 +472,90 @@ fn list_airports(ui: &mut Ui, airports: &[Airport], application: &mut Aplication
         list_planes_of_airport(ui, &selected_airport.planes, application);
     }
 }
+
+fn show_airports_list(ui: &mut Ui, airports: &[Airport], application: &mut Aplication) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for airport in airports {
+            let name = format!("{}: {}", airport.icon, airport.name);
+
+            ui.push_id(airport.name.clone(), |ui| {
+                ui.scope(|ui| {
+                    ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
+                        Color32::TRANSPARENT;
+                    if ui
+                        .add_sized([250., 50.], |ui: &mut Ui| ui.button(name))
+                        .clicked()
+                    {
+                        application.memory_map.center_at(airport.position);
+                        application.selected_airport = Some(airport.clone());
+                        let query = format!(
+                            "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '{}';",
+                            airport.name, application.airport_date
+                        );
+                        if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+                            let encrypted_query = encrypt_message(query.as_str());
+                            if let Err(e) = stream.write_all(&encrypted_query) {
+                                eprintln!("Error sending query: {}", e);
+                            }
+                            if let Err(e) = stream.flush() {
+                                eprintln!("Error flushing stream: {}", e);
+                            }
+                        }
+                    }
+                });
+            });
+        }
+    });
+}
+
+// fn list_airports_destiny(ui: &mut Ui, airports: &[Airport], application: &mut Aplication) {
+//     if !airports.is_empty() {
+//         egui::Window::new("Lista de aeropuertos destino")
+//             .collapsible(false)
+//             .movable(true)
+//             .resizable(true)
+//             .collapsible(true)
+//             .anchor(egui::Align2::RIGHT_CENTER, [-10., 10.])
+//             .show(ui.ctx(), |ui| {
+//                 egui::ScrollArea::vertical().show(ui, |ui| {
+//                     for airport in airports {
+//                         let name = format!("{}: {}", airport.icon, airport.name);
+
+//                         ui.push_id(airport.name.clone(), |ui| {
+//                             ui.scope(|ui| {
+//                                 ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
+//                                     Color32::TRANSPARENT;
+//                                 if ui
+//                                     .add_sized([250., 50.], |ui: &mut Ui| ui.button(name))
+//                                     .clicked()
+//                                 {
+//                                     application.memory_map.center_at(airport.position);
+//                                     application.selected_airport = Some(airport.clone());
+//                                     let query = format!(
+//                                         "SELECT * FROM estadoVuelos WHERE destiny = '{}' AND date = '{}';",
+//                                         airport.name, application.airport_date
+//                                     );
+//                                     if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+//                                         let encrypted_query = encrypt_message(query.as_str());
+
+//                                         if let Err(e) = stream.write_all(&encrypted_query) {
+//                                             eprintln!("Error sending query: {}", e);
+//                                         }
+//                                         if let Err(e) = stream.flush() {
+//                                             eprintln!("Error flushing stream: {}", e);
+//                                         }
+//                                     }
+//                                 }
+//                             });
+//                         });
+//                     }
+//                 });
+//             });
+//     }
+//     if let Some(selected_airport) = &application.selected_airport.clone() {
+//         list_planes_of_airport(ui, &selected_airport.planes, application);
+//     }
+// }
 
 fn list_airports_destiny(ui: &mut Ui, airports: &[Airport], application: &mut Aplication) {
     if !airports.is_empty() {
@@ -416,44 +566,47 @@ fn list_airports_destiny(ui: &mut Ui, airports: &[Airport], application: &mut Ap
             .collapsible(true)
             .anchor(egui::Align2::RIGHT_CENTER, [-10., 10.])
             .show(ui.ctx(), |ui| {
-                egui::ScrollArea::vertical().show(ui, |ui| {
-                    for airport in airports {
-                        let name = format!("{}: {}", airport.icon, airport.name);
-
-                        ui.push_id(airport.name.clone(), |ui| {
-                            ui.scope(|ui| {
-                                ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
-                                    Color32::TRANSPARENT;
-                                if ui
-                                    .add_sized([250., 50.], |ui: &mut Ui| ui.button(name))
-                                    .clicked()
-                                {
-                                    application.memory_map.center_at(airport.position);
-                                    application.selected_airport = Some(airport.clone());
-                                    let query = format!(
-                                        "SELECT * FROM estadoVuelos WHERE destiny = '{}' AND date = '{}';",
-                                        airport.name, application.airport_date
-                                    );
-                                    if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
-                                        let encrypted_query = encrypt_message(query.as_str());
-
-                                        if let Err(e) = stream.write_all(&encrypted_query) {
-                                            eprintln!("Error sending query: {}", e);
-                                        }
-                                        if let Err(e) = stream.flush() {
-                                            eprintln!("Error flushing stream: {}", e);
-                                        }
-                                    }
-                                }
-                            });
-                        });
-                    }
-                });
+                show_airports_destiny_list(ui, airports, application);
             });
     }
     if let Some(selected_airport) = &application.selected_airport.clone() {
         list_planes_of_airport(ui, &selected_airport.planes, application);
     }
+}
+
+fn show_airports_destiny_list(ui: &mut Ui, airports: &[Airport], application: &mut Aplication) {
+    egui::ScrollArea::vertical().show(ui, |ui| {
+        for airport in airports {
+            let name = format!("{}: {}", airport.icon, airport.name);
+
+            ui.push_id(airport.name.clone(), |ui| {
+                ui.scope(|ui| {
+                    ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
+                        Color32::TRANSPARENT;
+                    if ui
+                        .add_sized([250., 50.], |ui: &mut Ui| ui.button(name))
+                        .clicked()
+                    {
+                        application.memory_map.center_at(airport.position);
+                        application.selected_airport = Some(airport.clone());
+                        let query = format!(
+                            "SELECT * FROM estadoVuelos WHERE destiny = '{}' AND date = '{}';",
+                            airport.name, application.airport_date
+                        );
+                        if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+                            let encrypted_query = encrypt_message(query.as_str());
+                            if let Err(e) = stream.write_all(&encrypted_query) {
+                                eprintln!("Error sending query: {}", e);
+                            }
+                            if let Err(e) = stream.flush() {
+                                eprintln!("Error flushing stream: {}", e);
+                            }
+                        }
+                    }
+                });
+            });
+        }
+    });
 }
 
 fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
@@ -482,60 +635,116 @@ fn split_merged_records(message: &str) -> Vec<String> {
         .collect()
 }
 
+// fn start_listening_client(state: Arc<Mutex<State>>) -> io::Result<JoinHandle<()>> {
+//     let listener = TcpListener::bind("127.0.0.1:9020")?;
+//     println!("UI Server listening on port 9020");
+//     let pool = ThreadPool::new(5);
+
+//     Ok(thread::spawn(move || {
+//         if let Ok(stream) = listener.accept() {
+//             let (mut stream, addr) = stream;
+//             println!("Client connection accepted from: {}", addr);
+//             let state = Arc::clone(&state);
+//             let mut buffer = [0u8; 1024];
+
+//             loop {
+//                 match stream.read(&mut buffer) {
+//                     Ok(0) => {
+//                         println!("Client disconnected");
+//                         break;
+//                     }
+//                     Ok(n) => {
+//                         let encrypted_data = &buffer[..n];
+//                         let decrypted_message = decrypt_message(encrypted_data);
+//                         println!("LLEGO EL MENSAJE {}", decrypted_message);
+//                         if !decrypted_message.is_empty() {
+//                             let records = split_merged_records(&decrypted_message);
+
+//                             for record in records {
+//                                 let parts: Vec<&str> = record.split(',').collect();
+//                                 if parts.len() >= 2 {
+//                                     let parts_owned: Vec<String> =
+//                                         parts.iter().map(|&s| s.trim().to_string()).collect();
+//                                     let state = Arc::clone(&state);
+
+//                                     pool.execute(move || {
+//                                         let parts_ref: Vec<&str> =
+//                                             parts_owned.iter().map(|s| s.as_str()).collect();
+//                                         parse_response_and_add_plane(parts_ref, &state);
+//                                     });
+//                                 }
+//                             }
+//                         }
+//                     }
+//                     Err(e) => {
+//                         eprintln!("Error reading from client: {}", e);
+//                         if e.kind() == io::ErrorKind::WouldBlock {
+//                             continue;
+//                         }
+//                         break;
+//                     }
+//                 }
+//             }
+//         }
+//     }))
+// }
+
 fn start_listening_client(state: Arc<Mutex<State>>) -> io::Result<JoinHandle<()>> {
     let listener = TcpListener::bind("127.0.0.1:9020")?;
     println!("UI Server listening on port 9020");
     let pool = ThreadPool::new(5);
 
     Ok(thread::spawn(move || {
-        if let Ok(stream) = listener.accept() {
-            let (mut stream, addr) = stream;
+        if let Ok((stream, addr)) = listener.accept() {
             println!("Client connection accepted from: {}", addr);
             let state = Arc::clone(&state);
-            let mut buffer = [0u8; 1024];
-
-            loop {
-                match stream.read(&mut buffer) {
-                    Ok(0) => {
-                        println!("Client disconnected");
-                        break;
-                    }
-                    Ok(n) => {
-                        let encrypted_data = &buffer[..n];
-                        let decrypted_message = decrypt_message(encrypted_data);
-                        println!("LLEGO EL MENSAJE {}", decrypted_message);
-                        if !decrypted_message.is_empty() {
-                            let records = split_merged_records(&decrypted_message);
-
-                            for record in records {
-                                let parts: Vec<&str> = record.split(',').collect();
-                                if parts.len() >= 2 {
-                                    let parts_owned: Vec<String> =
-                                        parts.iter().map(|&s| s.trim().to_string()).collect();
-                                    let state = Arc::clone(&state);
-
-                                    pool.execute(move || {
-                                        let parts_ref: Vec<&str> =
-                                            parts_owned.iter().map(|s| s.as_str()).collect();
-                                        parse_response_and_add_plane(parts_ref, &state);
-                                    });
-                                }
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("Error reading from client: {}", e);
-                        if e.kind() == io::ErrorKind::WouldBlock {
-                            continue;
-                        }
-                        break;
-                    }
-                }
-            }
+            handle_client_connection(stream, state, pool);
         }
     }))
 }
 
+fn handle_client_connection(mut stream: TcpStream, state: Arc<Mutex<State>>, pool: ThreadPool) {
+    let mut buffer = [0u8; 1024];
+
+    loop {
+        match stream.read(&mut buffer) {
+            Ok(0) => {
+                println!("Client disconnected");
+                break;
+            }
+            Ok(n) => {
+                let encrypted_data = &buffer[..n];
+                let decrypted_message = decrypt_message(encrypted_data);
+
+                if !decrypted_message.is_empty() {
+                    let records = split_merged_records(&decrypted_message);
+
+                    for record in records {
+                        let parts: Vec<&str> = record.split(',').collect();
+                        if parts.len() >= 2 {
+                            let parts_owned: Vec<String> =
+                                parts.iter().map(|&s| s.trim().to_string()).collect();
+                            let state = Arc::clone(&state);
+
+                            pool.execute(move || {
+                                let parts_ref: Vec<&str> =
+                                    parts_owned.iter().map(|s| s.as_str()).collect();
+                                parse_response_and_add_plane(parts_ref, &state);
+                            });
+                        }
+                    }
+                }
+            }
+            Err(e) => {
+                eprintln!("Error reading from client: {}", e);
+                if e.kind() == io::ErrorKind::WouldBlock {
+                    continue;
+                }
+                break;
+            }
+        }
+    }
+}
 fn parse_response_and_add_plane(parts: Vec<&str>, state: &Arc<Mutex<State>>) {
     if parts.len() == 6 {
         let plane_name = parts[0];
@@ -582,8 +791,6 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
             );
             if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
                 let encrypted_query = encrypt_message(query.as_str());
-
-                //let query_with_newline = format!("{}\n", query);
                 if let Err(e) = stream.write_all(&encrypted_query) {
                     eprintln!("Error sending query: {}", e);
                 }
@@ -599,7 +806,6 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
     thread::sleep(Duration::from_secs(1));
     Ok(())
 }
-
 impl eframe::App for Aplication {
     fn update(&mut self, context: &egui::Context, _frame: &mut eframe::Frame) {
         let frame: egui::Frame = egui::Frame {
@@ -607,57 +813,66 @@ impl eframe::App for Aplication {
             ..Default::default()
         };
 
-        if let Ok(new_state) = self.receive_state.try_recv() {
-            if let Ok(mut state) = self.state.lock() {
-                *state = new_state;
-            }
-        }
+        update_state(self);
 
         egui::CentralPanel::default()
             .frame(frame)
             .show(context, |ui| {
                 let state_guard = self.state.lock().expect("Failed to lock state").clone();
 
-                let initial_position: walkers::Position = icons::obelisco();
+                show_map(ui, self, &state_guard);
+                show_utility_windows(ui, self);
+                show_list(ui, self, &state_guard);
 
-                let map: &mut (dyn TilesManager + Send) = self
-                    .options_map
-                    .get_mut(&self.chosen_style_map)
-                    .unwrap()
-                    .as_mut();
-
-                let showing_map: Map<'_, '_, '_> =
-                    Map::new(Some(map), &mut self.memory_map, initial_position);
-
-                let final_map: Map<'_, '_, '_> = showing_map
-                    .with_plugin(plugins::show_planes(&state_guard.planes))
-                    .with_plugin(plugins::show_airports(&state_guard.airports))
-                    .with_plugin(plugins::show_airports_destiny(
-                        &state_guard.airports_destiny,
-                    ))
-                    .with_plugin(&mut self.clicks);
-
-                // Draw the map widget.
-                ui.add(final_map);
-                // Draw utility windows.
-                {
-                    use buttons::*;
-                    zoom(ui, &mut self.memory_map);
-                    go_to_initial_position(ui, &mut self.memory_map);
-                    self.clicks.show_position(ui);
-                }
-
-                list(ui, self);
-
-                // Usar los métodos del state mientras tenemos el lock
-                match self.list {
-                    List::Airports => list_airports(ui, &state_guard.airports(), self),
-                    List::AirportsDestiny => {
-                        list_airports_destiny(ui, &state_guard.airports_destiny(), self)
-                    }
-                    List::Planes => list_planes_of_airport(ui, &state_guard.planes(), self),
-                }
                 egui::Context::request_repaint(context)
             });
+    }
+}
+
+fn update_state(aplication: &mut Aplication) {
+    if let Ok(new_state) = aplication.receive_state.try_recv() {
+        if let Ok(mut state) = aplication.state.lock() {
+            *state = new_state;
+        }
+    }
+}
+
+fn show_map(ui: &mut Ui, aplication: &mut Aplication, state_guard: &State) {
+    let initial_position: walkers::Position = icons::obelisco();
+
+    let map: &mut (dyn TilesManager + Send) = aplication
+        .options_map
+        .get_mut(&aplication.chosen_style_map)
+        .unwrap()
+        .as_mut();
+
+    let showing_map: Map<'_, '_, '_> =
+        Map::new(Some(map), &mut aplication.memory_map, initial_position);
+
+    let final_map: Map<'_, '_, '_> = showing_map
+        .with_plugin(plugins::show_planes(&state_guard.planes))
+        .with_plugin(plugins::show_airports(&state_guard.airports))
+        .with_plugin(plugins::show_airports_destiny(&state_guard.airports_destiny))
+        .with_plugin(&mut aplication.clicks);
+
+    // Draw the map widget.
+    ui.add(final_map);
+}
+
+fn show_utility_windows(ui: &mut Ui, aplication: &mut Aplication) {
+    use buttons::*;
+    zoom(ui, &mut aplication.memory_map);
+    go_to_initial_position(ui, &mut aplication.memory_map);
+    aplication.clicks.show_position(ui);
+}
+
+fn show_list(ui: &mut Ui, aplication: &mut Aplication, state_guard: &State) {
+    list(ui, aplication);
+
+    // Usar los métodos del state mientras tenemos el lock
+    match aplication.list {
+        List::Airports => list_airports(ui, &state_guard.airports(), aplication),
+        List::AirportsDestiny => list_airports_destiny(ui, &state_guard.airports_destiny(), aplication),
+        List::Planes => list_planes_of_airport(ui, &state_guard.planes(), aplication),
     }
 }

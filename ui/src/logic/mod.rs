@@ -61,14 +61,14 @@ impl System {
 
     fn start(&mut self) -> io::Result<()> {
         loop {
-            self.cycle(/*&client*/)?;
+            self.cycle()?;
         }
     }
 
-    fn cycle(&mut self /*, client: &Client*/) -> io::Result<()> {
-        self.read_planes(/*client*/)?;
-        self.read_airports(/*client*/)?;
-        self.read_commands(/*client*/)?;
+    fn cycle(&mut self ) -> io::Result<()> {
+        self.read_planes()?;
+        self.read_airports()?;
+        self.read_commands()?;
 
         std::thread::sleep(std::time::Duration::from_millis(5));
 
@@ -77,13 +77,8 @@ impl System {
 
     fn read_planes(
         &mut self,
-        //client: &Client,
+
     ) -> io::Result<()> {
-        /*
-        for plane in planes {
-            self.state.add_plane(plane);
-        }
-        */
 
         self.update_ui_state();
 
@@ -92,13 +87,7 @@ impl System {
 
     fn read_airports(
         &mut self,
-        //client: &Client,
     ) -> io::Result<()> {
-        /*
-        for airport in airports {
-            self.state.add_airport(airport);
-        }
-        */
 
         self.update_ui_state();
 
@@ -112,14 +101,10 @@ impl System {
         while let Ok(command) = self.receive_command.try_recv() {
             match command {
                 Command::NewPlane(_plane) => {
-                    //self.state.add_plane(plane);
-                    //self.save_planes_to_file();
                     self.update_ui_state()
                 }
 
                 Command::NewAirport(_airport) => {
-                    //self.state.add_airport(airport);
-                    //self.save_planes_to_file();
                     self.update_ui_state()
                 }
             }
@@ -143,8 +128,6 @@ pub fn start_logic_thread(receive_command: Receiver<Command>, send_state: Sender
 
 /// Initialize the conecction with the interface
 pub fn start(receive_command: Receiver<Command>, send_state: Sender<State>) {
-    //let mut state: State = State::new();
-    //let mut state: State = State::new_airports_origin();
     let mut state: State = State::new_airports_origin();
 
     loop {
@@ -164,11 +147,9 @@ pub fn start_connection(
         if let Ok(command) = receive_command.try_recv() {
             match command {
                 Command::NewPlane(_plane) => {
-                    //state.add_plane(plane);
                     let _ = send_state.send(state.clone());
                 }
                 Command::NewAirport(_airport) => {
-                    //state.add_airport(airport);
                     let _ = send_state.send(state.clone());
                 }
             }
