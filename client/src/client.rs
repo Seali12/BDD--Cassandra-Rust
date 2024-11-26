@@ -322,17 +322,41 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> 
     Ok(())
 }
 
+const MAX_RETRIES: u32 = 5;
+const RETRY_DELAY_MS: u64 = 1000;
+
+fn connect_with_retry(address: &str) -> io::Result<TcpStream> {
+    let mut attempts = 0;
+    loop {
+        match TcpStream::connect(address) {
+            Ok(stream) => {
+                println!("Successfully connected to UI port 9020 after {} attempts", attempts);
+                return Ok(stream);
+            }
+            Err(e) => {
+                attempts += 1;
+                if attempts >= MAX_RETRIES {
+                    return Err(io::Error::new(
+                        io::ErrorKind::ConnectionRefused,
+                        format!("Failed to connect after {} attempts: {}", MAX_RETRIES, e),
+                    ));
+                }
+                println!("Connection attempt {} failed, retrying in {}ms...", attempts, RETRY_DELAY_MS);
+                thread::sleep(Duration::from_millis(RETRY_DELAY_MS));
+            }
+        }
+    }
+}
+
 fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
     thread::spawn(move || -> io::Result<()> {
         let address = format!("{}:{}", "127.0.0.1", 9020);
-        let mut stream = TcpStream::connect(address)?;
-        println!("Connected to UI port 9020");
+        let mut stream = connect_with_retry(&address)?;
 
         loop {
             match result_rx.recv() {
                 Ok(fila_leida) => {
                     if !fila_leida.is_empty() {
-                        // Procesar la cadena caracter por caracter
                         let current_record = String::new();
                         let mut records: Vec<String> = Vec::new();
                         let chars: Vec<char> = fila_leida.chars().collect();
@@ -344,6 +368,7 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
                                 stream.write_all(b"\n")?;
                                 stream.flush()?;
                             }
+                            thread::sleep(Duration::from_millis(100));
                         }
                     }
                 }

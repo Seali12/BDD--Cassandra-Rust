@@ -503,7 +503,7 @@ fn start_listening_client(state: Arc<Mutex<State>>) -> io::Result<JoinHandle<()>
                     Ok(n) => {
                         let encrypted_data = &buffer[..n];
                         let decrypted_message = decrypt_message(encrypted_data);
-
+                        println!("LLEGO EL MENSAJE {}", decrypted_message);
                         if !decrypted_message.is_empty() {
                             let records = split_merged_records(&decrypted_message);
 
