@@ -16,14 +16,13 @@ pub fn show_planes(planes: &[Plane]) -> impl Plugin {
             position: plane.position,
             // label: format!("Flight number: {}, state: {}", plane.name, plane.return_last_status()),
             label: format!("Flight number: {}", plane.name),
-            symbol: "✈️".chars().next().unwrap(),
+            symbol: "✈️".chars().next().unwrap_or('▶'),
             style: Style::default(),
         });
     }
 
     Places::new(places)
 }
-
 /// Show the airports in the map
 pub fn show_airports(airports: &[Airport]) -> impl Plugin {
     let mut places: Vec<Place> = Vec::new();

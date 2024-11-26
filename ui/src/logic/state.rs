@@ -100,12 +100,12 @@ impl State {
             plane_date,
         ];
         self.add_plane_to_the_airports(new_plane, longitude, latitude)?;
-
+    
         if !self.planes.iter().any(|p| p.name == plane_name) {
             let new_plane = Plane {
                 position: Position::from_lon_lat(longitude, latitude),
                 name: plane_name.to_string(),
-                icon: "✈️".chars().nth(0).unwrap().to_string(),
+                icon: "✈️".chars().nth(0).unwrap_or('▶').to_string(),
                 style: Style::default(),
                 status: status_plane.to_string(),
                 information: "".to_string(),
@@ -113,7 +113,7 @@ impl State {
             };
             self.planes.push(new_plane);
         }
-
+    
         Ok(())
     }
 

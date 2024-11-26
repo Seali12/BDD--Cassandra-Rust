@@ -237,7 +237,7 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                         let mut show = show.borrow_mut();
                         if let Some(submitted_flight) = buttons::insert_tracked_flight(ui, &mut show, new_flight_tracked) {
                             let query = format!(
-                                "INSERT INTO seguimientoVuelos (flight_number, fuel, speed, coordenates, origin, destiny, date)  VALUES ('{}', {}, {}, '{}', '{}', '{}','{}');",
+                                "INSERT INTO seguimientoVuelos (flight_number, fuel, speed, coordenates, origin, destiny, date) VALUES ('{}', {}, {}, '{}', '{}', '{}','{}');",
                                 submitted_flight.flight_number,
                                 submitted_flight.fuel,
                                 submitted_flight.speed,
@@ -245,15 +245,25 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                                 submitted_flight.origin,
                                 submitted_flight.destiny,
                                 submitted_flight.date,
-
                             );
-                            aplication.state.lock().unwrap().add_plane_to_airport(
-                            &submitted_flight.origin,
-                            &submitted_flight.destiny,
-                            &submitted_flight.flight_number,
-                            "In Flight",
-                            &submitted_flight.date
-                            ).ok();
+        
+                            // Replace unwrap with proper error handling
+                            if let Err(e) = aplication.state.lock().map_err(|e| {
+                                eprintln!("Failed to lock state: {}", e);
+                            }).and_then(|mut state| {
+                                state.add_plane_to_airport(
+                                    &submitted_flight.origin,
+                                    &submitted_flight.destiny,
+                                    &submitted_flight.flight_number,
+                                    "In Flight",
+                                    &submitted_flight.date
+                                ).map_err(|e| {
+                                    eprintln!("Failed to add plane to airport: {}", e);
+                                })
+                            }) {
+                                eprintln!("Error updating state: {:?}", e);
+                            }
+        
                             let parts = vec![
                                 submitted_flight.flight_number.as_str(),
                                 submitted_flight.fuel.as_str(),
@@ -263,7 +273,16 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                                 submitted_flight.destiny.as_str(),
                                 submitted_flight.date.as_str()
                             ];
-                            aplication.state.lock().unwrap().info_plane(parts);
+        
+                            // Replace unwrap with proper error handling
+                            if let Err(e) = aplication.state.lock().map_err(|e| {
+                                eprintln!("Failed to lock state: {}", e);
+                            }).map(|mut state| {
+                                state.info_plane(parts);
+                            }) {
+                                eprintln!("Error updating plane info: {:?}", e);
+                            }
+        
                             if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
                                 let encrypted_query = encrypt_message(query.as_str());
                                 if let Err(e) = stream.write_all(&encrypted_query) {
@@ -273,20 +292,35 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
                                     eprintln!("Error flushing stream: {}", e);
                                 }
                             }
-
-                            // reseteamos el formulario
+        
                             *new_flight_tracked = NewFlightTracked::default();
                         }
                     });
                 }
             });
+        
             if aplication.open_popup_update {
-                let result = buttons::change_status(ui, &mut aplication.open_popup_update,&mut aplication.plane_name,
+                let result = buttons::change_status(
+                    ui,
+                    &mut aplication.open_popup_update,
+                    &mut aplication.plane_name,
                     &mut aplication.new_status,
-                    &mut aplication.name_airport,&mut aplication.airport_date
+                    &mut aplication.name_airport,
+                    &mut aplication.airport_date
                 );
                 if !result.is_empty() {
-                    aplication.state.lock().unwrap().update_plane_status(aplication.plane_name.as_str(), aplication.new_status.as_str());
+                    // Replace unwrap with proper error handling
+                    if let Err(e) = aplication.state.lock().map_err(|e| {
+                        eprintln!("Failed to lock state: {}", e);
+                    }).map(|mut state| {
+                        state.update_plane_status(
+                            aplication.plane_name.as_str(),
+                            aplication.new_status.as_str()
+                        );
+                    }) {
+                        eprintln!("Error updating plane status: {:?}", e);
+                    }
+        
                     update_status(result);
                     aplication.open_popup_update = false;
                     aplication.plane_name = "".to_string();
@@ -840,11 +874,16 @@ fn update_state(aplication: &mut Aplication) {
 fn show_map(ui: &mut Ui, aplication: &mut Aplication, state_guard: &State) {
     let initial_position: walkers::Position = icons::obelisco();
 
-    let map: &mut (dyn TilesManager + Send) = aplication
+    let map: &mut (dyn TilesManager + Send) = match aplication
         .options_map
         .get_mut(&aplication.chosen_style_map)
-        .unwrap()
-        .as_mut();
+    {
+        Some(map) => map.as_mut(),
+        None => {
+            eprintln!("Failed to get map for style {:?}", aplication.chosen_style_map);
+            return;
+        }
+    };
 
     let showing_map: Map<'_, '_, '_> =
         Map::new(Some(map), &mut aplication.memory_map, initial_position);

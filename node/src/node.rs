@@ -918,9 +918,18 @@ impl Node {
     ) -> String {
         let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
         let buffer = [0; 1024];
+        
+        // Parse address with error handling
+        let socket_addr = match address.parse() {
+            Ok(addr) => addr,
+            Err(e) => {
+                eprintln!("Failed to parse address {}: {}", address, e);
+                return format!("{},0,QUERY_ERROR,Failed to parse address", id);
+            }
+        };
+    
         //conecta con un timeout corto
-        let stream =
-            TcpStream::connect_timeout(&address.parse().unwrap(), Duration::from_millis(100));
+        let stream = TcpStream::connect_timeout(&socket_addr, Duration::from_millis(100));
         match stream {
             Ok(mut stream) => {
                 // timeouts para lectura/escritura también
@@ -930,7 +939,7 @@ impl Node {
                 stream
                     .set_read_timeout(Some(Duration::from_millis(100)))
                     .ok();
-
+    
                 let message = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
                 let encrypted_data = encrypt_message(&message);
                 if let Err(e) = stream.write_all(&encrypted_data) {
