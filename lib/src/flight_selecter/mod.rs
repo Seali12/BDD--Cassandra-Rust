@@ -1,14 +1,16 @@
 //! Module for selecting flights to monitor from a file and sending queries to the node
 
-use crate::crypto::encrypt_message;
-use crate::threadpool::ThreadPool;
-use std::fs::File;
-use std::io::{self, BufRead, BufReader, Seek, SeekFrom, Write};
-use std::net::TcpStream;
-use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
-use std::thread;
-use std::time::Duration;
+use crate::{crypto::encrypt_message, threadpool::ThreadPool};
+
+use std::{
+    fs::File,
+    io::{self, BufRead, BufReader, Seek, SeekFrom, Write},
+    net::TcpStream,
+    path::PathBuf,
+    sync::{Arc, Mutex, MutexGuard},
+    thread,
+    time::Duration
+};
 
 // Struct that contains a thread_pool and a reader of the file
 pub struct FlightSelecter {
@@ -20,7 +22,8 @@ impl FlightSelecter {
     /// Read a file and create a FlightSelecter instance with pool_size
     /// each thread from the pool will send a query to the node
     pub fn new(pool_size: usize) -> io::Result<Self> {
-        let flights_path = PathBuf::from("../files/seguimientoVuelos.txt");
+        let flights_path: PathBuf = PathBuf::from("../files/seguimientoVuelos.txt");
+
         if !flights_path.exists() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -28,7 +31,7 @@ impl FlightSelecter {
             ));
         }
 
-        let flights_file = File::open(flights_path)?;
+        let flights_file: File = File::open(flights_path)?;
 
         Ok(FlightSelecter {
             thread_pool: Arc::new(ThreadPool::new(pool_size)),
@@ -37,8 +40,8 @@ impl FlightSelecter {
     }
 
     fn read_next_flight(reader: &Arc<Mutex<BufReader<File>>>) -> io::Result<Option<String>> {
-        let mut line = String::new();
-        let mut reader_guard = reader
+        let mut line: String = String::new();
+        let mut reader_guard: MutexGuard<'_, BufReader<File>> = reader
             .lock()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
 
@@ -46,6 +49,7 @@ impl FlightSelecter {
             Ok(0) => {
                 // Si llegamos al final del archivo, volvemos al inicio
                 reader_guard.seek(SeekFrom::Start(0))?;
+                
                 if reader_guard.read_line(&mut line)? == 0 {
                     return Ok(None);
                 }
@@ -59,11 +63,12 @@ impl FlightSelecter {
 
     fn send_query(query: String) {
         if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
-            let encrypted_query = encrypt_message(query.as_str());
+            let encrypted_query: Vec<u8> = encrypt_message(query.as_str());
 
             if let Err(e) = stream.write_all(&encrypted_query) {
                 eprintln!("Error sending query: {}", e);
             }
+
             if let Err(e) = stream.flush() {
                 eprintln!("Error flushing stream: {}", e);
             }
@@ -72,21 +77,23 @@ impl FlightSelecter {
 
     /// Initiates continuous monitoring of flights by sending periodic queries. Part of tracking system.
     pub fn start_periodic_queries(&self) {
-        let flights_reader = Arc::clone(&self.flights_reader);
-        let thread_pool = Arc::clone(&self.thread_pool);
+        let flights_reader: Arc<Mutex<BufReader<File>>> = Arc::clone(&self.flights_reader);
+        let thread_pool: Arc<ThreadPool> = Arc::clone(&self.thread_pool);
 
         thread::spawn(move || loop {
             if let Ok(Some(flight)) = Self::read_next_flight(&flights_reader) {
-                let query = format!(
+                let query: String = format!(
                     "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'",
                     flight
                 );
 
-                let query_clone = query.clone();
+                let query_clone: String = query.clone();
+
                 let _ = thread_pool.execute(move || {
                     Self::send_query(query_clone);
                 });
             }
+
             thread::sleep(Duration::from_secs(2));
         });
     }
@@ -97,13 +104,16 @@ impl FlightSelecter {
             .lock()
             .unwrap()
             .seek(SeekFrom::Start(0))?;
+
         Ok(())
     }
 }
 
 /// Creates and starts a FlightSelecter instance to monitor flight tracking data.
 pub fn start_flight_queries() -> io::Result<()> {
-    let selecter = FlightSelecter::new(10)?;
+    let selecter: FlightSelecter = FlightSelecter::new(10)?;
+
     selecter.start_periodic_queries();
+
     Ok(())
 }
