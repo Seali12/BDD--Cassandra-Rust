@@ -23,8 +23,9 @@ impl Account {
     pub fn matches(&self, user: &str, pass: &str) -> bool {
         self.user == user && self.pass == pass
     }
+
     /// Deserialize the data from the file
-    pub fn load(path_file: &str) -> Result<Vec<Account>, io::Error> {
+    pub fn load(path_file: &str) -> io::Result<Vec<Account>> {
         load_serializable(path_file)
     }
 }
@@ -40,7 +41,9 @@ impl Serializable for Account {
     {
         let line: String =
             String::from_utf8(data.to_vec()).map_err(|_| DeserializationError::InvalidData)?;
+
         let mut parameters: IntoIter<String> = csv_parse_line(line.as_str()).into_iter();
+
         let user: String = parameters
             .next()
             .ok_or(DeserializationError::MissingField)?;
@@ -48,13 +51,14 @@ impl Serializable for Account {
         let pass: String = parameters
             .next()
             .ok_or(DeserializationError::MissingField)?;
+
         let permissions_str: String = parameters
             .next()
             .ok_or(DeserializationError::MissingField)?;
 
         Ok(Account {
-            user: user.to_string(),
-            pass: pass.to_string(),
+            user,
+            pass,
             permissions: Permissions::from_string(&permissions_str),
         })
     }
@@ -70,6 +74,7 @@ pub fn add_user_and_password_if_existent(
         body.push(b'|');
         body.extend_from_slice(user_query.as_bytes());
     }
+
     if let Some(pass_query) = password {
         body.push(b'|');
         body.extend_from_slice(pass_query.as_bytes());
@@ -108,7 +113,6 @@ mod tests {
         assert!(!account.matches("prueba", "prueba1235"));
     }
 
-    /*
     #[test]
     fn assert_accounts_are_loaded_correctly() {
         let account1: Account = Account {
@@ -116,39 +120,42 @@ mod tests {
             pass: "admin1234".to_string(),
             permissions: Permissions::Write,
         };
+
         let account2: Account = Account {
             user: "nacho".to_string(),
             pass: "nacho1234".to_string(),
             permissions: Permissions::Read,
         };
+
         let account3: Account = Account {
             user: "lucas".to_string(),
             pass: "lucas1234".to_string(),
             permissions: Permissions::Read,
         };
+
         let account4: Account = Account {
             user: "licha".to_string(),
             pass: "licha1234".to_string(),
             permissions: Permissions::Read,
         };
+
         let account5: Account = Account {
             user: "rodo".to_string(),
             pass: "rodo1234".to_string(),
             permissions: Permissions::Read,
         };
 
-        let accounts: Vec<Account> = Account::load("../files/accounts.txt").unwrap();
+        let accounts: Vec<Account> = Account::load("../node/accounts.txt").unwrap();
 
         assert_eq!(
             accounts,
             vec![account1, account2, account3, account4, account5]
         );
     }
-    */
 
     #[test]
     fn assert_accounts_are_not_loaded_with_non_existing_file() {
-        let accounts: Result<Vec<Account>, io::Error> = Account::load("../files/acouts.txt");
+        let accounts: io::Result<Vec<Account>> = Account::load("../node/acouts.txt");
 
         assert!(accounts.is_err());
 
@@ -157,10 +164,9 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::NotFound);
     }
 
-    /*
     #[test]
     fn assert_accounts_are_not_loaded_with_file_with_invalid_accounts_format() {
-        let accounts: Result<Vec<Account>, io::Error> =
+        let accounts: io::Result<Vec<Account>> =
             Account::load("../files/invalid_accounts.txt");
 
         assert!(accounts.is_err());
@@ -170,7 +176,7 @@ mod tests {
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert_eq!(error.to_string(), "Error deserializing data");
     }
-    */
+
     #[test]
     fn assert_account_serialization_is_done_correctly() {
         let account: Account = Account {
