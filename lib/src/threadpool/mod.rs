@@ -1,6 +1,5 @@
 //! A thread pool implementation to manage task concurrency.
-use std::sync::{mpsc, Arc, Mutex};
-use std::thread;
+use std::{sync::{mpsc::{self, Receiver, RecvError}, Arc, Mutex}, thread::{self, JoinHandle}};
 
 // Define a `Job` type as a trait object that is safe to share across threads
 type Job = Box<dyn FnOnce() + Send + 'static>;
@@ -21,9 +20,9 @@ impl ThreadPool {
         assert!(size > 0);
 
         let (sender, receiver) = mpsc::channel();
-        let receiver = Arc::new(Mutex::new(receiver));
+        let receiver: Arc<Mutex<Receiver<Box<dyn FnOnce() + Send>>>> = Arc::new(Mutex::new(receiver));
 
-        let mut workers = Vec::with_capacity(size);
+        let mut workers: Vec<Worker> = Vec::with_capacity(size);
 
         for id in 0..size {
             workers.push(Worker::new(id, Arc::clone(&receiver)));
@@ -45,6 +44,7 @@ impl ThreadPool {
                 .send(Box::new(f))
                 .map_err(|e| format!("Failed to send the task: {}", e))?;
         }
+
         Ok(())
     }
 }
@@ -52,6 +52,7 @@ impl ThreadPool {
 impl Drop for ThreadPool {
     fn drop(&mut self) {
         drop(self.sender.take());
+
         for worker in &mut self.workers {
             if let Some(thread) = worker.thread.take() {
                 if let Err(e) = thread.join() {
@@ -70,8 +71,8 @@ struct Worker {
 impl Worker {
     /// Creates a new worker with a thread that waits for tasks.
     fn new(id: usize, receiver: Arc<Mutex<mpsc::Receiver<Job>>>) -> Worker {
-        let thread = thread::spawn(move || loop {
-            let job = match receiver.lock() {
+        let thread: JoinHandle<()> = thread::spawn(move || loop {
+            let job: Result<Box<dyn FnOnce() + Send>, RecvError> = match receiver.lock() {
                 Ok(receiver_guard) => receiver_guard.recv(),
                 Err(e) => {
                     println!("Worker {} failed to acquire lock: {:?}", id, e);

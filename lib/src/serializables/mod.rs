@@ -33,7 +33,7 @@ pub trait Serializable {
 
 /// Takes the path to a file name, with serializable content, deserializes it,
 /// and returns its content
-pub fn load_serializable<T: Serializable>(path: &str) -> Result<T, io::Error> {
+pub fn load_serializable<T: Serializable>(path: &str) -> io::Result<T> {
     let data: Vec<u8> = fs::read(path)?;
 
     T::deserialize(&data)
@@ -62,14 +62,19 @@ impl<T: Serializable> Serializable for Vec<T> {
     {
         let text: String =
             String::from_utf8(data.to_vec()).map_err(|_| DeserializationError::InvalidData)?;
+
         let lines: Lines<'_> = text.lines();
+
         let mut result: Vec<T> = Vec::new();
+
         for line in lines {
             if line.trim().is_empty() {
                 continue;
             }
+
             let bytes: &[u8] = line.as_bytes();
             let element: T = T::deserialize(bytes)?;
+            
             result.push(element);
         }
 

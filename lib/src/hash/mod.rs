@@ -2,8 +2,11 @@
 //! hashes values based on specific fields origin/date or destination/date
 //! and maps these hashed values to node IDs
 use murmur3::murmur3_32;
+
 use std::io::{self, Cursor};
+
 const CANTIDAD_NODOS: usize = 8;
+
 // *** FUNCIONES HASHING ***
 /// Return the value of the node who has the value hash
 pub fn hashing(value: String) -> usize {
@@ -28,6 +31,7 @@ pub fn hash_key(key: &str) -> io::Result<usize> {
             format!("Error hashing value: {:?}", e),
         )
     })?;
+    
     Ok(hash as usize)
 }
 
@@ -40,7 +44,7 @@ mod tests {
     #[test]
     fn assert_hashing_gives_correct_and_valid_value() {
         let key: &str = "test";
-        let result: Result<usize, io::Error> = hash_key(key);
+        let result: io::Result<usize> = hash_key(key);
 
         assert!(result.is_ok());
 
