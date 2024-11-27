@@ -19,7 +19,6 @@ use crate::{
     protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
 };
 use rand::Rng;
-use std::default;
 use std::{
     collections::{HashMap, HashSet},
     env,

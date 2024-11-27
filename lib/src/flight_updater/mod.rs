@@ -87,7 +87,7 @@ impl FlightUpdater {
                     );
 
                     let update_query_clone = update_query.clone();
-                    thread_pool.execute(move || {
+                    let _ = thread_pool.execute(move || {
                         Self::send_update_query(update_query_clone);
                     });
                 }
@@ -108,7 +108,7 @@ impl FlightUpdater {
 
 /// Creates and starts a FlightUpdater instance to maintain flight positions.
 pub fn start_flight_updates() -> io::Result<()> {
-    let updater = FlightUpdater::new(4)?;
+    let updater = FlightUpdater::new(10)?;
     updater.start_periodic_updates();
     Ok(())
 }

@@ -83,7 +83,7 @@ impl FlightSelecter {
                 );
 
                 let query_clone = query.clone();
-                thread_pool.execute(move || {
+                let _ = thread_pool.execute(move || {
                     Self::send_query(query_clone);
                 });
             }
@@ -103,7 +103,7 @@ impl FlightSelecter {
 
 /// Creates and starts a FlightSelecter instance to monitor flight tracking data.
 pub fn start_flight_queries() -> io::Result<()> {
-    let selecter = FlightSelecter::new(4)?;
+    let selecter = FlightSelecter::new(10)?;
     selecter.start_periodic_queries();
     Ok(())
 }

@@ -757,7 +757,7 @@ fn handle_client_connection(mut stream: TcpStream, state: Arc<Mutex<State>>, poo
                                 parts.iter().map(|&s| s.trim().to_string()).collect();
                             let state = Arc::clone(&state);
 
-                            pool.execute(move || {
+                             let _ = pool.execute(move || {
                                 let parts_ref: Vec<&str> =
                                     parts_owned.iter().map(|s| s.as_str()).collect();
                                 parse_response_and_add_plane(parts_ref, &state);
@@ -808,13 +808,11 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
     let reader = BufReader::new(file);
     let pool = ThreadPool::new(4);
 
-    // Recolectar todas las líneas primero
     let lines: Vec<String> = reader.lines().map_while(Result::ok).collect();
 
-    // Procesar queries en paralelo
     for line in lines {
         let date = airport_date.clone();
-        pool.execute(move || {
+        let _ = pool.execute(move || {
             let parts: Vec<&str> = line.split(',').collect();
             let query = format!(
                 "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '{}';",
@@ -833,7 +831,6 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
         thread::sleep(Duration::from_millis(400));
     }
 
-    // Esperar a que terminen todas las queries
     thread::sleep(Duration::from_secs(1));
     Ok(())
 }
