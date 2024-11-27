@@ -37,12 +37,15 @@ impl Configuration {
             values: HashMap::new(),
         }
     }
+
     pub fn len(&self) -> usize {
         self.values.len()
     }
+
     pub fn is_empty(&self) -> bool {
         self.values.is_empty()
     }
+
     /// Reads a configuration file and converts it to a Configuration struct
     pub fn read(path: &str) -> io::Result<Self> {
         // Read configuration file
@@ -50,14 +53,17 @@ impl Configuration {
 
         Ok(Self::parse(&content))
     }
+
     /// Gets a configuration value
     pub fn get<T: FromStr>(&self, key: &str) -> Option<T> {
         self.values.get(key).and_then(|v| v.parse().ok())
     }
+
     /// Sets a configuration value
     pub fn set<T: ToString>(&mut self, key: &str, value: T) {
         self.values.insert(key.to_string(), value.to_string());
     }
+
     /// Parses a configuration file with format 'key=value' and converts it to a Configuration struct
     pub fn parse(text: &str) -> Self {
         let mut config: Configuration = Configuration::new();
@@ -79,6 +85,7 @@ impl Configuration {
 
         config
     }
+
     /// Receives a value and if neccessary, removes quotes
     pub fn parse_value(value: &str) -> String {
         let trim_value: &str = value.trim();
@@ -89,6 +96,7 @@ impl Configuration {
             trim_value.to_string()
         }
     }
+
     /// Takes a parameter vector in format 'key=value' and converts it to a Configuration struct
     pub fn from_parameters(parameters: &[&str]) -> Self {
         let mut config: Configuration = Configuration::new();
@@ -105,6 +113,7 @@ impl Configuration {
 
         config
     }
+    
     /// It's the same as 'from_parameters' but if a 'config' parameters is found,
     /// it reads the configuration file in that parameters and merges the values
     /// from both origins
