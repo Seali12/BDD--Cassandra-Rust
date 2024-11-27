@@ -2,11 +2,12 @@
 //! connections. It includes neighbor generation, connection
 //! replacement, and configuration settings for IP and port management.
 use super::protocols::gossip_digest::GossipDigest;
-use crate::account::Account;
-use crate::crypto::encrypt_message;
-use crate::permissions::Permissions;
-use crate::record::Record;
+
 use crate::{
+    account::Account, 
+    crypto::encrypt_message, 
+    permissions::Permissions, 
+    record::Record,
     cql::{
         errors::{ErrorCql, GenericResult},
         execute::execute_query,
@@ -18,17 +19,20 @@ use crate::{
     hash::hashing,
     protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
 };
+
 use rand::Rng;
+
 use std::{
     collections::{HashMap, HashSet},
     env,
     fs::{File, OpenOptions},
-    io::{self, BufReader, Error, Write},
+    io::{self, BufReader, Write, BufRead},
     net::{SocketAddr, TcpListener, TcpStream},
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
+    fs, str::Lines
 };
-use std::{fs, io::BufRead};
+
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
@@ -37,28 +41,35 @@ pub fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String>
     let socket_address: SocketAddr = listener.local_addr()?;
     let string_socket_address: String = socket_address.to_string();
     let vector_socket_address: Vec<&str> = string_socket_address.split(':').collect();
+
     Ok(vector_socket_address[0].to_string())
 }
+
 /// Initializes a node's listener on a specific port based on its id
 /// and assign a gossip_digest
 pub fn initilize_node_information(
     id: &str,
-) -> Result<(TcpListener, HashMap<String, GossipDigest>), Error> {
+) -> io::Result<(TcpListener, HashMap<String, GossipDigest>)> {
     let port: usize = BASE_PORT + id.parse::<usize>().unwrap_or(0);
     let listener: TcpListener = TcpListener::bind(format!("{}:{}", BASE_IP_ADDRESS, port))?;
     let mut node_information_for_gossip: HashMap<String, GossipDigest> = HashMap::new();
     let mut ip_address: String = take_ip_address_from_socket(&listener)?;
+
     ip_address.pop();
     ip_address.push_str(id);
+
     node_information_for_gossip.insert(id.to_owned(), GossipDigest::new(ip_address.clone()));
+
     Ok((listener, node_information_for_gossip))
 }
+
 ///  Assing to each node the replicators
 ///  this replicators are constants during the run.
 pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
     let mut replicators_map: HashMap<String, Vec<String>> = HashMap::new();
+
     for id_i32 in 1..=8 {
-        let id = id_i32.to_string();
+        let id: String = id_i32.to_string();
         let mut replicators: Vec<String> = Vec::new();
 
         if id_i32 == 1 {
@@ -68,13 +79,16 @@ pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
             replicators.push("7".to_string());
             replicators.push("1".to_string());
         } else {
-            let id_left = (id_i32 - 1).to_string(); // Nodo a la izquierda
-            let id_right = (id_i32 + 1).to_string(); // Nodo a la derecha
+            let id_left: String = (id_i32 - 1).to_string(); // Nodo a la izquierda
+            let id_right: String = (id_i32 + 1).to_string(); // Nodo a la derecha
+
             replicators.push(id_left);
             replicators.push(id_right);
         }
+
         replicators_map.insert(id, replicators);
     }
+
     replicators_map
 }
 /// Generate a random neighbors for a node, they are diferent from
@@ -85,9 +99,11 @@ pub fn generate_rand_neighbors(
     id: &Arc<String>,
     current_neighbors: HashSet<String>,
 ) -> Vec<String> {
-    let mut new_neighbors = Vec::new();
+    let mut new_neighbors: Vec<String> = Vec::new();
+
     while new_neighbors.len() < 2 {
-        let rand_neighbor = rng.gen_range(2..=8).to_string();
+        let rand_neighbor: String = rng.gen_range(2..=8).to_string();
+
         if rand_neighbor != **id
             && !current_neighbors.contains(&rand_neighbor)
             && !new_neighbors.contains(&rand_neighbor)
@@ -95,6 +111,7 @@ pub fn generate_rand_neighbors(
             new_neighbors.push(rand_neighbor);
         }
     }
+
     new_neighbors
 }
 /// Replaces the old neighbors connections for the new ones
@@ -110,14 +127,17 @@ pub fn replace_neighbors(
         if let Some(index) = neigh_grd.iter().position(|x| x == old) {
             neigh_grd[index].clone_from(new);
         }
+
         if let Some(connections) = node_conexsgrd.get_mut(&**id) {
             if let Some(pos) = connections.iter().position(|x| x == old) {
                 connections[pos].clone_from(new);
             }
         }
+
         if let Some(old_connections) = node_conexsgrd.get_mut(old) {
             old_connections.retain(|x| x != &**id);
         }
+
         node_conexsgrd
             .entry(new.clone())
             .or_default()
@@ -136,31 +156,38 @@ pub fn execute_node_query(
     response_type: &str,
     table_type: i32,
 ) -> io::Result<()> {
-    let modified_query = add_id_to_table_name(query, node_id, id, table_type);
-    let mut query_parts = prepare_query_for_parser(&modified_query);
+    let modified_query: String = add_id_to_table_name(query, node_id, id, table_type);
+    let mut query_parts: Vec<String> = prepare_query_for_parser(&modified_query);
 
     match parser(&mut query_parts) {
         Ok(parsed_query) => match execute_query(parsed_query) {
             Ok(result) => {
                 println!("Executed query from Node {}: {}", node_id, result);
-                let response = format!("{},{},{}_RESULT,{}", id, 0, response_type, result);
-                let encrypted_data = encrypt_message(&response);
+
+                let response: String = format!("{},{},{}_RESULT,{}", id, 0, response_type, result);
+                let encrypted_data: Vec<u8> = encrypt_message(&response);
+
                 stream.write_all(&encrypted_data)?;
             }
             Err(e) => {
                 eprintln!("Error executing query from Node {}: {}", node_id, e);
-                let error_response = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
-                let encrypted_data = encrypt_message(&error_response);
+
+                let error_response: String = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
+                let encrypted_data: Vec<u8> = encrypt_message(&error_response);
+
                 stream.write_all(&encrypted_data)?;
             }
         },
         Err(e) => {
             eprintln!("Error parsing query from Node {}: {}", node_id, e);
-            let error_response = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
-            let encrypted_data = encrypt_message(&error_response);
+
+            let error_response: String = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
+            let encrypted_data: Vec<u8> = encrypt_message(&error_response);
+            
             stream.write_all(&encrypted_data)?;
         }
     }
+
     Ok(())
 }
 
@@ -171,7 +198,8 @@ pub fn execute_node_query(
 pub fn choose_table_type(query: &str, modified_query: &mut String, id: &String) {
     if let Some(pk) = query.find("PRIMARY KEY") {
         if let Some(pk_end) = query[pk..].find(')') {
-            let key = &query[pk..pk + pk_end + 1];
+            let key: &str = &query[pk..pk + pk_end + 1];
+
             if key.contains("origin") {
                 *modified_query = add_id_to_table_name(query, id, id, 0);
             } else if key.contains("destiny") {
@@ -188,7 +216,7 @@ pub fn choose_table_type(query: &str, modified_query: &mut String, id: &String) 
 /// and appends it to the file specified by `file_name`. If the file does not exist or the value
 /// fails validation, the function returns an error.
 pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> GenericResult<()> {
-    let value = match extract_value_from_query(query, column_name) {
+    let value: String = match extract_value_from_query(query, column_name) {
         Some(v) => v,
         None => return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>),
     };
@@ -196,12 +224,17 @@ pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> Generic
     if value.is_empty() || (file_name.contains("airport") && value.contains('-')) {
         return Ok(());
     }
-    let file_path = PathBuf::from("../files").join(file_name);
+
+    let file_path: PathBuf = PathBuf::from("../files").join(file_name);
+
     if !file_path.exists() {
         return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
     }
-    let mut file = OpenOptions::new().append(true).open(file_path)?;
+
+    let mut file: File = OpenOptions::new().append(true).open(file_path)?;
+
     writeln!(file, "{}", value)?;
+
     Ok(())
 }
 
@@ -214,15 +247,18 @@ pub fn check_if_flight_exist(
     value: &String,
     file_name: &str,
 ) -> GenericResult<()> {
-    let content = std::fs::read_to_string(file_path)?;
+    let content: String = std::fs::read_to_string(file_path)?;
+
     if content.lines().any(|line| line == *value) {
         if file_name.contains("Vuelos") {
             return Err(
                 Box::new(ErrorCql::ExistingFlight) as Box<dyn std::error::Error + Send + Sync>
             );
         }
+
         return Ok(());
     };
+
     Ok(())
 }
 
@@ -230,32 +266,36 @@ pub fn check_if_flight_exist(
 /// specified `column_name`. If the column is not present in the query, it returns `None` or an empty
 /// string depending on the conditions.
 pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String> {
-    let values_start = query.find("VALUES")?;
-    let values_content = &query[values_start..];
-    let mut values = Vec::new();
+    let values_start: usize = query.find("VALUES")?;
+    let values_content: &str = &query[values_start..];
+    let mut values: Vec<String> = Vec::new();
 
-    let in_quote = false;
-    let current_value = String::new();
-    let start_idx = query.find('(')?; // columnas de la query
+    let in_quote: bool = false;
+    let current_value: String = String::new();
+    let start_idx: usize = query.find('(')?; // columnas de la query
 
-    let end_idx = query[start_idx..].find(')')?;
-    let columns_str = &query[start_idx + 1..start_idx + end_idx];
+    let end_idx: usize = query[start_idx..].find(')')?;
+    let columns_str: &str = &query[start_idx + 1..start_idx + end_idx];
+
     let columns: Vec<String> = columns_str
         .split(',')
         .map(|s| s.trim().to_lowercase())
         .collect();
 
     load_values(values_content, in_quote, &mut values, current_value);
+
     if column_name == "flight_number" && !columns.contains(&"flight_number".to_string()) {
         return Some(String::new());
     }
+
     if columns.contains(&"flight_number".to_string()) {
-        let position = match column_name {
+        let position: usize = match column_name {
             "flight_number" => 0,
             "origin" => 2,
             "destiny" => 3,
             _ => return None,
         };
+
         values.get(position).cloned()
     } else {
         Some(String::new())
@@ -294,7 +334,7 @@ pub fn execute_pk_query<F>(
     pk_origin: bool,
     pk_destiny: bool,
     function: F,
-) -> Result<Frame, Error>
+) -> io::Result<Frame>
 where
     F: Fn(
         &str,
@@ -304,22 +344,26 @@ where
         i32,
     ) -> io::Result<Option<Frame>>,
 {
-    let mut frame = Frame::new(OpCode::Error, b"Error executing operation".to_vec());
+    let mut frame: Frame = Frame::new(OpCode::Error, b"Error executing operation".to_vec());
+    
     if pk_origin {
         if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 0) {
             frame = frame_
         }
     }
+
     if pk_destiny {
         if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 1) {
             frame = frame_
         }
     }
+
     if !pk_destiny && !pk_origin {
         if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 2) {
             frame = frame_
         }
     }
+
     Ok(frame)
 }
 
@@ -333,15 +377,20 @@ pub fn handle_query(
     table_type: i32,
 ) -> io::Result<()> {
     if parts.len() >= 4 {
-        let mut query = parts[3..].join(",");
+        let mut query: String = parts[3..].join(",");
+
         query.pop();
         query.pop();
+
         execute_node_query(&query, node_id, id, stream, "QUERY", table_type)?;
     } else {
         eprintln!("Invalid QUERY message format from Node {}", node_id);
-        let error_response = format!("{},{},QUERY_ERROR,Invalid query format", id, 0);
+
+        let error_response: String = format!("{},{},QUERY_ERROR,Invalid query format", id, 0);
+
         stream.write_all(error_response.as_bytes())?;
     }
+
     Ok(())
 }
 
@@ -354,12 +403,14 @@ pub fn handle_query_locally(
     id: &String,
     index: usize,
 ) -> (Frame, String) {
-    let modified_query = add_id_to_table_name(query, id, id, table_type);
-    let mut query_parts = prepare_query_for_parser(&modified_query);
+    let modified_query: String = add_id_to_table_name(query, id, id, table_type);
+    let mut query_parts: Vec<String> = prepare_query_for_parser(&modified_query);
+
     match parser(&mut query_parts) {
         Ok(parsed_query) => match execute_query(parsed_query) {
             Ok(result) => {
-                let mut formatted_result = format!("{},{},QUERY_RESULT,{}", id, 0, result);
+                let mut formatted_result: String = format!("{},{},QUERY_RESULT,{}", id, 0, result);
+
                 if index != 0 {
                     formatted_result = formatted_result
                         .lines()
@@ -367,6 +418,7 @@ pub fn handle_query_locally(
                         .collect::<Vec<&str>>()
                         .join("\n");
                 }
+
                 (process_query_result(&result, result_body), formatted_result)
             }
             Err(e) => (handle_error(&e.to_string()), "".to_string()),
@@ -377,9 +429,10 @@ pub fn handle_query_locally(
 
 /// Writes ALIVE in the log file if the node revives.
 pub fn log_node_alive(id: &String) -> io::Result<()> {
-    let line = format!("{}=ALIVE", id);
-    let log_path = PathBuf::from("../node/log.txt");
-    let mut file = OpenOptions::new()
+    let line: String = format!("{}=ALIVE", id);
+    let log_path: PathBuf = PathBuf::from("../node/log.txt");
+
+    let mut file: File = OpenOptions::new()
         .create(true)
         .append(true)
         .open(log_path)?;
@@ -396,22 +449,26 @@ pub fn check_replicators_state(_id: &str, rep: &Vec<String>) -> io::Result<Optio
         // como el semilla nunca muere es el mas actualizado siempre
         return Ok(Some("1".to_string()));
     }
-    let mut a_rep = Vec::new();
-    let mut l_rep = None;
+    
+    let mut a_rep: Vec<String> = Vec::new();
+    let mut l_rep: Option<String> = None;
     let mut f_alive: HashMap<String, usize> = HashMap::new();
     let curr_st: HashMap<String, bool> = HashMap::new();
 
-    let log_path = PathBuf::from("log.txt");
-    let file = File::open(log_path)?;
-    let reader = BufReader::new(file);
+    let log_path: PathBuf = PathBuf::from("log.txt");
+    let file: File = File::open(log_path)?;
+    let reader: BufReader<File> = BufReader::new(file);
     let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
 
     check_state(lines, rep, &mut f_alive, curr_st, &mut a_rep, &mut l_rep);
+    
     if !a_rep.is_empty() {
         a_rep.sort_by_key(|r| f_alive.get(r).unwrap_or(&usize::MAX));
+
         Ok(Some(a_rep[0].clone()))
     } else if l_rep.is_some() {
         println!("Using last dead replicator: {}", l_rep.as_ref().unwrap());
+
         Ok(l_rep)
     } else {
         Ok(None)
@@ -433,17 +490,20 @@ fn check_state(
                     // guardamos la primera posicion ALIVE si no existe
                     first_alive.insert(replicator.clone(), position);
                 }
+
                 current_st.insert(replicator.clone(), true);
             } else if line == &format!("{}=DEAD", replicator) {
                 current_st.insert(replicator.clone(), false);
             }
         }
     }
+
     for (replicator, is_alive) in current_st.iter() {
         if *is_alive {
             alive_rep.push(replicator.clone());
         }
     }
+
     if alive_rep.is_empty() {
         for line in lines.iter().rev() {
             for replicator in rep {
@@ -452,6 +512,7 @@ fn check_state(
                     break;
                 }
             }
+
             if last_rep.is_some() {
                 break;
             }
@@ -462,7 +523,8 @@ fn check_state(
 /// Clears all .txt files in specified directory by emptying their contents.
 /// Used for database cleanup operations.
 pub fn clear_files(dir_path: &str) -> io::Result<()> {
-    let directory = PathBuf::from(dir_path);
+    let directory: PathBuf = PathBuf::from(dir_path);
+
     if !directory.exists() {
         // verifico que la carpeta existe
         return Err(io::Error::new(
@@ -470,10 +532,13 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
             format!("Directory {} does not exist", dir_path),
         ));
     }
-    let mut txt_files = Vec::new();
+    
+    let mut txt_files: Vec<String> = Vec::new();
+    
     for entry in fs::read_dir(&directory)? {
-        let entry = entry?;
-        let path = entry.path();
+        let entry: fs::DirEntry = entry?;
+        let path: PathBuf = entry.path();
+
         if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("txt") {
             // solo los archivos .txt
             if let Some(file_name) = path.file_name().and_then(|s| s.to_str()) {
@@ -481,14 +546,18 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
             }
         }
     }
+    
     for file_name in txt_files.iter() {
-        let file_path = directory.join(file_name);
+        let file_path: PathBuf = directory.join(file_name);
+
         fs::write(file_path, "")?;
     }
+
     println!(
         "Todos los archivos .txt en '{}' han sido limpiados.",
         dir_path
     );
+
     Ok(())
 }
 
@@ -499,20 +568,22 @@ pub fn write_files_for_insert(query: &str) -> GenericResult<()> {
         format!("{}.txt", extract_table_name(query).unwrap_or_default()).as_str(),
         "flight_number",
     )?;
+
     Ok(())
 }
 
 /// Reads log file to determine the last recorded state (ALIVE/DEAD) of a node.
 /// Used in node failure detection.
 pub fn check_previous_state(node_id: &str) -> io::Result<bool> {
-    let current_dir = env::current_dir()?;
-    let log_path = current_dir.join("log.txt");
+    let current_dir: PathBuf = env::current_dir()?;
+    let log_path: PathBuf = current_dir.join("log.txt");
 
     if !log_path.exists() {
         return Ok(false);
     }
-    let file = File::open(log_path)?;
-    let reader = BufReader::new(file);
+
+    let file: File = File::open(log_path)?;
+    let reader: BufReader<File> = BufReader::new(file);
     let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
 
     for line in lines.iter().rev() {
@@ -522,19 +593,21 @@ pub fn check_previous_state(node_id: &str) -> io::Result<bool> {
             return Ok(false);
         }
     }
+
     Ok(false)
 }
 
 fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
-    let current_dir = env::current_dir()?;
-    let log_path = current_dir.join("log.txt");
+    let current_dir: PathBuf = env::current_dir()?;
+    let log_path: PathBuf = current_dir.join("log.txt");
 
-    let mut file = OpenOptions::new()
+    let mut file: File = OpenOptions::new()
         .create(true)
         .append(true)
         .open(log_path)?;
 
     writeln!(file, "{}={}", node_id, state)?;
+
     Ok(())
 }
 
@@ -543,7 +616,7 @@ fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
 pub fn values_to_hash(values: &[String], query: &str, combined_values: &mut Vec<String>) {
     for pair in values.chunks(2) {
         if (query.contains("origin") || query.contains("destiny")) && pair.len() == 2 {
-            let combined = format!("{}/{}", pair[0], pair[1]);
+            let combined: String = format!("{}/{}", pair[0], pair[1]);
             combined_values.push(combined);
         } else {
             for value in pair {
@@ -555,23 +628,28 @@ pub fn values_to_hash(values: &[String], query: &str, combined_values: &mut Vec<
 
 /// Checks if a table has primary keys for origin, destiny, or both by examining metadata files.
 /// Returns a tuple of booleans indicating existence of each key type.
-pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), Result<Frame, Error>> {
-    let mut pk_origin = false;
-    let mut pk_destiny = false;
-    let mut t_name = String::new();
+pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), io::Result<Frame>> {
+    let mut pk_origin: bool = false;
+    let mut pk_destiny: bool = false;
+    let mut t_name: String = String::new();
+
     match extract_table_name(query) {
         Some(table) => t_name = table,
         None => println!("{}", &ErrorCql::InvalidTable.to_string()),
     }
+
     t_name.push_str("Origen.meta");
+
     if file_exists_in_folder("./tablas/metadata", &t_name) {
         pk_origin = true;
     }
+
     t_name = t_name.replace("Origen", "Destino");
 
     if file_exists_in_folder("./tablas/metadata", &t_name) {
         pk_destiny = true;
     }
+
     Ok((pk_origin, pk_destiny))
 }
 
@@ -580,11 +658,13 @@ pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), Result<Frame
 pub fn parse_client_query(
     body: &[u8],
     accounts: Option<Arc<Vec<Account>>>,
-) -> Result<(String, i32, Permissions), Result<Frame, Error>> {
-    let query_length = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
+) -> Result<(String, i32, Permissions), io::Result<Frame>> {
+    let query_length: usize = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
+    
     if body.len() < 4 + query_length {
         return Err(Ok(Frame::new(OpCode::Error, b"Query incomplete".to_vec())));
     }
+    
     // limpieza de los bytes antes de crear el String, manteniendo solo caracteres deseados
     let clean_bytes: Vec<u8> = body[4..]
         .iter()
@@ -594,8 +674,9 @@ pub fn parse_client_query(
         .cloned()
         .collect();
 
-    let mut query = String::from_utf8_lossy(&clean_bytes).to_string();
-    let table_type;
+    let mut query: String = String::from_utf8_lossy(&clean_bytes).to_string();
+
+    let table_type: i32;
     if query.contains("origin") {
         table_type = 0;
     } else if query.contains("destiny") {
@@ -603,7 +684,9 @@ pub fn parse_client_query(
     } else {
         table_type = 2;
     }
-    let permissions = permission_from_user_pass(accounts, &mut query);
+
+    let permissions: Permissions = permission_from_user_pass(accounts, &mut query);
+
     Ok((query, table_type, permissions))
 }
 
@@ -612,10 +695,13 @@ fn permission_from_user_pass(
     query: &mut String,
 ) -> Permissions {
     let mut permissions: Permissions = Permissions::Write;
+
     if let Some(accounts) = accounts {
         let vec_query_user_password: Vec<String> =
             query.split('|').map(|s| s.to_string()).collect();
+
         *query = vec_query_user_password[0].to_string();
+
         let user: String = vec_query_user_password[1].clone();
         let password: String = vec_query_user_password[2].clone();
 
@@ -625,6 +711,7 @@ fn permission_from_user_pass(
             }
         }
     }
+
     permissions
 }
 
@@ -636,7 +723,7 @@ pub fn check_last_state(
     node_id: &str,
     digest: &mut GossipDigest,
     last_seen_states: &mut HashMap<String, bool>,
-) -> Result<(), Error> {
+) -> io::Result<()> {
     if is_alive != last_state {
         if is_alive {
             write_node_state(node_id, "ALIVE")?;
@@ -646,16 +733,18 @@ pub fn check_last_state(
         }
         last_seen_states.insert(node_id.to_string(), is_alive);
     };
+
     Ok(())
 }
 
 /// Check if values to be hashed are the same
 /// key to avoid conflict between key values
 pub fn check_value_to_hash(combined_values: &mut Vec<String>) {
-    let has_slash = combined_values
+    let has_slash: bool = combined_values
         .first()
         .map(|v| v.contains('/'))
         .unwrap_or(false);
+
     combined_values.retain(|value| value.contains('/') == has_slash);
 }
 
@@ -664,10 +753,11 @@ pub fn get_replicator_ids(
     rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     id: usize,
 ) -> io::Result<Option<Vec<String>>> {
-    let rep_map = rep_nodes
+    let rep_map: HashMap<String, Vec<String>> = rep_nodes
         .lock()
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
         .clone();
+
     Ok(rep_map.get(&id.to_string()).cloned())
 }
 
@@ -679,7 +769,8 @@ pub fn find_latest_records_by_flight(
     let mut latest_by_flight: HashMap<String, &Record> = HashMap::new();
 
     for (_key, record) in records.iter() {
-        let flight_number = &record.values[0];
+        let flight_number: &String = &record.values[0];
+
         latest_by_flight
             .entry(flight_number.clone())
             .and_modify(|existing_record| {
@@ -689,6 +780,7 @@ pub fn find_latest_records_by_flight(
             })
             .or_insert(record);
     }
+
     latest_by_flight
 }
 
@@ -698,33 +790,42 @@ pub fn group_records_by_hash(
     primary_data: &str,
     values: &[String],
     query: &str,
-) -> Result<HashMap<usize, String>, Error> {
-    let mut lines = primary_data.lines();
-    let header = lines.next().unwrap_or("");
+) -> io::Result<HashMap<usize, String>> {
+    let mut lines: Lines<'_> = primary_data.lines();
+    let header: &str = lines.next().unwrap_or("");
+
     let records: Vec<String> = lines
         .filter(|line| !line.trim().is_empty())
         .map(|line| line.to_string())
         .collect();
 
-    let mut combined_values = Vec::new();
+    let mut combined_values: Vec<String> = Vec::new();
+
     values_to_hash(values, query, &mut combined_values);
-    let mut records_by_hash = HashMap::new();
+
+    let mut records_by_hash: HashMap<usize, String> = HashMap::new();
+
     for value in combined_values {
-        let id_hash = hashing(value.clone());
-        let entry = records_by_hash
+        let id_hash: usize = hashing(value.clone());
+
+        let entry: &mut String = records_by_hash
             .entry(id_hash)
             .or_insert_with(|| format!("{}\n", header));
+
         choose_record_by_pk(query, value, &records, entry);
     }
+
     Ok(records_by_hash)
 }
 
 fn choose_record_by_pk(query: &str, value: String, records: &Vec<String>, entry: &mut String) {
     if query.contains("origin") || query.contains("destiny") {
-        let value_to_match = value.split('/').next().unwrap_or("");
+        let value_to_match: &str = value.split('/').next().unwrap_or("");
+
         for record in records {
             let fields: Vec<&str> = record.split(',').collect();
-            let field_value = if query.contains("origin") {
+
+            let field_value: Option<&&str> = if query.contains("origin") {
                 fields.get(2)
             } else {
                 fields.get(3)

@@ -8,7 +8,7 @@ use aes::{
 };
 
 use std::{
-    io::{self, Error, Write}, 
+    io::{self, Write}, 
     net::TcpStream
 };
 
