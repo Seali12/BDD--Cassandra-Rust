@@ -74,7 +74,7 @@ impl Client {
     }
     /// Exceute the connection to the node with the specified port
     ///  and the user and password
-    /// 
+    ///
     pub fn connect(port: &u16) -> io::Result<()> {
         Self::connect_with_user_and_pass(port, None, None)
     }
@@ -330,7 +330,10 @@ fn connect_with_retry(address: &str) -> io::Result<TcpStream> {
     loop {
         match TcpStream::connect(address) {
             Ok(stream) => {
-                println!("Successfully connected to UI port 9020 after {} attempts", attempts);
+                println!(
+                    "Successfully connected to UI port 9020 after {} attempts",
+                    attempts
+                );
                 return Ok(stream);
             }
             Err(e) => {
@@ -341,7 +344,10 @@ fn connect_with_retry(address: &str) -> io::Result<TcpStream> {
                         format!("Failed to connect after {} attempts: {}", MAX_RETRIES, e),
                     ));
                 }
-                println!("Connection attempt {} failed, retrying in {}ms...", attempts, RETRY_DELAY_MS);
+                println!(
+                    "Connection attempt {} failed, retrying in {}ms...",
+                    attempts, RETRY_DELAY_MS
+                );
                 thread::sleep(Duration::from_millis(RETRY_DELAY_MS));
             }
         }

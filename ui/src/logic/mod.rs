@@ -50,7 +50,6 @@ impl System {
     }
     /// Initialize the system
     pub fn initialize(&mut self) -> io::Result<()> {
-
         loop {
             if let Err(e) = self.start() {
                 eprintln!("Error in main thread: {}", e);
@@ -65,7 +64,7 @@ impl System {
         }
     }
 
-    fn cycle(&mut self ) -> io::Result<()> {
+    fn cycle(&mut self) -> io::Result<()> {
         self.read_planes()?;
         self.read_airports()?;
         self.read_commands()?;
@@ -75,20 +74,13 @@ impl System {
         Ok(())
     }
 
-    fn read_planes(
-        &mut self,
-
-    ) -> io::Result<()> {
-
+    fn read_planes(&mut self) -> io::Result<()> {
         self.update_ui_state();
 
         Ok(())
     }
 
-    fn read_airports(
-        &mut self,
-    ) -> io::Result<()> {
-
+    fn read_airports(&mut self) -> io::Result<()> {
         self.update_ui_state();
 
         Ok(())
@@ -100,13 +92,9 @@ impl System {
     ) -> io::Result<()> {
         while let Ok(command) = self.receive_command.try_recv() {
             match command {
-                Command::NewPlane(_plane) => {
-                    self.update_ui_state()
-                }
+                Command::NewPlane(_plane) => self.update_ui_state(),
 
-                Command::NewAirport(_airport) => {
-                    self.update_ui_state()
-                }
+                Command::NewAirport(_airport) => self.update_ui_state(),
             }
         }
         Ok(())

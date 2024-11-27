@@ -1,4 +1,4 @@
-//! Module for the plane 
+//! Module for the plane
 use walkers::{extras::Style, Position};
 
 /// Struct for the plane

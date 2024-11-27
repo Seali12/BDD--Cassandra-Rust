@@ -38,7 +38,9 @@ impl FlightSelecter {
 
     fn read_next_flight(reader: &Arc<Mutex<BufReader<File>>>) -> io::Result<Option<String>> {
         let mut line = String::new();
-        let mut reader_guard = reader.lock().unwrap();
+        let mut reader_guard = reader
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
 
         match reader_guard.read_line(&mut line) {
             Ok(0) => {

@@ -1,5 +1,5 @@
 //! Module for managing accounts
-//! 
+//!
 use std::{io, vec::IntoIter};
 
 use crate::{

@@ -100,7 +100,7 @@ impl State {
             plane_date,
         ];
         self.add_plane_to_the_airports(new_plane, longitude, latitude)?;
-    
+
         if !self.planes.iter().any(|p| p.name == plane_name) {
             let new_plane = Plane {
                 position: Position::from_lon_lat(longitude, latitude),
@@ -113,7 +113,7 @@ impl State {
             };
             self.planes.push(new_plane);
         }
-    
+
         Ok(())
     }
 
@@ -128,13 +128,27 @@ impl State {
         let status_plane = plane[2];
         let airport_name_destiny = plane[3];
         let plane_date = plane[4];
-    
-        self.add_plane_to_airport_origin(airport_name, plane_name, longitude, latitude, status_plane, plane_date)?;
-        self.add_plane_to_airport_destiny(airport_name_destiny, plane_name, longitude, latitude, status_plane, plane_date)?;
-    
+
+        self.add_plane_to_airport_origin(
+            airport_name,
+            plane_name,
+            longitude,
+            latitude,
+            status_plane,
+            plane_date,
+        )?;
+        self.add_plane_to_airport_destiny(
+            airport_name_destiny,
+            plane_name,
+            longitude,
+            latitude,
+            status_plane,
+            plane_date,
+        )?;
+
         Ok(())
     }
-    
+
     fn add_plane_to_airport_origin(
         &mut self,
         airport_name: &str,
@@ -165,7 +179,7 @@ impl State {
         );
         Ok(())
     }
-    
+
     fn add_plane_to_airport_destiny(
         &mut self,
         airport_name_destiny: &str,
@@ -197,17 +211,20 @@ impl State {
         Ok(())
     }
 
-
-
-
     /// Charge the information from the plane so you can visualize it in the ui
     pub fn info_plane(&mut self, parts: Vec<&str>) {
         let plane_number = parts[0];
         let fuel = parts[1].trim();
         let speed = parts[2].trim();
         let coordenates: Vec<&str> = parts[3].split(":").collect();
-        let latitude = coordenates[0].trim().parse().expect("no se pudo parsear a f64");
-        let longitude = coordenates[1].trim().parse().expect("no se pudo parsear a f64");
+        let latitude = coordenates[0]
+            .trim()
+            .parse()
+            .expect("no se pudo parsear a f64");
+        let longitude = coordenates[1]
+            .trim()
+            .parse()
+            .expect("no se pudo parsear a f64");
         let airport_origin = parts[4];
         let airport_destiny = parts[5];
         let date = parts[6];
@@ -268,13 +285,12 @@ impl State {
             update_plane(plane);
         }
     }
-    
+
     pub fn update_plane_status(&mut self, plane_number: &str, status: &str) {
         Self::update_status_in_airports(&mut self.airports, plane_number, status);
         Self::update_status_in_airports(&mut self.airports_destiny, plane_number, status);
         Self::update_status_in_planes(&mut self.planes, plane_number, status);
     }
-
 
     fn update_status_in_airports(airports: &mut [Airport], plane_number: &str, status: &str) {
         airports.iter_mut().for_each(|airport| {

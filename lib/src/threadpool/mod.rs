@@ -36,28 +36,32 @@ impl ThreadPool {
     }
 
     /// Executes a task on the thread pool by sending it to one of the available threads.
-    pub fn execute<F>(&self, f: F)
+    pub fn execute<F>(&self, f: F) -> Result<(), String>
     where
         F: FnOnce() + Send + 'static,
     {
         if let Some(sender) = &self.sender {
-            sender.send(Box::new(f)).unwrap();
+            sender
+                .send(Box::new(f))
+                .map_err(|e| format!("Failed to send the task: {}", e))?;
         }
+        Ok(())
     }
 }
 
 impl Drop for ThreadPool {
     fn drop(&mut self) {
-        // Close the sender to signal the workers to stop.
         drop(self.sender.take());
-        // Join each worker thread to ensure they complete execution.
         for worker in &mut self.workers {
             if let Some(thread) = worker.thread.take() {
-                thread.join().unwrap();
+                if let Err(e) = thread.join() {
+                    eprintln!("Worker thread panicked: {:?}", e);
+                }
             }
         }
     }
 }
+
 
 struct Worker {
     thread: Option<thread::JoinHandle<()>>,
@@ -67,7 +71,13 @@ impl Worker {
     /// Creates a new worker with a thread that waits for tasks.
     fn new(id: usize, receiver: Arc<Mutex<mpsc::Receiver<Job>>>) -> Worker {
         let thread = thread::spawn(move || loop {
-            let job = receiver.lock().unwrap().recv();
+            let job = match receiver.lock() {
+                Ok(receiver_guard) => receiver_guard.recv(),
+                Err(e) => {
+                    println!("Worker {} failed to acquire lock: {:?}", id, e);
+                    break;
+                }
+            };
 
             match job {
                 Ok(job) => {
@@ -86,3 +96,4 @@ impl Worker {
         }
     }
 }
+

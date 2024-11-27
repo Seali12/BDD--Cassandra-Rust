@@ -9,7 +9,7 @@ pub struct LoginScreen {
     password: String,
     error_message: String,
     authenticated: bool,
-    permission: String, 
+    permission: String,
 }
 
 impl LoginScreen {
@@ -20,7 +20,7 @@ impl LoginScreen {
             password: String::new(),
             error_message: String::new(),
             authenticated: false,
-            permission: String::new(), 
+            permission: String::new(),
         }
     }
 
@@ -30,9 +30,7 @@ impl LoginScreen {
     }
 
     fn validate_credentials(&mut self) -> bool {
-        if let Ok(file) =
-            File::open("../node/accounts.txt")
-        {
+        if let Ok(file) = File::open("../node/accounts.txt") {
             let reader = BufReader::new(file);
 
             // Iterate through each line in the file

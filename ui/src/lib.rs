@@ -410,8 +410,7 @@ fn show_planes_list(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplication) 
                 let name = format!("{}: {}", plane.icon, plane.name);
 
                 ui.scope(|ui| {
-                    ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
-                        Color32::TRANSPARENT;
+                    ui.style_mut().visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
                     if ui
                         .add_sized([350., 40.], |ui: &mut Ui| ui.button(name))
                         .clicked()
@@ -514,8 +513,7 @@ fn show_airports_list(ui: &mut Ui, airports: &[Airport], application: &mut Aplic
 
             ui.push_id(airport.name.clone(), |ui| {
                 ui.scope(|ui| {
-                    ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
-                        Color32::TRANSPARENT;
+                    ui.style_mut().visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
                     if ui
                         .add_sized([250., 50.], |ui: &mut Ui| ui.button(name))
                         .clicked()
@@ -615,8 +613,7 @@ fn show_airports_destiny_list(ui: &mut Ui, airports: &[Airport], application: &m
 
             ui.push_id(airport.name.clone(), |ui| {
                 ui.scope(|ui| {
-                    ui.style_mut().visuals.widgets.inactive.weak_bg_fill =
-                        Color32::TRANSPARENT;
+                    ui.style_mut().visuals.widgets.inactive.weak_bg_fill = Color32::TRANSPARENT;
                     if ui
                         .add_sized([250., 50.], |ui: &mut Ui| ui.button(name))
                         .clicked()
@@ -874,16 +871,17 @@ fn update_state(aplication: &mut Aplication) {
 fn show_map(ui: &mut Ui, aplication: &mut Aplication, state_guard: &State) {
     let initial_position: walkers::Position = icons::obelisco();
 
-    let map: &mut (dyn TilesManager + Send) = match aplication
-        .options_map
-        .get_mut(&aplication.chosen_style_map)
-    {
-        Some(map) => map.as_mut(),
-        None => {
-            eprintln!("Failed to get map for style {:?}", aplication.chosen_style_map);
-            return;
-        }
-    };
+    let map: &mut (dyn TilesManager + Send) =
+        match aplication.options_map.get_mut(&aplication.chosen_style_map) {
+            Some(map) => map.as_mut(),
+            None => {
+                eprintln!(
+                    "Failed to get map for style {:?}",
+                    aplication.chosen_style_map
+                );
+                return;
+            }
+        };
 
     let showing_map: Map<'_, '_, '_> =
         Map::new(Some(map), &mut aplication.memory_map, initial_position);
@@ -891,7 +889,9 @@ fn show_map(ui: &mut Ui, aplication: &mut Aplication, state_guard: &State) {
     let final_map: Map<'_, '_, '_> = showing_map
         .with_plugin(plugins::show_planes(&state_guard.planes))
         .with_plugin(plugins::show_airports(&state_guard.airports))
-        .with_plugin(plugins::show_airports_destiny(&state_guard.airports_destiny))
+        .with_plugin(plugins::show_airports_destiny(
+            &state_guard.airports_destiny,
+        ))
         .with_plugin(&mut aplication.clicks);
 
     // Draw the map widget.
@@ -911,7 +911,9 @@ fn show_list(ui: &mut Ui, aplication: &mut Aplication, state_guard: &State) {
     // Usar los métodos del state mientras tenemos el lock
     match aplication.list {
         List::Airports => list_airports(ui, &state_guard.airports(), aplication),
-        List::AirportsDestiny => list_airports_destiny(ui, &state_guard.airports_destiny(), aplication),
+        List::AirportsDestiny => {
+            list_airports_destiny(ui, &state_guard.airports_destiny(), aplication)
+        }
         List::Planes => list_planes_of_airport(ui, &state_guard.planes(), aplication),
     }
 }

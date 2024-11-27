@@ -144,13 +144,26 @@ pub fn change_status(
             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
             .show(ui.ctx(), |ui| {
                 create_input_fields(ui, plane_name, new_status, new_airport, new_date);
-                create_action_buttons(ui, open_popup, &mut result, new_status, new_airport, new_date);
+                create_action_buttons(
+                    ui,
+                    open_popup,
+                    &mut result,
+                    new_status,
+                    new_airport,
+                    new_date,
+                );
             });
     }
     result
 }
 
-fn create_input_fields(ui: &mut Ui, plane_name: &mut String, new_status: &mut String, new_airport: &mut String, new_date: &mut String) {
+fn create_input_fields(
+    ui: &mut Ui,
+    plane_name: &mut String,
+    new_status: &mut String,
+    new_airport: &mut String,
+    new_date: &mut String,
+) {
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
             ui.label("Flight number:");
@@ -174,7 +187,14 @@ fn create_input_fields(ui: &mut Ui, plane_name: &mut String, new_status: &mut St
     });
 }
 
-fn create_action_buttons(ui: &mut Ui, open_popup: &mut bool, result: &mut String, new_status: &str, new_airport: &str, new_date: &str) {
+fn create_action_buttons(
+    ui: &mut Ui,
+    open_popup: &mut bool,
+    result: &mut String,
+    new_status: &str,
+    new_airport: &str,
+    new_date: &str,
+) {
     ui.horizontal(|ui| {
         if ui.button("Save").clicked() {
             *result = format!("UPDATE estadoVuelos SET status = '{new_status}' WHERE origin ='{new_airport}' AND date ='{new_date}';");
@@ -297,7 +317,12 @@ fn create_flight_input_fields(ui: &mut Ui, new_flight: &mut NewFlight) {
     });
 }
 
-fn create_flight_action_buttons(ui: &mut Ui, show_dialog: &mut bool, new_flight: &NewFlight, submitted: &mut Option<NewFlight>) {
+fn create_flight_action_buttons(
+    ui: &mut Ui,
+    show_dialog: &mut bool,
+    new_flight: &NewFlight,
+    submitted: &mut Option<NewFlight>,
+) {
     ui.horizontal(|ui| {
         if ui.button("Save").clicked() {
             *submitted = Some(NewFlight {
@@ -446,7 +471,12 @@ fn create_tracked_flight_input_fields(ui: &mut Ui, new_flight: &mut NewFlightTra
     });
 }
 
-fn create_tracked_flight_action_buttons(ui: &mut Ui, show_dialog: &mut bool, new_flight: &NewFlightTracked, submitted: &mut Option<NewFlightTracked>) {
+fn create_tracked_flight_action_buttons(
+    ui: &mut Ui,
+    show_dialog: &mut bool,
+    new_flight: &NewFlightTracked,
+    submitted: &mut Option<NewFlightTracked>,
+) {
     ui.horizontal(|ui| {
         if ui.button("Save").clicked() {
             *submitted = Some(NewFlightTracked {

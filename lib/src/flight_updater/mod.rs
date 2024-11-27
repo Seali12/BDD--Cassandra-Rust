@@ -53,7 +53,9 @@ impl FlightUpdater {
 
     fn read_next_airport(reader: &Arc<Mutex<BufReader<File>>>) -> io::Result<Option<String>> {
         let mut line = String::new();
-        let mut reader_guard = reader.lock().unwrap();
+        let mut reader_guard = reader
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
 
         match reader_guard.read_line(&mut line) {
             Ok(0) => {
@@ -96,10 +98,10 @@ impl FlightUpdater {
 
     /// Resets file reader to beginning. Used to restart reading flight data.
     pub fn reset_file_positions(&self) -> io::Result<()> {
-        self.flights_reader
+        let _lock = self
+            .flights_reader
             .lock()
-            .unwrap()
-            .seek(SeekFrom::Start(0))?;
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
         Ok(())
     }
 }

@@ -1,6 +1,6 @@
 //! Module for managing consistency levels
 //! it can be Strong (for Estado de los vuelos) or Weak (for Seguimiento de vuelos)
-//! 
+//!
 pub enum ConsistencyLevel {
     Strong,
     Weak,

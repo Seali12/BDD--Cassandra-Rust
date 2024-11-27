@@ -3,6 +3,7 @@
 use crate::protocols::native_protocol::{Frame, OpCode};
 use aes::cipher::{BlockDecrypt, BlockEncrypt, KeyInit};
 use aes::{cipher::generic_array::GenericArray, Aes128};
+use std::default;
 use std::io::{self, Error, Write};
 use std::net::TcpStream;
 type FrameParts = (u8, u8, i16, OpCode, i32, Vec<u8>);
@@ -56,7 +57,7 @@ fn bytes_to_hex(bytes: &[u8]) -> String {
         .iter()
         .fold(String::with_capacity(bytes.len() * 2), |mut acc, b| {
             use std::fmt::Write;
-            write!(acc, "{:02x}", b).unwrap();
+            write!(acc, "{:02x}", b).unwrap_or(());
             acc
         })
 }
