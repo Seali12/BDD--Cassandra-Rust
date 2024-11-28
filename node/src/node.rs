@@ -585,6 +585,7 @@ impl Node {
             if let Some(error_frame) = permissions.error_permissions_are_not_write() {
                 return error_frame;
             }
+            println!("QUERY QUE LLEGO: {}", query);
             Ok(Self::handle_update(query, rep_nodes, table_type, id)?)
         } else {
             Ok(handle_error(&ErrorCql::InvalidSyntax.to_string()))
@@ -767,6 +768,7 @@ impl Node {
                 Self::send_query_to_node(id_with_data, query, &replicators, index, table_type)
             };
             register.push('\n');
+            println!("LO QUE DEVOLVIO SEL: {}", register);
             total_register_str = total_register_str + &register;
         }
         result_body = Vec::new(); // limpiamos el result para el registro total
@@ -877,6 +879,7 @@ impl Node {
         let mut frame = Frame::new(OpCode::Error, error_msg.to_vec());
         for value in combined_values {
             let id_hash = hashing(value);
+            println!("ID QUE DIO EL HASH: {}", id_hash);
             if !processed_nodes.insert(id_hash) {
                 continue;
             }
@@ -1056,6 +1059,7 @@ impl Node {
         let select_result_frame =
             Self::execute_select(&query_select, &*values, replicator_nodes, table_type, id);
         let result_str = clear_data(&select_result_frame?.1);
+        println!("RESULT_STR: {}", result_str);
         let values_hash = if query.contains("origin") {
             extract_unique_column_values(&result_str, "destiny")
         } else {
@@ -1111,6 +1115,8 @@ impl Node {
         if table_type == 1 || table_type == 0 {
             Self::look_for_register(&query, &mut values, &rep_nodes, table_type, id)?;
         }
+
+        println!("VALUES: {:?}", values);
         let (pk_origin, pk_destiny) = match is_pk_destiny_or_origin(&query) {
             Ok(value) => value,
             Err(value) => return value,

@@ -197,8 +197,11 @@ pub fn manage_node_unavailable(
     e: Error,
     index: usize,
 ) -> String {
+    println!("QUERY PARA REP : {}", query);
     if let Some(replicator_buffer) = send_to_replicators(replicator_nodes, id, query, table_type) {
         let mut decrypted_message: String = String::from_utf8_lossy(&replicator_buffer).to_string();
+        println!("RESPUESTA : {}", decrypted_message);
+
 
         if index != 0 {
             decrypted_message = decrypted_message

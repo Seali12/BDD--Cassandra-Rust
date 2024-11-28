@@ -293,6 +293,9 @@ impl Client {
 /// Once all tasks are set up, it manages the closure of these threads gracefully.
 ///
 pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> io::Result<()> {
+    if port == 8001 {
+        start_flight_updates()?;
+    }
     let client: Arc<Client> = Client::new(port)?;
     println!("Connected to server at {}:{}", LOCALHOST, port);
     send_startup(&client.stream)?;
@@ -307,22 +310,20 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> 
         manage_command_sending_from_ui(&client, listener, user.clone(), password.clone());
     let (tx, rx) = channel();
 
-    if port == 8001 {
-        start_flight_updates()?;
-        start_flight_selects()?;
+    // if port == 8001 {
+    //     start_flight_updates()?;
+    //     let recv_handle: JoinHandle<Result<(), io::Error>> =
+    //         client.manage_reading(recv_client, tx, tx_auth, tx_require_auth, result_tx);
+    //     let stdin_handle = manage_command_sending(client, user, password, rx_auth, rx_require_auth); // Thread para leer de stdin
+    //     let handle_ui = thread::spawn(|| Ok(()));
+    //     handle_close_connection(rx, recv_handle, socket_handle, stdin_handle, handle_ui)?;
+    // } else {
         let recv_handle =
             client.manage_reading(recv_client, tx, tx_auth, tx_require_auth, result_tx);
         let stdin_handle = manage_command_sending(client, user, password, rx_auth, rx_require_auth);
         let handle_ui = send_rows_to_ui(result_rx);
         handle_close_connection(rx, recv_handle, socket_handle, stdin_handle, handle_ui)?;
-    } else {
-        let recv_handle =
-            client.manage_reading(recv_client, tx, tx_auth, tx_require_auth, result_tx);
-        let stdin_handle = manage_command_sending(client, user, password, rx_auth, rx_require_auth);
-        let handle_ui = send_rows_to_ui(result_rx);
-
-        handle_close_connection(rx, recv_handle, socket_handle, stdin_handle, handle_ui)?;
-    }
+    //}
 
     Ok(())
 }

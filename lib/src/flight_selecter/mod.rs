@@ -99,10 +99,10 @@ impl FlightSelecter {
 
     /// Resets the flight reader to the beginning of the file. Used for cyclic reading.
     pub fn reset_file_position(&self) -> io::Result<()> {
-        self.flights_reader
+        let _lock: MutexGuard<'_, BufReader<File>> = self
+            .flights_reader
             .lock()
-            .unwrap()
-            .seek(SeekFrom::Start(0))?;
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
 
         Ok(())
     }

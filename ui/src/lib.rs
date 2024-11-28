@@ -8,7 +8,7 @@ mod plane;
 mod plugins;
 mod provide_carto;
 
-use lib::crypto::{decrypt_message, encrypt_message};
+use lib::{crypto::{decrypt_message, encrypt_message}, flight_selecter::start_flight_queries};
 use std::{
     collections::HashMap,
     fs::File,
@@ -106,10 +106,9 @@ impl Aplication {
         }
 
         thread::sleep(Duration::from_secs(1));
-        /*if let Err(e) = ask_posistion_plane() {
+        if let Err(e) = ask_posistion_plane() {
             println!("Error al leer el archivo de seguimiento de vuelos {}", e);
         }
-        */
         Self {
             options_map: map_style(context.to_owned()),
             chosen_style_map: Provider::CartoMaps,
@@ -130,6 +129,19 @@ impl Aplication {
         }
     }
 }
+
+
+fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
+    Ok(thread::spawn(move || {
+        if let Err(e) = start_flight_queries() {
+            eprintln!("Error starting flight queries: {}", e);
+        }
+        loop {
+            thread::sleep(Duration::from_secs(1));
+        }
+    }))
+}
+
 
 fn list(ui: &mut Ui, aplication: &mut Aplication) {
     use std::cell::RefCell;

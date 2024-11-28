@@ -1,6 +1,6 @@
 flight_number,status,origin,destiny,date,last_updated
-SS119,landed,Gran Canaria,Seoul,2024-10-28,1732766930504530700
-UU321,delayed,Utrecht,Mexico City,2024-10-28,1732766930512245000
-UU322,delayed,Utrecht,Mexico City,2024-10-28,1732766949920980100
-UU323,delayed,Utrecht,Mexico City,2024-10-28,1732766930522432000
-UU324,delayed,Utrecht,Mexico City,2024-10-28,1732766930526337300
+SS119,landed,Gran Canaria,Seoul,2024-10-28,1732812130719353600
+UU321,delayed,Utrecht,Mexico City,2024-10-28,1732812130727254800
+UU322,delayed,Utrecht,Mexico City,2024-10-28,1732820550409001300
+UU323,delayed,Utrecht,Mexico City,2024-10-28,1732812130737345800
+UU324,delayed,Utrecht,Mexico City,2024-10-28,1732812130741339500
