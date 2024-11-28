@@ -221,7 +221,7 @@ fn read_from_stream(
     mut stream: TcpStream,
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     node_id: &str,
-) -> Result<(), io::Error> {
+) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
 
     let mut response: [u8; 1024] = [0; 1024];
@@ -399,7 +399,7 @@ mod tests {
             gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         }
 
-        let result: Result<(), io::Error> = handle_ack_message(&gossip_digest, message);
+        let result: io::Result<()> = handle_ack_message(&gossip_digest, message);
 
         assert!(result.is_ok());
 
@@ -428,7 +428,7 @@ mod tests {
             gossip_map.get("1").unwrap().clone()
         };
 
-        let result: Result<(), io::Error> =
+        let result: io::Result<()> =
             handle_ack2_message(&gossip_digest, "1", "0", outdated_nodes);
 
         assert!(result.is_ok());
@@ -456,7 +456,7 @@ mod tests {
         // pongo en un bloque de codigo para no bloquear la ejecución del test
         let neighbors: Arc<Mutex<Vec<String>>> = { Arc::new(Mutex::new(neighbors)) };
 
-        let result: Result<(), io::Error> =
+        let result: io::Result<()> =
             send_syn_to_random_nodes(&gossip_digest, "1", &neighbors);
 
         assert!(result.is_ok());
