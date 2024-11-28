@@ -1,9 +1,15 @@
 use std::sync::mpsc::channel;
+
 use ui::Aplication;
-mod login;
+
 use eframe::{App, CreationContext};
+
 use egui::ViewportBuilder;
+
 use login::LoginScreen;
+
+mod login;
+
 /// Wrapper for the app
 struct AppWrapper {
     login: LoginScreen,
@@ -24,7 +30,9 @@ impl App for AppWrapper {
         if self.app.is_none() {
             if self.login.show(ctx) {
                 let (_send_state, receive_state) = channel();
-                let permission = self.login.get_permission(); // Get permission
+
+                let permission: String = self.login.get_permission(); // Get permission
+                
                 self.app = Some(Aplication::new(receive_state, ctx.clone(), permission));
             }
         } else if let Some(app) = self.app.as_mut() {
@@ -34,7 +42,7 @@ impl App for AppWrapper {
 }
 
 fn main() -> Result<(), eframe::Error> {
-    let options = eframe::NativeOptions {
+    let options: eframe::NativeOptions = eframe::NativeOptions {
         viewport: ViewportBuilder::default().with_inner_size([300.0, 200.0]),
         ..Default::default()
     };
