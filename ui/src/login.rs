@@ -1,10 +1,7 @@
 //! Login screen module
 use egui::{CentralPanel, Context, Window};
-
-use std::{
-    fs::File,
-    io::{BufRead, BufReader}
-};
+use std::fs::File;
+use std::io::{BufRead, BufReader};
 
 /// Struct that represents the login screen
 pub struct LoginScreen {
@@ -34,16 +31,15 @@ impl LoginScreen {
 
     fn validate_credentials(&mut self) -> bool {
         if let Ok(file) = File::open("../node/accounts.txt") {
-            let reader: BufReader<File> = BufReader::new(file);
+            let reader = BufReader::new(file);
 
             // Iterate through each line in the file
             for line in reader.lines().map_while(Result::ok) {
                 let creds: Vec<&str> = line.split(',').collect();
-
                 if creds.len() == 3 {
-                    let stored_username: String = creds[0].to_string();
-                    let stored_password: String = creds[1].to_string();
-                    let stored_permission: String = creds[2].to_string();
+                    let stored_username = creds[0].to_string();
+                    let stored_password = creds[1].to_string();
+                    let stored_permission = creds[2].to_string();
 
                     // Check if credentials match
                     if self.username == stored_username && self.password == stored_password {
@@ -56,10 +52,8 @@ impl LoginScreen {
         }
 
         self.error_message = "Invalid username or password".to_string();
-
         false
     }
-    
     /// Show the ui of the login screen
     /// ask for user and password and validate them
     pub fn show(&mut self, ctx: &Context) -> bool {

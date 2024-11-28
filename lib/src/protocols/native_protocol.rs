@@ -9,7 +9,8 @@ use crate::account::Account;
 use std::{
     borrow::Cow,
     io::{self, Read},
-    sync::Arc, str::Lines,
+    str::Lines,
+    sync::Arc,
 };
 
 /// Enum that contains the Opcode in binary format
@@ -106,7 +107,7 @@ impl Frame {
 
         reader.read_exact(&mut body)?;
 
-        Ok(Self{
+        Ok(Self {
             version,
             flags,
             stream,
@@ -216,7 +217,7 @@ pub fn process_query_result(result: &str, result_body: &mut Vec<u8>) -> Frame {
 #[cfg(test)]
 mod tests {
     use super::process_query_result;
-    use crate::protocols::native_protocol::{OpCode, Frame};
+    use crate::protocols::native_protocol::{Frame, OpCode};
     use std::io;
 
     #[test]

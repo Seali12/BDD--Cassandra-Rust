@@ -9,7 +9,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     thread,
-    time::Duration
+    time::Duration,
 };
 
 // Struct that contains a thread_pool and a reader of the file
@@ -49,7 +49,7 @@ impl FlightSelecter {
             Ok(0) => {
                 // Si llegamos al final del archivo, volvemos al inicio
                 reader_guard.seek(SeekFrom::Start(0))?;
-                
+
                 if reader_guard.read_line(&mut line)? == 0 {
                     return Ok(None);
                 }
@@ -93,8 +93,7 @@ impl FlightSelecter {
                     Self::send_query(query_clone);
                 });
             }
-
-            thread::sleep(Duration::from_secs(2));
+            thread::sleep(Duration::from_secs(1));
         });
     }
 
@@ -111,9 +110,15 @@ impl FlightSelecter {
 
 /// Creates and starts a FlightSelecter instance to monitor flight tracking data.
 pub fn start_flight_queries() -> io::Result<()> {
-    let selecter: FlightSelecter = FlightSelecter::new(10)?;
+    let selecter: FlightSelecter = FlightSelecter::new(7)?;
 
     selecter.start_periodic_queries();
 
+    Ok(())
+}
+
+pub fn start_flight_selects() -> io::Result<()> {
+    let selecter = FlightSelecter::new(10)?;
+    selecter.start_periodic_queries();
     Ok(())
 }

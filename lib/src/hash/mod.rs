@@ -31,7 +31,7 @@ pub fn hash_key(key: &str) -> io::Result<usize> {
             format!("Error hashing value: {:?}", e),
         )
     })?;
-    
+
     Ok(hash as usize)
 }
 

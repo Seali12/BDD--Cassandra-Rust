@@ -74,7 +74,7 @@ impl<T: Serializable> Serializable for Vec<T> {
 
             let bytes: &[u8] = line.as_bytes();
             let element: T = T::deserialize(bytes)?;
-            
+
             result.push(element);
         }
 

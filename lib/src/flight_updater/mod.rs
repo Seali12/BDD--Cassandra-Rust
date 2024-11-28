@@ -10,7 +10,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     thread,
-    time::Duration
+    time::Duration,
 };
 
 /// Manages flight tracking updates using a thread pool and file reader for concurrent processing.
@@ -59,7 +59,7 @@ impl FlightUpdater {
 
     fn read_next_airport(reader: &Arc<Mutex<BufReader<File>>>) -> io::Result<Option<String>> {
         let mut line: String = String::new();
-        
+
         let mut reader_guard: MutexGuard<'_, BufReader<File>> = reader
             .lock()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
@@ -93,9 +93,8 @@ impl FlightUpdater {
                         "UPDATE seguimientoVuelos SET fuel={}, speed={}, coordenates='{}:{}' WHERE flight_number= '{}';",
                         fuel, speed, lat, lon, flight
                     );
-
+                    println!("Query updater: {}", update_query);
                     let update_query_clone: String = update_query.clone();
-
                     let _ = thread_pool.execute(move || {
                         Self::send_update_query(update_query_clone);
                     });
@@ -112,17 +111,15 @@ impl FlightUpdater {
             .flights_reader
             .lock()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
-        
+
         Ok(())
     }
 }
 
 /// Creates and starts a FlightUpdater instance to maintain flight positions.
 pub fn start_flight_updates() -> io::Result<()> {
-    let updater: FlightUpdater = FlightUpdater::new(10)?;
-
+    let updater: FlightUpdater = FlightUpdater::new(7)?;
     updater.start_periodic_updates();
-
     Ok(())
 }
 
@@ -154,7 +151,7 @@ mod tests {
         );
 
         std::fs::remove_file("test_airports.txt")?;
-        
+
         Ok(())
     }
 }

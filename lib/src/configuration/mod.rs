@@ -113,7 +113,7 @@ impl Configuration {
 
         config
     }
-    
+
     /// It's the same as 'from_parameters' but if a 'config' parameters is found,
     /// it reads the configuration file in that parameters and merges the values
     /// from both origins

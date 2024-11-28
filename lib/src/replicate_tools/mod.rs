@@ -1,7 +1,7 @@
 //! Module for managing replication of querys between nodes and replicators
 use crate::{
     crypto::{decrypt_message, encrypt_message},
-    utils_node::{execute_node_query, initialize_replicators}
+    utils_node::{execute_node_query, initialize_replicators},
 };
 
 use std::{
@@ -59,7 +59,8 @@ pub fn replicate_query(
 
                 match TcpStream::connect(address) {
                     Ok(mut stream) => {
-                        let message: String = format!("{},{},REPLICATE,{},{}", id, 0, query, table_type);
+                        let message: String =
+                            format!("{},{},REPLICATE,{},{}", id, 0, query, table_type);
                         let encrypted_data: Vec<u8> = encrypt_message(&message);
 
                         stream.write_all(&encrypted_data)?;
@@ -94,7 +95,8 @@ fn send_to_replicators(
 
                 match TcpStream::connect(address) {
                     Ok(mut stream) => {
-                        let message: String = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
+                        let message: String =
+                            format!("{},{},QUERY,{},{}", id, 0, query, table_type);
                         let encrypted_data: Vec<u8> = encrypt_message(&message);
 
                         if let Err(e) = stream.write_all(&encrypted_data) {
@@ -197,7 +199,7 @@ pub fn manage_node_unavailable(
 ) -> String {
     if let Some(replicator_buffer) = send_to_replicators(replicator_nodes, id, query, table_type) {
         let mut decrypted_message: String = String::from_utf8_lossy(&replicator_buffer).to_string();
-        
+
         if index != 0 {
             decrypted_message = decrypted_message
                 .lines()
@@ -252,11 +254,12 @@ pub fn update_node_data(node_id: &str, src_rep: &str) -> io::Result<()> {
     copy_table_data(src_rep, node_id, &format!("estadoVuelosDestino{}", node_id))?;
     copy_table_data(src_rep, node_id, &format!("seguimientoVuelos{}", node_id))?;
 
-    let replicators: Vec<String> = if let Some(replicator_nodes) = initialize_replicators().get(node_id) {
-        replicator_nodes.clone()
-    } else {
-        return Ok(());
-    };
+    let replicators: Vec<String> =
+        if let Some(replicator_nodes) = initialize_replicators().get(node_id) {
+            replicator_nodes.clone()
+        } else {
+            return Ok(());
+        };
 
     //tablas de los replicadores
     for rep_id in replicators {
@@ -264,6 +267,6 @@ pub fn update_node_data(node_id: &str, src_rep: &str) -> io::Result<()> {
         copy_table_data(src_rep, node_id, &format!("estadoVuelosDestino{}", rep_id))?;
         copy_table_data(src_rep, node_id, &format!("seguimientoVuelos{}", rep_id))?;
     }
-    
+
     Ok(())
 }

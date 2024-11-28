@@ -4,10 +4,7 @@
 use super::protocols::gossip_digest::GossipDigest;
 
 use crate::{
-    account::Account, 
-    crypto::encrypt_message, 
-    permissions::Permissions, 
-    record::Record,
+    account::Account,
     cql::{
         errors::{ErrorCql, GenericResult},
         execute::execute_query,
@@ -16,21 +13,24 @@ use crate::{
             prepare_query_for_parser,
         },
     },
+    crypto::encrypt_message,
     hash::hashing,
+    permissions::Permissions,
     protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
+    record::Record,
 };
 
 use rand::Rng;
 
 use std::{
     collections::{HashMap, HashSet},
-    env,
+    env, fs,
     fs::{File, OpenOptions},
-    io::{self, BufReader, Write, BufRead},
+    io::{self, BufRead, BufReader, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     path::PathBuf,
+    str::Lines,
     sync::{Arc, Mutex, MutexGuard},
-    fs, str::Lines
 };
 
 const BASE_PORT: usize = 8000;
@@ -183,7 +183,7 @@ pub fn execute_node_query(
 
             let error_response: String = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
             let encrypted_data: Vec<u8> = encrypt_message(&error_response);
-            
+
             stream.write_all(&encrypted_data)?;
         }
     }
@@ -345,7 +345,7 @@ where
     ) -> io::Result<Option<Frame>>,
 {
     let mut frame: Frame = Frame::new(OpCode::Error, b"Error executing operation".to_vec());
-    
+
     if pk_origin {
         if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 0) {
             frame = frame_
@@ -449,7 +449,7 @@ pub fn check_replicators_state(_id: &str, rep: &Vec<String>) -> io::Result<Optio
         // como el semilla nunca muere es el mas actualizado siempre
         return Ok(Some("1".to_string()));
     }
-    
+
     let mut a_rep: Vec<String> = Vec::new();
     let mut l_rep: Option<String> = None;
     let mut f_alive: HashMap<String, usize> = HashMap::new();
@@ -461,7 +461,7 @@ pub fn check_replicators_state(_id: &str, rep: &Vec<String>) -> io::Result<Optio
     let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
 
     check_state(lines, rep, &mut f_alive, curr_st, &mut a_rep, &mut l_rep);
-    
+
     if !a_rep.is_empty() {
         a_rep.sort_by_key(|r| f_alive.get(r).unwrap_or(&usize::MAX));
 
@@ -532,9 +532,9 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
             format!("Directory {} does not exist", dir_path),
         ));
     }
-    
+
     let mut txt_files: Vec<String> = Vec::new();
-    
+
     for entry in fs::read_dir(&directory)? {
         let entry: fs::DirEntry = entry?;
         let path: PathBuf = entry.path();
@@ -546,7 +546,7 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
             }
         }
     }
-    
+
     for file_name in txt_files.iter() {
         let file_path: PathBuf = directory.join(file_name);
 
@@ -660,11 +660,11 @@ pub fn parse_client_query(
     accounts: Option<Arc<Vec<Account>>>,
 ) -> Result<(String, i32, Permissions), io::Result<Frame>> {
     let query_length: usize = i32::from_be_bytes([body[0], body[1], body[2], body[3]]) as usize;
-    
+
     if body.len() < 4 + query_length {
         return Err(Ok(Frame::new(OpCode::Error, b"Query incomplete".to_vec())));
     }
-    
+
     // limpieza de los bytes antes de crear el String, manteniendo solo caracteres deseados
     let clean_bytes: Vec<u8> = body[4..]
         .iter()

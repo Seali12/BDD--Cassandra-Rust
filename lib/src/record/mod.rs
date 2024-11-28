@@ -24,7 +24,7 @@ pub fn parse_records(data: &str, records: &mut HashMap<String, Record>) -> io::R
 
     let header_line: &str = lines[0];
     let header_parts: Vec<&str> = header_line.split(',').collect();
-    
+
     let headers_start: usize = header_parts
         .iter()
         .position(|&h| h == "QUERY_RESULT")
@@ -113,6 +113,6 @@ fn build_key(values: &[&str], key_indices: &[usize]) -> String {
             key_parts.push(*value);
         }
     }
-    
+
     key_parts.join("/")
 }

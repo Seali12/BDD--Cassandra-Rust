@@ -1,8 +1,8 @@
 use client::client::{client_run, MAX_CLIENT_ARGS, MIN_CLIENT_ARGS};
 
-use std::{env::args, error::Error};
+use std::env::args;
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     let argv: Vec<String> = args().collect();
 
     if argv.len() < MIN_CLIENT_ARGS || argv.len() > MAX_CLIENT_ARGS {

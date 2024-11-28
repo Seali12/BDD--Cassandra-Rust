@@ -749,6 +749,7 @@ impl Node {
         let mut processed_ids = HashSet::new();
         for (index, value) in combined_values.into_iter().enumerate() {
             let id_with_data = hashing(value);
+            println!("ID QUE DIO EL HASH: {}", id_with_data);
             if !processed_ids.insert(id_with_data) {
                 continue; //si no esta id lo inserta en el hash para ver si esta repetido
             }
@@ -918,8 +919,6 @@ impl Node {
     ) -> String {
         let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
         let buffer = [0; 1024];
-
-        // Parse address with error handling
         let socket_addr = match address.parse() {
             Ok(addr) => addr,
             Err(e) => {
@@ -927,7 +926,6 @@ impl Node {
                 return format!("{},0,QUERY_ERROR,Failed to parse address", id);
             }
         };
-
         //conecta con un timeout corto
         let stream = TcpStream::connect_timeout(&socket_addr, Duration::from_millis(100));
         match stream {
@@ -1517,17 +1515,6 @@ impl Node {
             }
             ConsistencyLevel::Weak => {
                 //como es weak se repara eventualmente
-                if let Some(_replicator_id) = rep_ids.first() {
-                    Self::repair_replicator(
-                        (rep_ids, node_id),
-                        query,
-                        table_type,
-                        p_rec,
-                        &data,
-                        &hdrs,
-                        table_name,
-                    )?;
-                }
             }
         }
         Ok(())

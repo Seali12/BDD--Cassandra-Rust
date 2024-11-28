@@ -1,6 +1,5 @@
 /// Module for the icons of the planes and airports
 use egui::{Color32, Painter, Response};
-
 use walkers::{
     extras::{Place, Places, Style},
     Plugin, Position, Projector,
@@ -54,7 +53,6 @@ pub fn show_airports_destiny(airports: &[Airport]) -> impl Plugin {
 
     Places::new(places)
 }
-
 /// Struct to watch the click in the map
 #[derive(Default, Clone)]
 pub struct ClickWatcher {

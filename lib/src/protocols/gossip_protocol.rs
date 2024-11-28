@@ -1,10 +1,7 @@
 //! This module implements gossip message processing functions
 //! enabling synchronization and state updates across neighboring nodes.
 //!
-use super::{
-    gossip_digest::GossipDigest,
-    heartbeat_state::HeartBeatState
-};
+use super::{gossip_digest::GossipDigest, heartbeat_state::HeartBeatState};
 
 use crate::crypto::{decrypt_message, encrypt_message};
 
@@ -12,7 +9,7 @@ use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
 
 use std::{
     collections::HashMap,
-    io::{self, Write, Read},
+    io::{self, Read, Write},
     net::TcpStream,
     sync::{Arc, Mutex, MutexGuard},
     thread,
@@ -77,13 +74,14 @@ pub fn process_gossip(
                 information: info_parts[2].to_string(),
             };
 
-            let should_update: bool = if let Some(existing_digest) = gossip_digest.get(&remote_info.id) {
-                remote_info.generation > existing_digest.heartbeat_state.generation
-                    || (remote_info.generation == existing_digest.heartbeat_state.generation
-                        && remote_info.version > existing_digest.heartbeat_state.version)
-            } else {
-                true
-            };
+            let should_update: bool =
+                if let Some(existing_digest) = gossip_digest.get(&remote_info.id) {
+                    remote_info.generation > existing_digest.heartbeat_state.generation
+                        || (remote_info.generation == existing_digest.heartbeat_state.generation
+                            && remote_info.version > existing_digest.heartbeat_state.version)
+                } else {
+                    true
+                };
 
             if should_update {
                 update_info(gossip_digest, &remote_info, to_modify);
@@ -130,7 +128,7 @@ pub fn handle_ack_message(
     message: &str,
 ) -> io::Result<()> {
     let parts: Vec<&str> = message.split(',').collect();
-    
+
     if parts.len() >= 4 && parts[2] == "ACK" {
         let mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest
             .lock()
@@ -221,7 +219,7 @@ fn read_from_stream(
     mut stream: TcpStream,
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     node_id: &str,
-) -> io::Result<()> {
+) -> Result<(), io::Error> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
 
     let mut response: [u8; 1024] = [0; 1024];
@@ -270,7 +268,7 @@ fn send_syn_to_node(
     drop(gossip_digest_guard);
 
     let encrypted_message: Vec<u8> = encrypt_message(&message);
-    
+
     stream.write_all(&encrypted_message)?;
 
     read_from_stream(stream, gossip_digest, node_id)?;
@@ -345,7 +343,7 @@ pub fn handle_syn(
     );
 
     let encrypted_data: Vec<u8> = encrypt_message(&response);
-    
+
     stream.write_all(&encrypted_data)?;
 
     let gossip_digest_clone: Arc<Mutex<HashMap<String, GossipDigest>>> = Arc::clone(gossip_digest);
@@ -399,7 +397,7 @@ mod tests {
             gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         }
 
-        let result: io::Result<()> = handle_ack_message(&gossip_digest, message);
+        let result: Result<(), io::Error> = handle_ack_message(&gossip_digest, message);
 
         assert!(result.is_ok());
 
@@ -428,7 +426,7 @@ mod tests {
             gossip_map.get("1").unwrap().clone()
         };
 
-        let result: io::Result<()> =
+        let result: Result<(), io::Error> =
             handle_ack2_message(&gossip_digest, "1", "0", outdated_nodes);
 
         assert!(result.is_ok());
@@ -456,7 +454,7 @@ mod tests {
         // pongo en un bloque de codigo para no bloquear la ejecución del test
         let neighbors: Arc<Mutex<Vec<String>>> = { Arc::new(Mutex::new(neighbors)) };
 
-        let result: io::Result<()> =
+        let result: Result<(), io::Error> =
             send_syn_to_random_nodes(&gossip_digest, "1", &neighbors);
 
         assert!(result.is_ok());
@@ -548,7 +546,7 @@ mod tests {
         {
             let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();
-                
+
             let old_digest: &GossipDigest = gossip_map.get("1").unwrap();
 
             assert_correct_digest_information(old_digest, "127.0.0.1", "", 0, 0);

@@ -27,6 +27,6 @@ INSERT INTO estadoVuelos (flight_number,status,origin,destiny,date) VALUES ('WW5
 INSERT INTO estadoVuelos (flight_number,status,origin,destiny,date) VALUES ('YY725','boarding', 'Yokohama', 'Lisbon', '2024-10-28');
 INSERT INTO estadoVuelos (flight_number,status,origin,destiny,date) VALUES ('ZZ823','landed', 'Zurich', 'San Francisco', '2024-10-28');
 INSERT INTO estadoVuelos (flight_number,status,origin,destiny,date) VALUES ('ZZ824','landed', 'Rusia', 'San Francisco', '2024-10-28');
-INSERT INTO estadoVuelos (flight_number,status,origin,destiny,date) VALUES ('ZZ825','landed', 'Peru', 'San Francisco', '2024-10-28');
+INSERT INTO estadoVuelos (flight_number,status,origin,destiny,date) VALUES ('ZZ825','landed', 'Lima', 'San Francisco', '2024-10-28');
 INSERT INTO estadoVuelos (flight_number,status,origin,destiny,date) VALUES ('ZZ826','landed', 'Brasil', 'San Francisco', '2024-10-28');
 INSERT INTO estadoVuelos (flight_number,status,origin,destiny,date) VALUES ('ZZ827','landed', 'Ezeiza', 'San Francisco', '2024-10-28');

@@ -1,4 +1,5 @@
 flight_number,status,origin,destiny,date,last_updated
-II909,flying,Istanbul,Madrid,2024-10-28,1732720806918839600
-ZZ824,landed,Rusia,San Francisco,2024-10-28,1732720813726930200
-ZZ825,landed,Peru,San Francisco,2024-10-28,1732720780059506600
+II909,flying,Istanbul,Madrid,2024-10-28,1732766945104723300
+ZZ824,landed,Rusia,San Francisco,2024-10-28,1732766951908516300
+Lucas,on time,Brasil,Rome,2024-10-29,1732767110672574600
+Ignacio,AYUDA,Brasil,Paris,2024-10-30,1732767210954101100

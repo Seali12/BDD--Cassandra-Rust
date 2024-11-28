@@ -3,13 +3,13 @@
 use crate::protocols::native_protocol::{Frame, OpCode};
 
 use aes::{
-    cipher::{BlockDecrypt, BlockEncrypt, KeyInit, generic_array::GenericArray},
-    Aes128
+    cipher::{generic_array::GenericArray, BlockDecrypt, BlockEncrypt, KeyInit},
+    Aes128,
 };
 
 use std::{
-    io::{self, Write}, 
-    net::TcpStream
+    io::{self, Write},
+    net::TcpStream,
 };
 
 type FrameParts = (u8, u8, i16, OpCode, i32, Vec<u8>);
@@ -158,7 +158,7 @@ fn frame_parts(parts: Vec<&str>) -> io::Result<FrameParts> {
     let length: i32 = parts[5]
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-    
+
     let body: Vec<u8> = hex_to_bytes(parts[6])?;
 
     Ok((version, flags, stream, opcode, length, body))

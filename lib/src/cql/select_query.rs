@@ -12,7 +12,7 @@ use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt::Write as FmtWrite;
 use std::fs::File;
-use std::io::{BufRead, BufReader, self};
+use std::io::{BufRead, BufReader};
 use std::path::Path;
 
 #[derive(Debug, PartialEq)]
@@ -55,7 +55,7 @@ fn print_data(record: Vec<&str>, selected_columns: bool, indices: &[usize], resu
 }
 
 fn evaluate_where_condition(
-    line: io::Result<String>,
+    line: Result<String, std::io::Error>,
     condition: &Condition,
     headers: &[&str],
     selected_columns: bool,
@@ -270,7 +270,7 @@ fn choose_records(
 }
 
 fn process_line(
-    line: io::Result<String>,
+    line: Result<String, std::io::Error>,
     indices: &[usize],
     result: &mut String,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {

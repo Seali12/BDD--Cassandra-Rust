@@ -1,5 +1,11 @@
 //! A thread pool implementation to manage task concurrency.
-use std::{sync::{mpsc::{self, Receiver, RecvError}, Arc, Mutex}, thread::{self, JoinHandle}};
+use std::{
+    sync::{
+        mpsc::{self, Receiver, RecvError},
+        Arc, Mutex,
+    },
+    thread::{self, JoinHandle},
+};
 
 // Define a `Job` type as a trait object that is safe to share across threads
 type Job = Box<dyn FnOnce() + Send + 'static>;
@@ -20,7 +26,8 @@ impl ThreadPool {
         assert!(size > 0);
 
         let (sender, receiver) = mpsc::channel();
-        let receiver: Arc<Mutex<Receiver<Box<dyn FnOnce() + Send>>>> = Arc::new(Mutex::new(receiver));
+        let receiver: Arc<Mutex<Receiver<Box<dyn FnOnce() + Send>>>> =
+            Arc::new(Mutex::new(receiver));
 
         let mut workers: Vec<Worker> = Vec::with_capacity(size);
 
@@ -63,7 +70,6 @@ impl Drop for ThreadPool {
     }
 }
 
-
 struct Worker {
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -97,4 +103,3 @@ impl Worker {
         }
     }
 }
-

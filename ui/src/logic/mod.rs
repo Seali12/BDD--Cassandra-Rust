@@ -26,7 +26,7 @@ pub fn try_to_initialize_system(
     receive_command: Receiver<Command>,
     send_state: Sender<State>,
 ) -> io::Result<()> {
-    let state: State = State::new_airports_origin();
+    let state = State::new_airports_origin();
 
     let mut system: System = System::new(state, receive_command, send_state);
 
@@ -48,7 +48,6 @@ impl System {
             send_state,
         }
     }
-
     /// Initialize the system
     pub fn initialize(&mut self) -> io::Result<()> {
         loop {
@@ -89,6 +88,7 @@ impl System {
 
     fn read_commands(
         &mut self,
+        //client: &Client
     ) -> io::Result<()> {
         while let Ok(command) = self.receive_command.try_recv() {
             match command {
@@ -99,7 +99,6 @@ impl System {
         }
         Ok(())
     }
-    
     fn update_ui_state(&self) {
         let _ = self.send_state.send(self.state.clone()).map_err(|e| {
             io::Error::new(

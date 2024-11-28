@@ -166,8 +166,7 @@ mod tests {
 
     #[test]
     fn assert_accounts_are_not_loaded_with_file_with_invalid_accounts_format() {
-        let accounts: io::Result<Vec<Account>> =
-            Account::load("../files/invalid_accounts.txt");
+        let accounts: io::Result<Vec<Account>> = Account::load("../files/invalid_accounts.txt");
 
         assert!(accounts.is_err());
 
