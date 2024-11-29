@@ -463,12 +463,10 @@ pub fn check_replicators_state(_id: &str, rep: &Vec<String>) -> io::Result<Optio
     check_state(lines, rep, &mut f_alive, curr_st, &mut a_rep, &mut l_rep);
 
     if !a_rep.is_empty() {
-        a_rep.sort_by_key(|r| f_alive.get(r).unwrap_or(&usize::MAX));
-
+        a_rep.sort_by_key(|r| f_alive.get(r).copied().unwrap_or(usize::MAX));
         Ok(Some(a_rep[0].clone()))
-    } else if l_rep.is_some() {
-        println!("Using last dead replicator: {}", l_rep.as_ref().unwrap());
-
+    } else if let Some(ref last_rep) = l_rep {
+        println!("Using last dead replicator: {}", last_rep);
         Ok(l_rep)
     } else {
         Ok(None)

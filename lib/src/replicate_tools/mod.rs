@@ -202,7 +202,6 @@ pub fn manage_node_unavailable(
         let mut decrypted_message: String = String::from_utf8_lossy(&replicator_buffer).to_string();
         println!("RESPUESTA : {}", decrypted_message);
 
-
         if index != 0 {
             decrypted_message = decrypted_message
                 .lines()

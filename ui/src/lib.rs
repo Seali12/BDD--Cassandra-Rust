@@ -8,7 +8,10 @@ mod plane;
 mod plugins;
 mod provide_carto;
 
-use lib::{crypto::{decrypt_message, encrypt_message}, flight_selecter::start_flight_queries};
+use lib::{
+    crypto::{decrypt_message, encrypt_message},
+    flight_selecter::start_flight_queries,
+};
 use std::{
     collections::HashMap,
     fs::File,
@@ -130,7 +133,6 @@ impl Aplication {
     }
 }
 
-
 fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
     Ok(thread::spawn(move || {
         if let Err(e) = start_flight_queries() {
@@ -141,7 +143,6 @@ fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
         }
     }))
 }
-
 
 fn list(ui: &mut Ui, aplication: &mut Aplication) {
     use std::cell::RefCell;
@@ -651,17 +652,17 @@ impl eframe::App for Aplication {
             Ok(state_guard) => state_guard.clone(),
             Err(err) => {
                 eprintln!("Failed to lock state: {:?}", err);
-                return; 
+                return;
             }
         };
-        
+
         egui::CentralPanel::default()
             .frame(frame)
             .show(context, |ui| {
                 show_map(ui, self, &state_clone);
                 show_utility_windows(ui, self);
                 show_list(ui, self, &state_clone);
-        
+
                 egui::Context::request_repaint(context);
             });
     }

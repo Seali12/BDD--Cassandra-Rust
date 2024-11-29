@@ -1,8 +1,8 @@
 //! Module for managing flight tracking updates using a thread pool and file reader for concurrent processing
 use crate::account::add_user_and_password_if_existent;
 use crate::crypto::frame_to_string;
-use crate::{crypto::encrypt_message, protocols::native_protocol::Frame, threadpool::ThreadPool};
 use crate::protocols::native_protocol::OpCode;
+use crate::{crypto::encrypt_message, protocols::native_protocol::Frame, threadpool::ThreadPool};
 use rand::Rng;
 
 use std::{
@@ -103,22 +103,22 @@ impl FlightUpdater {
                     println!("Query updater: {}", update_query);
                     let update_query_clone: String = update_query.clone();
 
-                    let mut body: Vec<u8> = Vec::new();
-                    body.extend_from_slice(&(update_query_clone.len() as i32).to_be_bytes());
-                    body.extend_from_slice(update_query_clone.as_bytes());
-                    body.extend_from_slice(&(0x0001u16).to_be_bytes()); // Consistencia uno
-                    body.push(0); // Flags
-                    add_user_and_password_if_existent(&Some("admin".to_string()), &mut body, &Some("admin1234".to_string()));
+                    let mut body = generate_body(update_query_clone);
+
+                    add_user_and_password_if_existent(
+                        &Some("admin".to_string()),
+                        &mut body,
+                        &Some("admin1234".to_string()),
+                    );
                     let frame: Frame = Frame::new(OpCode::Query, body);
                     let frame_str = frame_to_string(&frame);
-            
+
                     let _ = thread_pool.execute(move || {
                         Self::send_update_query(frame_str);
                     });
                 }
 
                 thread::sleep(Duration::from_secs(1));
-
             }
         });
     }
@@ -132,6 +132,17 @@ impl FlightUpdater {
 
         Ok(())
     }
+}
+
+fn generate_body(update_query_clone: String) -> Vec<u8> {
+    let mut body: Vec<u8> = Vec::new();
+    body.extend_from_slice(&(update_query_clone.len() as i32).to_be_bytes());
+    body.extend_from_slice(update_query_clone.as_bytes());
+    body.extend_from_slice(&(0x0001u16).to_be_bytes());
+    // Consistencia uno
+    body.push(0);
+    // Flags
+    body
 }
 
 /// Creates and starts a FlightUpdater instance to maintain flight positions.

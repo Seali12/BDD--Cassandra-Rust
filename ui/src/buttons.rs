@@ -76,58 +76,7 @@ pub fn insert_date(ui: &mut Ui, open_popup: &mut bool, my_string: &mut String) {
             });
     }
 }
-/// Function that creates the buttons to change the status
-// pub fn change_status(
-//     ui: &mut Ui,
-//     open_popup: &mut bool,
-//     plane_name: &mut String,
-//     new_status: &mut String,
-//     new_airport: &mut String,
-//     new_date: &mut String,
-// ) -> String {
-//     let mut result = String::new();
-//     if *open_popup {
-//         Window::new("new status")
-//             .collapsible(false)
-//             .resizable(false)
-//             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-//             .show(ui.ctx(), |ui| {
-//                 ui.vertical(|ui| {
-//                     ui.horizontal(|ui| {
-//                         ui.label("Fligth number:");
-//                         ui.text_edit_singleline(plane_name);
-//                     });
 
-//                     ui.horizontal(|ui| {
-//                         ui.label("Status:");
-//                         ui.text_edit_singleline(new_status);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Origin:");
-//                         ui.text_edit_singleline( new_airport);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Date (YYYY-MM-DD):");
-//                         ui.text_edit_singleline( new_date);
-//                     });
-//                 });
-//                 ui.horizontal(|ui| {
-//                     if ui.button("Save").clicked() {
-//                         result = format!("UPDATE estadoVuelos SET status = '{new_status}' WHERE origin ='{new_airport}' AND date ='{new_date}';");
-
-//                         *open_popup = false;
-//                     }
-//                     if ui.button("Cancel").clicked() {
-//                         *open_popup = false;
-//                     }
-//                 });
-//             });
-//     }
-
-//     result
-// }
 pub fn change_status(
     ui: &mut Ui,
     open_popup: &mut bool,
@@ -166,7 +115,7 @@ fn create_input_fields(
 ) {
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
-            ui.label("Flight number:");
+            ui.label("Flight number (XX777):");
             ui.text_edit_singleline(plane_name);
         });
 
