@@ -14,8 +14,7 @@ pub fn show_planes(planes: &[Plane]) -> impl Plugin {
     for plane in planes.iter() {
         places.push(Place {
             position: plane.position,
-            // label: format!("Flight number: {}, state: {}", plane.name, plane.return_last_status()),
-            label: format!("Flight number: {}", plane.name),
+            label: format!("{}", plane.name),
             symbol: "✈️".chars().next().unwrap_or('▶'),
             style: Style::default(),
         });

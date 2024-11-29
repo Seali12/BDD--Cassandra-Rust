@@ -240,7 +240,7 @@ pub fn insert_flight_dialog(
 fn create_flight_input_fields(ui: &mut Ui, new_flight: &mut NewFlight) {
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
-            ui.label("Flight number:");
+            ui.label("Flight number (XX777):");
             ui.text_edit_singleline(&mut new_flight.flight_number);
         });
 
@@ -384,7 +384,7 @@ pub fn insert_tracked_flight(
 fn create_tracked_flight_input_fields(ui: &mut Ui, new_flight: &mut NewFlightTracked) {
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
-            ui.label("Flight number:");
+            ui.label("Flight number (XX777):");
             ui.text_edit_singleline(&mut new_flight.flight_number);
         });
 

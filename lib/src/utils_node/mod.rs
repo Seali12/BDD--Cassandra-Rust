@@ -16,7 +16,7 @@ use crate::{
     crypto::encrypt_message,
     hash::hashing,
     permissions::Permissions,
-    protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
+    protocols::{gossip_digest, native_protocol::{handle_error, process_query_result, Frame, OpCode}},
     record::Record,
 };
 
@@ -57,8 +57,8 @@ pub fn initilize_node_information(
 
     ip_address.pop();
     ip_address.push_str(id);
-
-    node_information_for_gossip.insert(id.to_owned(), GossipDigest::new(ip_address.clone()));
+    let gossip_digest = GossipDigest::new(ip_address.clone());
+    node_information_for_gossip.insert(id.to_owned(), gossip_digest);
 
     Ok((listener, node_information_for_gossip))
 }

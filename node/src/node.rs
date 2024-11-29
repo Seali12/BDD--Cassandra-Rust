@@ -329,7 +329,7 @@ impl Node {
                     if node_id == "1" {
                         continue;
                     }
-                    let is_alive = digest.last_updated.elapsed() <= Duration::from_secs(20);
+                    let is_alive = digest.state;
                     let last_state = last_seen_states.get(node_id).copied().unwrap_or(false);
                     check_last_state(is_alive, last_state, node_id, digest, &mut last_seen_states)?;
                 }
@@ -406,12 +406,11 @@ impl Node {
     }
 
     fn start_discovery(&self) -> io::Result<()> {
-        let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
-            Arc::clone(&self.gossip_digest);
-        let id: Arc<String> = Arc::clone(&self.id);
+        let gossip_digest = Arc::clone(&self.gossip_digest);
+        let id = Arc::clone(&self.id);
         let neighbors = Arc::clone(&self.neighbors);
         let node_connections = Arc::clone(&self.node_connections);
-
+    
         thread::spawn(move || -> io::Result<()> {
             loop {
                 thread::sleep(Duration::from_secs(1));
@@ -426,7 +425,7 @@ impl Node {
         let id = Arc::clone(&self.id);
         let is_seed_node = self.is_seed_node;
         let neighbors = Arc::clone(&self.neighbors);
-
+     
         thread::spawn(move || -> io::Result<()> {
             loop {
                 thread::sleep(Duration::from_secs(1));
@@ -434,7 +433,7 @@ impl Node {
             }
         });
         Ok(())
-    }
+     }
 
     fn start_sampling(&self) -> io::Result<()> {
         let neighbors = Arc::clone(&self.neighbors);
@@ -1116,7 +1115,6 @@ impl Node {
             Self::look_for_register(&query, &mut values, &rep_nodes, table_type, id)?;
         }
 
-        println!("VALUES: {:?}", values);
         let (pk_origin, pk_destiny) = match is_pk_destiny_or_origin(&query) {
             Ok(value) => value,
             Err(value) => return value,
@@ -1255,9 +1253,9 @@ impl Node {
     fn discover_nodes(
         neighbors: &Arc<Mutex<Vec<String>>>,
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        id: &str,
+        id: &String,
         node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-    ) -> io::Result<()> {
+     ) -> io::Result<()> {
         let neighbors = neighbors
             .lock()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
@@ -1268,31 +1266,47 @@ impl Node {
         println!("Node {} neighbors: {:?}", id, neighbors);
         Self::connect_neighbors(neighbors, id, gossip_digest, node_connections)?;
         Ok(())
-    }
+     }
 
-    fn attempt_connection(node_id: &str) -> io::Result<()> {
-        let address: String = format!(
-            "{}:{}",
+     fn attempt_connection(node_id: &str, gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>) -> io::Result<()> {
+        let address = format!(
+            "{}:{}", 
             BASE_IP_ADDRESS,
             BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
         );
-        let stream: TcpStream = TcpStream::connect_timeout(
+        match TcpStream::connect_timeout(
             &address.parse().map_err(|e| {
                 io::Error::new(io::ErrorKind::Other, format!("Error parsing: {:?}", e))
             })?,
             Duration::from_micros(1),
-        )?;
-        stream.set_read_timeout(Some(Duration::from_micros(1)))?;
-        stream.set_write_timeout(Some(Duration::from_micros(1)))?;
-        Ok(())
+        ) {
+            Ok(stream) => {
+                stream.set_read_timeout(Some(Duration::from_micros(1)))?;
+                stream.set_write_timeout(Some(Duration::from_micros(1)))?;
+                if let Ok(mut gossip_map) = gossip_digest.lock() {
+                    if let Some(digest) = gossip_map.get_mut(node_id) {
+                        digest.state = true;
+                    }
+                }
+                Ok(())
+            }
+            Err(e) => {
+                if let Ok(mut gossip_map) = gossip_digest.lock() {
+                    if let Some(digest) = gossip_map.get_mut(node_id) {
+                        digest.state = false;
+                    }
+                }
+                Err(e)
+            }
+        }
     }
 
-    fn print_state(
+     fn print_state(
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         id: &str,
-        is_seed_node: bool,
+        is_seed_node: bool, 
         neighbors: &Arc<Mutex<Vec<String>>>,
-    ) -> io::Result<()> {
+     ) -> io::Result<()> {
         println!(
             "Node {} - Seed: {} - Current cluster state:",
             id, is_seed_node
@@ -1304,12 +1318,12 @@ impl Node {
             .lock()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
         let neighbor_set: HashSet<String> = neighbors.iter().cloned().collect();
-
+     
         Self::actualize_state(gossip_digest_map, neighbor_set, id)?;
         println!("\n");
-
+     
         Ok(())
-    }
+     }
     /// Handle the input exit to cut the execution
     /// This is to stop current run without
     /// closin the terminal.
@@ -1329,16 +1343,12 @@ impl Node {
         gossip_digest_map: MutexGuard<'_, HashMap<String, GossipDigest>>,
         neighbor_set: HashSet<String>,
         id: &str,
-    ) -> io::Result<()> {
-        let dead_threshold = Duration::from_secs(20);
+     ) -> io::Result<()> {
         for (node_id, gossip_digest) in gossip_digest_map.iter() {
             if neighbor_set.contains(node_id) || node_id == id {
-                let digest =
-                    if node_id == id || gossip_digest.last_updated.elapsed() < dead_threshold {
-                        "ALIVE"
-                    } else {
-                        "DEAD"
-                    };
+                
+                let digest = if gossip_digest.state { "ALIVE" } else { "DEAD" };
+                
                 println!(
                     "Node {}: State: {}, Heartbeat: {}, Last updated: {:.2?} ago",
                     node_id,
@@ -1349,30 +1359,30 @@ impl Node {
             }
         }
         Ok(())
-    }
+     }
 
     fn connect_neighbors(
-        neighbors: Vec<String>,
+        neighbors: Vec<String>, 
         id: &str,
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         mut node_connections: MutexGuard<'_, HashMap<String, Vec<String>>>,
-    ) -> Result<(), Error> {
+     ) -> Result<(), Error> {
         for node_id in neighbors.iter() {
-            if node_id != id && Self::attempt_connection(node_id).is_ok() {
+            if  Self::attempt_connection(node_id,gossip_digest).is_ok() && node_id != id {
                 let mut gossip_digest_guard = gossip_digest.lock().map_err(|e| {
                     io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                 })?;
-
+     
                 let entry = gossip_digest_guard
-                    .entry(node_id.clone())
+                    .entry(node_id.clone()) 
                     .or_insert_with(|| {
                         GossipDigest::new(format!(
-                            "{}:{}",
+                            "{}:{}", 
                             BASE_IP_ADDRESS,
                             BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
                         ))
                     });
-
+     
                 entry.last_updated = Instant::now();
                 node_connections
                     .entry(id.to_string())
@@ -1385,7 +1395,7 @@ impl Node {
             }
         }
         Ok(())
-    }
+     }
 
     fn read_response(
         mut stream: TcpStream,

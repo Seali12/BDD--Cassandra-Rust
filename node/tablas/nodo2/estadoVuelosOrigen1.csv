@@ -1,10 +1,1 @@
 flight_number,status,origin,destiny,date,last_updated
-AA101,on time,Aalborg,Zagreb,2024-10-28,1732846642903453100
-BB202,delayed,Barcelona,Gran Canaria,2024-10-28,1732846643303857900
-HH808,boarding,Helsinki,Berlin,2024-10-28,1732846645705967200
-KK211,on time,Kyoto,Moscow,2024-10-28,1732846646907579800
-LL312,landed,Lima,Toronto,2024-10-28,1732846647307907800
-VV422,on time,Vancouver,Vienna,2024-10-28,1732846651312322000
-ZZ825,landed,Lima,San Francisco,2024-10-28,1732846647312128500
-ZZ826,landed,Brasil,San Francisco,2024-10-28,1732846653314769400
-ZZ827,landed,Ezeiza,San Francisco,2024-10-28,1732846653714884700

@@ -28,6 +28,7 @@ struct RemoteNodeInfo {
     version: usize,
     last_updated: Instant,
     information: String,
+    state: bool,
 }
 
 /// Converts a `HashMap` containing node digests into a serialized string
@@ -38,13 +39,14 @@ pub fn serialize_gossip_digest(gossip_digest: &HashMap<String, GossipDigest>) ->
         .iter()
         .map(|(id, digest)| {
             format!(
-                "{}:{}:{}:{}:{}:{}",
+                "{}:{}:{}:{}:{}:{}:{}",
                 id,
                 digest.endpoint,
                 digest.load_information,
                 digest.heartbeat_state.generation,
                 digest.heartbeat_state.version,
-                digest.last_updated.elapsed().as_secs()
+                digest.last_updated.elapsed().as_secs(),
+                digest.state,
             )
         })
         .collect::<Vec<String>>()
@@ -63,7 +65,7 @@ pub fn process_gossip(
     for node_info in serialized_gossip.split('|') {
         let info_parts: Vec<&str> = node_info.split(':').collect();
 
-        if info_parts.len() == 6 {
+        if info_parts.len() == 7 {
             let remote_info: RemoteNodeInfo = RemoteNodeInfo {
                 id: info_parts[0].to_string(),
                 endpoint: info_parts[1].to_string(),
@@ -72,6 +74,7 @@ pub fn process_gossip(
                 last_updated: Instant::now()
                     - Duration::from_secs(info_parts[5].parse::<u64>().unwrap_or(0)),
                 information: info_parts[2].to_string(),
+                state: info_parts[6].parse::<bool>().unwrap_or(true),
             };
 
             let should_update: bool =
@@ -108,6 +111,7 @@ fn update_info(
                 e.heartbeat_state.version = remote_info.version;
                 e.last_updated = remote_info.last_updated;
                 e.load_information.clone_from(&remote_info.information);
+                e.state = remote_info.state;
             })
             .or_insert(GossipDigest {
                 endpoint: remote_info.endpoint.clone(),
@@ -117,6 +121,7 @@ fn update_info(
                 },
                 last_updated: remote_info.last_updated,
                 load_information: remote_info.information.clone(),
+                state: remote_info.state,
             });
     }
 }
@@ -147,12 +152,13 @@ fn save_digest(
 ) {
     if let Some(digest) = gossip_digest_guard.get(&node) {
         ack2_gossip.push_str(&format!(
-            "{}:{}:{}:{}:{}|",
+            "{}:{}:{}:{}:{}:{}|",
             node,
             digest.endpoint,
             digest.heartbeat_state.generation,
             digest.heartbeat_state.version,
-            digest.last_updated.elapsed().as_secs()
+            digest.last_updated.elapsed().as_secs(),
+            digest.state
         ));
     }
 }

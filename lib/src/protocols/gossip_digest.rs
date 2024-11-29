@@ -24,6 +24,7 @@ pub struct GossipDigest {
     pub heartbeat_state: HeartBeatState,
     pub last_updated: Instant,
     pub load_information: String,
+    pub state: bool,
 }
 
 impl GossipDigest {
@@ -34,6 +35,7 @@ impl GossipDigest {
             heartbeat_state: HeartBeatState::new(),
             last_updated: Instant::now(),
             load_information: String::new(),
+            state: true,
         }
     }
 }
