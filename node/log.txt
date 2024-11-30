@@ -1,0 +1,4 @@
+8|INSERT INTO seguimientoVuelos (flight_number, fuel, speed, coordenates, origin, destiny, date) VALUES ('AA123', 100, 800, '0.0:0.0', 'Aalborg', 'Rome', '2024-10-28')
+8|DELETE FROM seguimientoVuelos WHERE flight_number = 'AA123'
+8|INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) VALUES ('OO615', 'on time', 'Oslo', 'Singapore', '2024-10-28')
+5|INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) VALUES ('OO615', 'on time', 'Oslo', 'Singapore', '2024-10-28')

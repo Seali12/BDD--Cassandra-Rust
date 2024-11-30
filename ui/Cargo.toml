@@ -4,7 +4,6 @@ version = "0.1.0"
 edition = "2021"
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
 [dependencies]
 lib = { path = "../lib" }
 client = { path = "../client"}
@@ -12,3 +11,5 @@ egui = "0.27.2"
 eframe = "0.27.2"
 egui_extras = "0.27.2"
 walkers = "0.22.0"
+rand = "0.8"
+chrono = "0.4.38"

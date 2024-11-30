@@ -1,2 +1,1 @@
-flight_number,status,origin,destiny,date
-RR918,flying,Rio de Janeiro,Mumbai,2024-10-28
+flight_number,status,origin,destiny,date,last_updated

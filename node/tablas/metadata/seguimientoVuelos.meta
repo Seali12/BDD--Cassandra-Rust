@@ -1,0 +1,2 @@
+partition_keys:flight_number
+clustering_keys:fuel

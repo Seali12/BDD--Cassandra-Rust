@@ -1,22 +1,30 @@
 use node::node::Node;
 use std::io;
 
+use lib::configuration::Configuration;
+
 fn main() -> io::Result<()> {
-    let args: Vec<String> = std::env::args().collect();
+    let configuration: Configuration = Configuration::from_argv()?;
 
-    if args.len() != 2 {
-        eprintln!("Node id must be specified");
-        std::process::exit(1);
+    if let Some(node_id) = configuration.get::<String>("node_id") {
+        let mut node: Node = Node::new(node_id, configuration)?;
+
+        if let Some(path_accounts_file) = node.configuration.get::<String>("accounts_file") {
+            if let Err(e) = node.load_accounts(path_accounts_file) {
+                eprintln!("Error loading accounts: {}", e);
+
+                return Ok(());
+            }
+        }
+        node.run().unwrap_or_else(|e| {
+            println!("An unexpected error ocurred: {e}");
+            std::process::exit(1);
+        });
+
+        node.manage_input()?;
+    } else {
+        println!("Node id has not been specified. Run again the program this way: cargo run node_id=number")
     }
-
-    let node_id: String = args[1].to_string();
-
-    let node: Node = Node::new(node_id)?;
-    node.run().unwrap_or_else(|e| {
-        println!("An unexpected error ocurred: {e}");
-        std::process::exit(1);
-    });
-    node.manage_input()?;
 
     Ok(())
 }

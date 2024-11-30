@@ -5,9 +5,9 @@
 
 use crate::cql::errors::{ErrorCql, GenericResult};
 use std::error::Error;
-use std::fs::{File, OpenOptions};
-use std::io::BufReader;
-use std::path::Path;
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, BufReader};
+use std::path::{Path, PathBuf};
 
 /// Returns a new file.
 ///
@@ -62,4 +62,31 @@ pub fn check_columns(
         }
     }
     Ok(())
+}
+/// If a file does not exist, create it with the t_name in the base_file
+pub fn create_or_load_file(t_name: &str, base_file: &str) -> io::Result<PathBuf> {
+    let path = format!("../files/{}.txt", t_name);
+    let file_path = PathBuf::from(&path);
+    if !file_path.exists() {
+        println!(
+            "El archivo no existe. Creando uno nuevo basado en '{}'.",
+            base_file
+        );
+        let base_path = PathBuf::from(base_file);
+        if !base_path.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "El archivo base no existe",
+            ));
+        }
+        fs::copy(&base_path, &file_path)?;
+        println!(
+            "Archivo '{}' creado exitosamente a partir de '{}'.",
+            t_name, base_file
+        );
+    } else {
+        println!("El archivo '{}' ya existe. No se necesita crear.", t_name);
+    }
+
+    Ok(file_path)
 }

@@ -17,6 +17,7 @@ pub enum ErrorCql {
     InvalidColumn,
     InvalidSyntax,
     ExistingTable,
+    ExistingFlight,
     Error,
 }
 
@@ -25,10 +26,7 @@ impl fmt::Display for ErrorCql {
         match self {
             Self::InvalidTable => write!(f, "INVALID_TABLE: Couldn't found the table"),
             Self::InvalidColumn => write!(f, "INVALID_COLUMN: Couldn't found the column/s"),
-            Self::InvalidSyntax => write!(
-                f,
-                "INVALID_SYNTAX: Wrong query syntax or wrong input(ruta <consulta>)"
-            ),
+            Self::InvalidSyntax => write!(f, "INVALID_SYNTAX: Wrong query syntax or wrong input"),
             Self::ExistingTable => write!(
                 f,
                 "TABLE_ALREADY_EXIST: Attempt to create a table which already exists"
@@ -36,6 +34,10 @@ impl fmt::Display for ErrorCql {
             Self::Error => write!(
                 f,
                 "ERROR: Something fail during the program(maybe reading file), unexpected error"
+            ),
+            Self::ExistingFlight => write!(
+                f,
+                "FLIGHT_ALREADY_EXIST: Attempt to create a flight which already exists"
             ),
         }
     }

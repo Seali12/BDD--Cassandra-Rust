@@ -1,0 +1,5 @@
+admin,admin1234,write
+nacho,nacho1234,read
+lucas,lucas1234,read
+licha,licha1234,read
+rodo,rodo1234,read
