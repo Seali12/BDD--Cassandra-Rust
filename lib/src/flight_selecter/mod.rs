@@ -59,8 +59,8 @@ impl FlightSelecter {
         Ok(Some(line.trim().to_string()))
     }
 
-    fn send_query(query: String) {
-        if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+    fn send_query(query: String, port_client: String) {
+        if let Ok(mut stream) = TcpStream::connect(port_client) {
             let encrypted_query: Vec<u8> = encrypt_message(query.as_str());
 
             if let Err(e) = stream.write_all(&encrypted_query) {
@@ -73,11 +73,13 @@ impl FlightSelecter {
         }
     }
     /// Starts continuous flight position select by generating a select query that requieres the data.
-    pub fn start_periodic_queries(&self) {
+    pub fn start_periodic_queries(&self, port_client: String) {
         let flights_reader: Arc<Mutex<BufReader<File>>> = Arc::clone(&self.flights_reader);
         let thread_pool: Arc<ThreadPool> = Arc::clone(&self.thread_pool);
 
         thread::spawn(move || loop {
+            let port_client = port_client.clone();
+
             if let Ok(Some(flight)) = Self::read_next_flight(&flights_reader) {
                 let query: String = format!(
                     "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'",
@@ -87,7 +89,7 @@ impl FlightSelecter {
                 let query_clone: String = query.clone();
 
                 let _ = thread_pool.execute(move || {
-                    Self::send_query(query_clone);
+                    Self::send_query(query_clone,port_client);
                 });
             }
             thread::sleep(Duration::from_secs(1));
@@ -110,9 +112,9 @@ impl FlightSelecter {
 /// This function create a new FlightSelecter with 7
 /// threads as a threadpool, then execute the periodic
 /// selects to consume data
-pub fn start_flight_selects() -> io::Result<()> {
+pub fn start_flight_selects(port_client: String) -> io::Result<()> {
     let selecter: FlightSelecter = FlightSelecter::new(7)?;
-    selecter.start_periodic_queries();
+    selecter.start_periodic_queries(port_client);
 
     Ok(())
 }

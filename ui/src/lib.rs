@@ -100,6 +100,8 @@ pub struct Aplication {
     new_st: String,
     n_air: String,
     permission: String,
+    port_client: String,
+
 }
 impl Aplication {
     /// Create a new Aplication, load the the image ui, listen to the client
@@ -108,19 +110,34 @@ impl Aplication {
         egui_extras::install_image_loaders(&context);
         let state = Arc::new(Mutex::new(State::new_airports_origin()));
 
+
+        let port = match read_first_line_from_file("../client/puertos.txt") {
+            Ok(port) => {
+                println!("Segundo puerto leído: {}", port);
+                port
+            }
+            Err(e) => {
+                eprintln!("Error leyendo el segundo puerto: {}", e);
+                "default_port".to_string()
+            }
+        };
+        let port_client = format!("127.0.0.1:{}", port);
+
         let state_clone = Arc::clone(&state);
         if let Err(e) = start_listening_client(state_clone) {
             eprintln!("Error starting server: {}", e);
         }
 
-        if let Err(e) = read_airports_ask_for_planes("2024-10-28".to_string()) {
+        // Usar port_client.lock() para obtener el valor actual
+        if let Err(e) = read_airports_ask_for_planes("2024-10-28".to_string(), port_client.clone()) {
             eprintln!("Error loading initial planes: {}", e);
         }
 
         thread::sleep(Duration::from_secs(1));
-        if let Err(e) = ask_posistion_plane() {
+        if let Err(e) = ask_posistion_plane(port_client.clone()) {
             println!("Error al leer el archivo de seguimiento de vuelos {}", e);
         }
+
         Self {
             options_map: map_style(context.to_owned()),
             chosen_style_map: Provider::CartoMaps,
@@ -138,13 +155,27 @@ impl Aplication {
             new_st: "".to_string(),
             n_air: "".to_string(),
             permission,
+            port_client,
+
         }
     }
 }
 
-fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
+fn read_first_line_from_file(file_path: &str) -> io::Result<String> {
+    let file = File::open(file_path)?;
+    let reader = io::BufReader::new(file);
+    let mut lines = reader.lines();
+    if let Some(Ok(first_line)) = lines.next() {
+        Ok(first_line)
+    } else {
+        Err(io::Error::new(io::ErrorKind::Other, "First line not found"))
+    }
+}
+
+
+fn ask_posistion_plane(port_client: String) -> io::Result<JoinHandle<()>> {
     Ok(thread::spawn(move || {
-        if let Err(e) = start_flight_selects() {
+        if let Err(e) = start_flight_selects(port_client) {
             eprintln!("Error starting flight queries: {}", e);
         }
         loop {
@@ -164,7 +195,7 @@ fn list(ui: &mut Ui, app: &mut Aplication) {
         .anchor(egui::Align2::CENTER_BOTTOM, [-10., -10.])
         .show(ui.ctx(), |ui| {
             render_buttons(ui, app);
-            handle_new_flight(ui);
+            handle_new_flight(ui,app);
             handle_new_flight_tracked(ui, app);
             handle_popup_status(ui, app);
             buttons::insert_date(ui, &mut app.open_popup_date, &mut app.air_date);
@@ -229,7 +260,7 @@ fn render_read_buttons(ui: &mut Ui, app: &mut Aplication) {
     }
 }
 
-fn handle_new_flight(ui: &mut Ui) {
+fn handle_new_flight(ui: &mut Ui, app: &mut Aplication) {
     NEW_FLIGHT.with(|flight| {
         let mut flight = flight.borrow_mut();
         if let Some(new_flight) = flight.as_mut() {
@@ -238,7 +269,7 @@ fn handle_new_flight(ui: &mut Ui) {
                 if let Some(submitted_flight) =
                     buttons::insert_flight_dialog(ui, &mut show, new_flight)
                 {
-                    send_flight_query(submitted_flight);
+                    send_flight_query(submitted_flight, app.port_client.clone());
                     *new_flight = NewFlight::default();
                 }
             });
@@ -246,12 +277,13 @@ fn handle_new_flight(ui: &mut Ui) {
     });
 }
 
-fn send_flight_query(flight: NewFlight) {
+fn send_flight_query(flight: NewFlight, port_client: String) {
     let query = format!(
         "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) VALUES ('{}', '{}', '{}', '{}', '{}');",
         flight.flight_number, flight.status, flight.origin, flight.destiny, flight.date
     );
-    if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+    if let Ok(mut stream) = TcpStream::connect(port_client) {
+
         let _ = stream
             .write_all(&encrypt_message(query.as_str()))
             .and_then(|_| stream.flush());
@@ -292,7 +324,7 @@ fn process_tracked_flight(flight: NewFlightTracked, app: &mut Aplication) {
             &flight.date,
         ]);
     });
-    send_tracked_flight_query(flight);
+    send_tracked_flight_query(flight, app.port_client.clone());
 }
 
 fn handle_popup_status(ui: &mut Ui, app: &mut Aplication) {
@@ -309,7 +341,7 @@ fn handle_popup_status(ui: &mut Ui, app: &mut Aplication) {
             let _ = app.state.lock().map(|mut state| {
                 state.update_plane_status(app.p_name.as_str(), app.new_st.as_str());
             });
-            update_status(result);
+            update_status(result,app.port_client.clone());
             reset_popup_state(app);
         }
     }
@@ -322,22 +354,24 @@ fn reset_popup_state(app: &mut Aplication) {
     app.air_date = "2024-10-28".to_string();
 }
 
-fn send_tracked_flight_query(flight: NewFlightTracked) {
+fn send_tracked_flight_query(flight: NewFlightTracked, port_client:String) {
     let query = format!(
         "INSERT INTO seguimientoVuelos (flight_number, fuel, speed, coordenates, origin, destiny, date) \
          VALUES ('{}', {}, {}, '{}', '{}', '{}','{}');",
         flight.f_numb, flight.fuel, flight.speed, flight.coord, flight.origin, flight.dest, flight.date
     );
 
-    if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+    if let Ok(mut stream) = TcpStream::connect(port_client) {
+
         let _ = stream
             .write_all(&encrypt_message(query.as_str()))
             .and_then(|_| stream.flush());
     }
 }
 
-fn update_status(query: String) {
-    if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+fn update_status(query: String, port_client:String) {
+    if let Ok(mut stream) = TcpStream::connect(port_client) {
+
         let encrypted_query = encrypt_message(query.as_str());
 
         if let Err(e) = stream.write_all(&encrypted_query) {
@@ -436,7 +470,8 @@ fn show_airports_list(ui: &mut Ui, airports: &[Airport], application: &mut Aplic
                             "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '{}';",
                             airport.name, application.air_date
                         );
-                        if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+                        if let Ok(mut stream) = TcpStream::connect(application.port_client.clone()) {
+
                             let encrypted_query = encrypt_message(query.as_str());
                             if let Err(e) = stream.write_all(&encrypted_query) {
                                 eprintln!("Error sending query: {}", e);
@@ -487,7 +522,8 @@ fn show_airports_destiny_list(ui: &mut Ui, airports: &[Airport], application: &m
                             "SELECT * FROM estadoVuelos WHERE destiny = '{}' AND date = '{}';",
                             airport.name, application.air_date
                         );
-                        if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+                        if let Ok(mut stream) = TcpStream::connect(application.port_client.clone()) {
+
                             let encrypted_query = encrypt_message(query.as_str());
                             if let Err(e) = stream.write_all(&encrypted_query) {
                                 eprintln!("Error sending query: {}", e);
@@ -600,7 +636,8 @@ fn parse_response_and_add_plane(parts: Vec<&str>, state: &Arc<Mutex<State>>) {
         state.info_plane(parts);
     }
 }
-fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
+fn read_airports_ask_for_planes(airport_date: String, port_client:String) -> io::Result<()> {
+
     let file = File::open("src/logic/airports_news/airportOrigin.txt")?;
     let reader = BufReader::new(file);
     let pool = ThreadPool::new(4);
@@ -608,6 +645,7 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
 
     for line in lines {
         let date = airport_date.clone();
+        let port_client_clone = port_client.clone();
         let _ = pool.execute(move || {
             let parts: Vec<&str> = line.split(',').collect();
             let query = format!(
@@ -615,7 +653,8 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
                 parts[0], date
             );
 
-            if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+            if let Ok(mut stream) = TcpStream::connect(port_client_clone) {
+
                 let encrypted_query = encrypt_message(query.as_str());
                 if let Err(e) = stream.write_all(&encrypted_query) {
                     eprintln!("Error sending query: {}", e);
