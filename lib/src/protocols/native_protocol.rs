@@ -178,22 +178,18 @@ pub fn process_query_result(result: &str, result_body: &mut Vec<u8>) -> Frame {
     let mut lines: Lines<'_> = result.lines();
     let headers_line: &str = lines.next().unwrap_or("");
     let headers: Vec<&str> = headers_line.split(',').collect();
-
-    let start_idx: usize = headers // busco el índice después de "QUERY_RESULT"
+    let start_idx: usize = headers // busco el indice despues de "QUERY_RESULT"
         .iter()
         .position(|&x| x == "QUERY_RESULT")
         .map(|i| i + 1)
         .unwrap_or(0);
-
     let cols: Vec<&str> = headers[start_idx..].to_vec();
-
     let rows: Vec<Vec<&str>> = lines
         .filter(|line| !line.is_empty())
         .map(|line| line.split(',').collect())
         .collect();
 
     let flags: i32 = 0;
-
     result_body.extend_from_slice(&flags.to_be_bytes());
     result_body.extend_from_slice(&cols.len().to_be_bytes());
 
@@ -210,7 +206,6 @@ pub fn process_query_result(result: &str, result_body: &mut Vec<u8>) -> Frame {
             result_body.extend_from_slice(value.as_bytes());
         }
     }
-
     Frame::new(OpCode::Result, result_body.to_vec())
 }
 

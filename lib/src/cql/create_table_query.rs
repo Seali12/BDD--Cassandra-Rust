@@ -171,7 +171,6 @@ fn split_outside_parentheses(s: &str) -> Vec<String> {
             _ => current.push(c),
         }
     }
-
     if !current.is_empty() {
         result.push(current.trim().to_string());
     }
@@ -193,7 +192,7 @@ fn parse_primary_key(key_def: &str) -> GenericResult<(Vec<String>, Vec<String>)>
     } else {
         return Err(ErrorCql::InvalidSyntax.into());
     };
-    // SI es compuesta (osea hay mas de una partition key)
+    // si es compuesta (osea hay mas de una partition key)
     if key_content.starts_with('(') {
         parse_keys(key_content)
     } else {
@@ -246,7 +245,6 @@ fn parse_keys(
 /// If the table already exists, an error is returned. Otherwise, it creates metadata, paths for
 /// replicators, and initializes table files for each node in a distributed system.
 ///
-
 pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
     if table_exists(&create.table_name) {
         return Err(Box::new(ErrorCql::ExistingTable) as Box<dyn std::error::Error + Send + Sync>);
@@ -279,9 +277,7 @@ fn add_id_to_new_table(
         let node_id = node_num.to_string();
         let replicator_ids = replicators.get(&node_id).ok_or(ErrorCql::Error)?;
         let base_path = Path::new("tablas").join(format!("nodo{}", node_id));
-
         fs::create_dir_all(&base_path)?;
-
         // crear las tres tablas en el mismo directorio
         let table_ids = std::iter::once(node_id.clone()).chain(replicator_ids.iter().cloned());
 

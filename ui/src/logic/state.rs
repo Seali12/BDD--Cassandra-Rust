@@ -40,7 +40,7 @@ impl State {
         }
         airports
     }
-    /// Read the airports fromt the file and then charges in they place, also charges the planes
+    /// Read the airports fromt the file and then load them in they place, also the planes
     pub fn new_airports_origin() -> Self {
         let airports = Self::read_airports_from_file("src/logic/airports_news/airportOrigin.txt");
         let airports_destiny =
@@ -216,7 +216,7 @@ impl State {
         let plane_number = parts[0];
         let fuel = parts[1].trim();
         let speed = parts[2].trim();
-        let coordenates: Vec<&str> = parts[3].split(":").collect();
+        let coordenates: Vec<&str> = parts[3].split(':').collect();
         let latitude = coordenates[0].trim().parse::<f64>().unwrap_or_else(|_| {
             eprintln!("Error: no se pudo parsear el valor a f64");
             0.0 // Valor por defecto o maneja el error como prefieras
@@ -282,7 +282,7 @@ impl State {
         }
 
         if let Some(plane) = self.planes.iter_mut().find(|p| p.name == plane_number) {
-            println!("moviendo avion: {}", plane_number);
+            println!("Moviendo avión: {}", plane_number);
             update_plane(plane);
         }
     }
@@ -300,8 +300,8 @@ impl State {
                     plane.change_status(status.to_string());
                     let info = plane.information.clone();
                     let new_info = info.replace(
-                        &format!("status: {}", plane.return_last_status()),
-                        &format!("status: {}", status),
+                        &format!("Status: {}", plane.return_last_status()),
+                        &format!("Status: {}", status),
                     );
                     plane.information = new_info;
                 }
@@ -314,8 +314,8 @@ impl State {
             plane.change_status(status.to_string());
             let info = plane.information.clone();
             let new_info = info.replace(
-                &format!("status: {}", plane.return_last_status()),
-                &format!("status: {}", status),
+                &format!("Status: {}", plane.return_last_status()),
+                &format!("Status: {}", status),
             );
             plane.information = new_info;
         }

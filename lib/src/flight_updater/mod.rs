@@ -32,7 +32,6 @@ impl FlightUpdater {
                 "Could not find seguimientoVuelos.txt",
             ));
         }
-
         let flights_file: File = File::open(flights_path)?;
 
         Ok(FlightUpdater {
@@ -89,8 +88,7 @@ impl FlightUpdater {
     /// Starts continuous flight position updates by generating random coordinates and sending updates.
     pub fn start_periodic_updates(&self) {
         let flights_reader: Arc<Mutex<BufReader<File>>> = Arc::clone(&self.flights_reader);
-        let thread_pool: Arc<ThreadPool> = Arc::clone(&self.thread_pool); // Clonar el Arc del thread_pool
-
+        let thread_pool: Arc<ThreadPool> = Arc::clone(&self.thread_pool);
         thread::spawn(move || {
             loop {
                 let (fuel, speed, lat, lon) = Self::generate_flight_data();
@@ -102,9 +100,7 @@ impl FlightUpdater {
                     );
                     println!("Query updater: {}", update_query);
                     let update_query_clone: String = update_query.clone();
-
                     let mut body = generate_body(update_query_clone);
-
                     add_user_and_password_if_existent(
                         &Some("admin".to_string()),
                         &mut body,
@@ -117,13 +113,14 @@ impl FlightUpdater {
                         Self::send_update_query(frame_str);
                     });
                 }
-
                 thread::sleep(Duration::from_secs(1));
             }
         });
     }
 
-    /// Resets file reader to beginning. Used to restart reading flight data.
+    /// This function acquires a lock on the internal `flights_reader` to ensure
+    /// thread-safe access, and performs any necessary operations to reset the
+    /// positions of the associated files
     pub fn reset_file_positions(&self) -> io::Result<()> {
         let _lock: MutexGuard<'_, BufReader<File>> = self
             .flights_reader
@@ -139,13 +136,13 @@ fn generate_body(update_query_clone: String) -> Vec<u8> {
     body.extend_from_slice(&(update_query_clone.len() as i32).to_be_bytes());
     body.extend_from_slice(update_query_clone.as_bytes());
     body.extend_from_slice(&(0x0001u16).to_be_bytes());
-    // Consistencia uno
     body.push(0);
-    // Flags
     body
 }
 
-/// Creates and starts a FlightUpdater instance to maintain flight positions.
+/// This function create a new FlightUpdater with 7
+/// threads as a threadpool, then execute the periodic
+/// updates to emulate a flight simulator
 pub fn start_flight_updates() -> io::Result<()> {
     let updater: FlightUpdater = FlightUpdater::new(7)?;
     updater.start_periodic_updates();
@@ -159,13 +156,9 @@ mod tests {
 
     #[test]
     fn test_file_reading() -> io::Result<()> {
-        // Crear archivo de prueba
         write("test_airports.txt", "Airport1\nAirport2\nAirport3\n")?;
-
         let file: File = File::open("test_airports.txt")?;
         let reader: Arc<Mutex<BufReader<File>>> = Arc::new(Mutex::new(BufReader::new(file)));
-
-        // Leer todas las líneas y verificar que vuelve al principio
         let mut airports: Vec<String> = Vec::new();
 
         for _ in 0..4 {
@@ -173,7 +166,6 @@ mod tests {
                 airports.push(airport);
             }
         }
-
         assert_eq!(
             airports,
             vec!["Airport1", "Airport2", "Airport3", "Airport1"]

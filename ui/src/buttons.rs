@@ -15,13 +15,13 @@ pub struct NewFlight {
 /// Struct New flight tracked to store all the information of a new flight
 #[derive(Default)]
 pub struct NewFlightTracked {
-    pub flight_number: String,
+    pub f_numb: String,
     pub origin: String,
-    pub destiny: String,
+    pub dest: String,
     pub date: String,
     pub fuel: String,
     pub speed: String,
-    pub coordenates: String,
+    pub coord: String,
 }
 
 /// Function that creates the zoom buttons
@@ -66,7 +66,6 @@ pub fn insert_date(ui: &mut Ui, open_popup: &mut bool, my_string: &mut String) {
                 });
                 ui.horizontal(|ui| {
                     if ui.button("Save").clicked() {
-                        println!("FECHA GUARDADA: {}", my_string);
                         *open_popup = false;
                     }
                     if ui.button("Cancel").clicked() {
@@ -77,7 +76,7 @@ pub fn insert_date(ui: &mut Ui, open_popup: &mut bool, my_string: &mut String) {
     }
 }
 
-pub fn change_status(
+pub fn change(
     ui: &mut Ui,
     open_popup: &mut bool,
     plane_name: &mut String,
@@ -155,67 +154,6 @@ fn create_action_buttons(
     });
 }
 
-/// Function that creates the buttons to creates a new plane
-// pub fn insert_flight_dialog(
-//     ui: &Ui,
-//     show_dialog: &mut bool,
-//     new_flight: &mut NewFlight,
-// ) -> Option<NewFlight> {
-//     let mut submitted = None;
-
-//     if *show_dialog {
-//         Window::new("New Flight")
-//             .collapsible(false)
-//             .resizable(false)
-//             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-//             .show(ui.ctx(), |ui| {
-//                 ui.vertical(|ui| {
-//                     ui.horizontal(|ui| {
-//                         ui.label("Fligth number:");
-//                         ui.text_edit_singleline(&mut new_flight.flight_number);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Status:");
-//                         ui.text_edit_singleline(&mut new_flight.status);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Origin:");
-//                         ui.text_edit_singleline(&mut new_flight.origin);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Destiny:");
-//                         ui.text_edit_singleline(&mut new_flight.destiny);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Date (YYYY-MM-DD):");
-//                         ui.text_edit_singleline(&mut new_flight.date);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         if ui.button("Save").clicked() {
-//                             submitted = Some(NewFlight {
-//                                 flight_number: new_flight.flight_number.clone(),
-//                                 status: new_flight.status.clone(),
-//                                 origin: new_flight.origin.clone(),
-//                                 destiny: new_flight.destiny.clone(),
-//                                 date: new_flight.date.clone(),
-//                             });
-//                             *show_dialog = false;
-//                         }
-//                         if ui.button("Cancel").clicked() {
-//                             *show_dialog = false;
-//                         }
-//                     });
-//                 });
-//             });
-//     }
-
-//     submitted
-// }
 pub fn insert_flight_dialog(
     ui: &Ui,
     show_dialog: &mut bool,
@@ -288,78 +226,7 @@ fn create_flight_action_buttons(
         }
     });
 }
-/// Function that creates the buttons to creates a new tracked flight
-// pub fn insert_tracked_flight(
-//     ui: &Ui,
-//     show_dialog: &mut bool,
-//     new_flight: &mut NewFlightTracked,
-// ) -> Option<NewFlightTracked> {
-//     let mut submitted = None;
 
-//     if *show_dialog {
-//         Window::new("New Flight Tracked")
-//             .collapsible(false)
-//             .resizable(false)
-//             .anchor(Align2::CENTER_CENTER, [0.0, 0.0])
-//             .show(ui.ctx(), |ui| {
-//                 ui.vertical(|ui| {
-//                     ui.horizontal(|ui| {
-//                         ui.label("Fligth number:");
-//                         ui.text_edit_singleline(&mut new_flight.flight_number);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Origin:");
-//                         ui.text_edit_singleline(&mut new_flight.origin);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Destiny:");
-//                         ui.text_edit_singleline(&mut new_flight.destiny);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Date (YYYY-MM-DD):");
-//                         ui.text_edit_singleline(&mut new_flight.date);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Fuel:");
-//                         ui.text_edit_singleline(&mut new_flight.fuel);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Speed:");
-//                         ui.text_edit_singleline(&mut new_flight.speed);
-//                     });
-
-//                     ui.horizontal(|ui| {
-//                         ui.label("Coordenates (x:y):");
-//                         ui.text_edit_singleline(&mut new_flight.coordenates);
-//                     });
-//                     ui.horizontal(|ui| {
-//                         if ui.button("Save").clicked() {
-//                             submitted = Some(NewFlightTracked {
-//                                 flight_number: new_flight.flight_number.clone(),
-//                                 origin: new_flight.origin.clone(),
-//                                 destiny: new_flight.destiny.clone(),
-//                                 date: new_flight.date.clone(),
-//                                 fuel: new_flight.fuel.clone(),
-//                                 speed: new_flight.speed.clone(),
-//                                 coordenates: new_flight.coordenates.clone(),
-//                             });
-//                             *show_dialog = false;
-//                         }
-//                         if ui.button("Cancel").clicked() {
-//                             *show_dialog = false;
-//                         }
-//                     });
-//                 });
-//             });
-//     }
-
-//     submitted
-// }
 pub fn insert_tracked_flight(
     ui: &Ui,
     show_dialog: &mut bool,
@@ -385,7 +252,7 @@ fn create_tracked_flight_input_fields(ui: &mut Ui, new_flight: &mut NewFlightTra
     ui.vertical(|ui| {
         ui.horizontal(|ui| {
             ui.label("Flight number (XX777):");
-            ui.text_edit_singleline(&mut new_flight.flight_number);
+            ui.text_edit_singleline(&mut new_flight.f_numb);
         });
 
         ui.horizontal(|ui| {
@@ -395,7 +262,7 @@ fn create_tracked_flight_input_fields(ui: &mut Ui, new_flight: &mut NewFlightTra
 
         ui.horizontal(|ui| {
             ui.label("Destiny:");
-            ui.text_edit_singleline(&mut new_flight.destiny);
+            ui.text_edit_singleline(&mut new_flight.dest);
         });
 
         ui.horizontal(|ui| {
@@ -415,7 +282,7 @@ fn create_tracked_flight_input_fields(ui: &mut Ui, new_flight: &mut NewFlightTra
 
         ui.horizontal(|ui| {
             ui.label("Coordinates (x:y):");
-            ui.text_edit_singleline(&mut new_flight.coordenates);
+            ui.text_edit_singleline(&mut new_flight.coord);
         });
     });
 }
@@ -429,13 +296,13 @@ fn create_tracked_flight_action_buttons(
     ui.horizontal(|ui| {
         if ui.button("Save").clicked() {
             *submitted = Some(NewFlightTracked {
-                flight_number: new_flight.flight_number.clone(),
+                f_numb: new_flight.f_numb.clone(),
                 origin: new_flight.origin.clone(),
-                destiny: new_flight.destiny.clone(),
+                dest: new_flight.dest.clone(),
                 date: new_flight.date.clone(),
                 fuel: new_flight.fuel.clone(),
                 speed: new_flight.speed.clone(),
-                coordenates: new_flight.coordenates.clone(),
+                coord: new_flight.coord.clone(),
             });
             *show_dialog = false;
         }

@@ -1,7 +1,5 @@
 //! Module for selecting flights to monitor from a file and sending queries to the node
-
 use crate::{crypto::encrypt_message, threadpool::ThreadPool};
-
 use std::{
     fs::File,
     io::{self, BufRead, BufReader, Seek, SeekFrom, Write},
@@ -74,8 +72,7 @@ impl FlightSelecter {
             }
         }
     }
-
-    /// Initiates continuous monitoring of flights by sending periodic queries. Part of tracking system.
+    /// Starts continuous flight position select by generating a select query that requieres the data.
     pub fn start_periodic_queries(&self) {
         let flights_reader: Arc<Mutex<BufReader<File>>> = Arc::clone(&self.flights_reader);
         let thread_pool: Arc<ThreadPool> = Arc::clone(&self.thread_pool);
@@ -97,7 +94,9 @@ impl FlightSelecter {
         });
     }
 
-    /// Resets the flight reader to the beginning of the file. Used for cyclic reading.
+    /// This function acquires a lock on the internal `flights_reader` to ensure
+    /// thread-safe access, and performs any necessary operations to reset the
+    /// positions of the associated files
     pub fn reset_file_position(&self) -> io::Result<()> {
         let _lock: MutexGuard<'_, BufReader<File>> = self
             .flights_reader
@@ -108,17 +107,12 @@ impl FlightSelecter {
     }
 }
 
-/// Creates and starts a FlightSelecter instance to monitor flight tracking data.
-pub fn start_flight_queries() -> io::Result<()> {
-    let selecter: FlightSelecter = FlightSelecter::new(7)?;
-
-    selecter.start_periodic_queries();
-
-    Ok(())
-}
-
+/// This function create a new FlightSelecter with 7
+/// threads as a threadpool, then execute the periodic
+/// selects to consume data
 pub fn start_flight_selects() -> io::Result<()> {
-    let selecter = FlightSelecter::new(10)?;
+    let selecter: FlightSelecter = FlightSelecter::new(7)?;
     selecter.start_periodic_queries();
+
     Ok(())
 }

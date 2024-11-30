@@ -65,6 +65,7 @@ pub fn execute_insert_query(insert: InsertCql) -> GenericResult<()> {
 
         let mut new_record_line = new_record.join(",");
         new_record_line = new_record_line.replace('\'', "");
+        println!("new_record_line: {}", new_record_line);
         writeln!(file, "{}", new_record_line)?;
     }
     Ok(())

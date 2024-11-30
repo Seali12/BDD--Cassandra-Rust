@@ -9,7 +9,6 @@ pub const MAX_CLIENT_ARGS: usize = 5;
 use lib::account::add_user_and_password_if_existent;
 use lib::cql::errors::ErrorCql;
 use lib::crypto::{decrypt_message, encrypt_message, frame_to_string, string_to_frame};
-use lib::flight_selecter::start_flight_selects;
 use lib::flight_updater::start_flight_updates;
 
 use lib::protocols::native_protocol::{Frame, OpCode};
@@ -46,7 +45,6 @@ pub struct Client {
     current_node: Mutex<u16>,
     /// A list of available node IDs that this client can connect to.
     available_nodes: Vec<u16>,
-
     pub port: u16,
 }
 
@@ -251,12 +249,9 @@ impl Client {
         match string_to_frame(&decrypted_message) {
             Ok(frame) => {
                 let fila_leida = handle_response(frame, tx_auth.clone(), tx_require_auth.clone())?;
-                result_tx.send(fila_leida).map_err(|e| {
-                    io::Error::new(
-                        io::ErrorKind::Other,
-                        format!("Error while sending fila_leida: {:?}", e),
-                    )
-                })?;
+                if result_tx.send(fila_leida).is_err() {
+                    return Ok(());
+                }
                 Ok(())
             }
             Err(e) => {
@@ -324,7 +319,6 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> 
 
 const MAX_RETRIES: u32 = 5;
 const RETRY_DELAY_MS: u64 = 1000;
-
 fn connect_with_retry(address: &str) -> io::Result<TcpStream> {
     let mut attempts = 0;
     loop {
@@ -354,26 +348,21 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
     thread::spawn(move || -> io::Result<()> {
         let address = format!("{}:{}", "127.0.0.1", 9020);
         let mut stream = connect_with_retry(&address)?;
-
         loop {
             match result_rx.recv() {
                 Ok(fila_leida) => {
                     if !fila_leida.is_empty() {
-                        let current_record = String::new();
-                        let mut records: Vec<String> = Vec::new();
-                        if !fila_leida.contains("Schema") {
-                            println!("REGISTRO:{:?}", fila_leida);
-                        }
-                        let chars: Vec<char> = fila_leida.chars().collect();
-                        clean_response(chars, current_record, &mut records);
+                        // Agregamos el delimitador | después de la fila leída
+                        let fila_con_delimitador = fila_leida.to_string();
+                        let records: Vec<&str> = fila_con_delimitador.split('\n').collect();
                         for record in records {
-                            let record_encrypted = encrypt_message(&record);
                             if !record.trim().is_empty() {
+                                let record_encrypted = encrypt_message(record);
                                 stream.write_all(&record_encrypted)?;
                                 stream.write_all(b"\n")?;
                                 stream.flush()?;
+                                thread::sleep(Duration::from_millis(100));
                             }
-                            thread::sleep(Duration::from_millis(100));
                         }
                     }
                 }
@@ -385,30 +374,6 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
         }
         Ok(())
     })
-}
-
-fn clean_response(chars: Vec<char>, mut current_record: String, records: &mut Vec<String>) {
-    let mut i = 0;
-    while i < chars.len() {
-        if i + 4 < chars.len()
-            && chars[i].is_ascii_alphabetic()
-            && chars[i + 1].is_ascii_alphabetic()
-            && chars[i + 2].is_ascii_digit()
-            && chars[i + 3].is_ascii_digit()
-            && chars[i + 4].is_ascii_digit()
-        {
-            if !current_record.is_empty() {
-                records.push(current_record);
-            }
-            current_record = String::new();
-        }
-        current_record.push(chars[i]);
-        i += 1;
-    }
-
-    if !current_record.is_empty() {
-        records.push(current_record);
-    }
 }
 
 fn handle_close_connection(
@@ -747,7 +712,6 @@ fn handle_response(
         OpCode::Result => row_result = handle_result(&frame.body)?,
         _ => println!("Received response with opcode: {:?}", frame.opcode),
     };
-
     Ok(row_result)
 }
 
@@ -774,7 +738,6 @@ fn handle_result(body: &[u8]) -> io::Result<String> {
             .try_into()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Slice error: {:?}", e)))?,
     );
-
     match kind {
         1 => println!("Resultado vacío"),
         2 => row_result = parse_rows_result(&body[4..])?,
@@ -784,7 +747,6 @@ fn handle_result(body: &[u8]) -> io::Result<String> {
         6 => println!("Table created"),
         _ => println!("Tipo de resultado desconocido: {}", kind),
     };
-
     Ok(row_result)
 }
 
@@ -823,6 +785,7 @@ fn parse_rows(
         }
         println!("{}", row_values.join(", "));
         row_result.push_str(&row_values.join(", "));
+        row_result.push('\n');
     }
     Ok((rows_count, row_result))
 }

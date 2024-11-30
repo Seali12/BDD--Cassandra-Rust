@@ -1,16 +1,15 @@
 //! Module for managing replication of querys between nodes and replicators
 use crate::{
     crypto::{decrypt_message, encrypt_message},
-    utils_node::{execute_node_query, initialize_replicators},
+    utils_node::execute_node_query,
 };
-
+use std::fs::read_to_string;
 use std::{
     collections::HashMap,
+    fs::OpenOptions,
     io::{self, Error, Read, Write},
     net::TcpStream,
-    path::PathBuf,
 };
-
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "127.0.0.1";
 
@@ -56,7 +55,6 @@ pub fn replicate_query(
                     BASE_IP_ADDRESS,
                     BASE_PORT + replicator.parse::<usize>().unwrap_or(0)
                 );
-
                 match TcpStream::connect(address) {
                     Ok(mut stream) => {
                         let message: String =
@@ -66,11 +64,17 @@ pub fn replicate_query(
                         stream.write_all(&encrypted_data)?;
                     }
                     Err(e) => {
+                        if !query.contains("SELECT") {
+                            log_query_with_rep_to_file(
+                                id.parse::<usize>().unwrap_or(0),
+                                query,
+                                replicator.parse::<usize>().unwrap_or(0),
+                            );
+                        }
                         println!("Failed to connect to replicator Node {}: {}", replicator, e);
                     }
                 }
             }
-
             break;
         }
     }
@@ -92,7 +96,6 @@ fn send_to_replicators(
                     BASE_IP_ADDRESS,
                     BASE_PORT + replicator.parse::<usize>().unwrap_or(0)
                 );
-
                 match TcpStream::connect(address) {
                     Ok(mut stream) => {
                         let message: String =
@@ -103,7 +106,6 @@ fn send_to_replicators(
                             eprintln!("Failed to send query to Node {}: {}", replicator, e);
                             continue;
                         }
-
                         let (buffer, size) = match read_replicator_response(stream, replicator) {
                             Some(value) => value,
                             None => continue,
@@ -111,7 +113,6 @@ fn send_to_replicators(
 
                         let encrypted_data: &[u8] = &buffer[..size];
                         let decrypted_message: String = decrypt_message(encrypted_data);
-
                         return Some(decrypted_message.into());
                     }
                     Err(_) => continue,
@@ -119,8 +120,44 @@ fn send_to_replicators(
             }
         }
     }
-
     None
+}
+
+fn log_query_with_rep_to_file(id: usize, query: &str, rep_id: usize) {
+    let log_message = format!("{}|{}|{}\n", id, query, rep_id);
+    if let Ok(contents) = read_to_string("log.txt") {
+        if contents.contains(&log_message) {
+            return; // La línea ya existe, no hacemos nada
+        }
+    }
+    if let Err(e) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("log.txt")
+        .and_then(|mut file| file.write_all(log_message.as_bytes()))
+    {
+        eprintln!("Failed to write to log file: {}", e);
+    }
+}
+
+/// This function recive and id and a query
+/// then write them in a file.
+/// This is what the node read to be repaired
+pub fn log_query_to_file(id: usize, query: &str) {
+    let log_message = format!("{}|{}\n", id, query);
+    if let Ok(contents) = read_to_string("log.txt") {
+        if contents.contains(&log_message) {
+            return; // La línea ya existe, no hacemos nada
+        }
+    }
+    if let Err(e) = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("log.txt")
+        .and_then(|mut file| file.write_all(log_message.as_bytes()))
+    {
+        eprintln!("Failed to write to log file: {}", e);
+    }
 }
 
 fn read_replicator_response(
@@ -144,7 +181,7 @@ fn read_replicator_response(
     Some((buffer, size))
 }
 
-/// Fnction to send a message to a specific replicator node
+/// Function to send a message to a specific replicator node
 /// that recive as a parameter
 pub fn send_to_replicator(
     replicator_nodes: &HashMap<String, Vec<String>>,
@@ -219,53 +256,4 @@ pub fn manage_node_unavailable(
             id
         )
     }
-}
-
-fn copy_table_data(from: &str, to: &str, t_name: &str) -> io::Result<()> {
-    let current_dir: PathBuf = PathBuf::from("../node/");
-
-    let source_path: PathBuf = current_dir
-        .join("tablas")
-        .join(format!("nodo{}", from))
-        .join(format!("{}.csv", t_name));
-
-    let dest_path: PathBuf = current_dir
-        .join("tablas")
-        .join(format!("nodo{}", to))
-        .join(format!("{}.csv", t_name));
-
-    if let Some(parent) = dest_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-
-    if source_path.exists() {
-        std::fs::copy(source_path, dest_path)?;
-    }
-
-    Ok(())
-}
-
-/// Updates the data for a node by copying table data from a source replicator.
-/// This function copies data for the specified node and its replicators from the source replicator.
-/// It updates tables related to flight status for both the node and its replicators.
-pub fn update_node_data(node_id: &str, src_rep: &str) -> io::Result<()> {
-    copy_table_data(src_rep, node_id, &format!("estadoVuelosOrigen{}", node_id))?;
-    copy_table_data(src_rep, node_id, &format!("estadoVuelosDestino{}", node_id))?;
-    copy_table_data(src_rep, node_id, &format!("seguimientoVuelos{}", node_id))?;
-
-    let replicators: Vec<String> =
-        if let Some(replicator_nodes) = initialize_replicators().get(node_id) {
-            replicator_nodes.clone()
-        } else {
-            return Ok(());
-        };
-
-    //tablas de los replicadores
-    for rep_id in replicators {
-        copy_table_data(src_rep, node_id, &format!("estadoVuelosOrigen{}", rep_id))?;
-        copy_table_data(src_rep, node_id, &format!("estadoVuelosDestino{}", rep_id))?;
-        copy_table_data(src_rep, node_id, &format!("seguimientoVuelos{}", rep_id))?;
-    }
-
-    Ok(())
 }

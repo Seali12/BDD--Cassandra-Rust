@@ -1,12 +1,11 @@
 //! Module for managing accounts
 //!
-use std::{io, vec::IntoIter};
-
 use crate::{
     csv::csv_parse_line,
     permissions::Permissions,
     serializables::{load_serializable, DeserializationError, Serializable},
 };
+use std::{io, vec::IntoIter};
 
 /// Struct for managing accounts
 /// contain a user password and the typ of permission
@@ -166,7 +165,7 @@ mod tests {
 
     #[test]
     fn assert_accounts_are_not_loaded_with_file_with_invalid_accounts_format() {
-        let accounts: io::Result<Vec<Account>> = Account::load("../files/invalid_accounts.txt");
+        let accounts: io::Result<Vec<Account>> = Account::load("../node/invalid_accounts.txt");
 
         assert!(accounts.is_err());
 

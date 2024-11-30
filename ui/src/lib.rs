@@ -10,7 +10,7 @@ mod provide_carto;
 
 use lib::{
     crypto::{decrypt_message, encrypt_message},
-    flight_selecter::start_flight_queries,
+    flight_selecter::start_flight_selects,
 };
 use std::{
     collections::HashMap,
@@ -30,8 +30,17 @@ use lib::threadpool::ThreadPool;
 use logic::state::State;
 use plane::Plane;
 use provide_carto::CartoMap;
+use std::cell::RefCell;
 use std::io::Write;
 use walkers::{HttpOptions, Map, MapMemory, Tiles, TilesManager};
+
+thread_local! {
+    static SHOW_INSERT_DIALOG: RefCell<bool> = const { RefCell::new(false) };
+    static NEW_FLIGHT: RefCell<Option<NewFlight>> = const { RefCell::new(None) };
+    static NEW_FLIGHT_TRACKED: RefCell<Option<NewFlightTracked>> = const { RefCell::new(None) };
+    static SHOW_INSERT_DIALOG_TRACKED: RefCell<bool> = const { RefCell::new(false) };
+}
+
 /// Enum of the list of objects to show
 pub enum List {
     Airports,
@@ -84,12 +93,12 @@ pub struct Aplication {
     list: List,
     selected_airport: Option<Airport>,
     open_popup_date: bool,
-    open_popup_update: bool,
+    popup_up: bool,
     show_plane_info: Option<String>,
-    airport_date: String,
-    plane_name: String,
-    new_status: String,
-    name_airport: String,
+    air_date: String,
+    p_name: String,
+    new_st: String,
+    n_air: String,
     permission: String,
 }
 impl Aplication {
@@ -122,12 +131,12 @@ impl Aplication {
             list: List::Airports,
             selected_airport: None,
             open_popup_date: false,
-            open_popup_update: false,
-            airport_date: "2024-10-28".to_string(),
+            popup_up: false,
+            air_date: "2024-10-28".to_string(),
             show_plane_info: None,
-            plane_name: "".to_string(),
-            new_status: "".to_string(),
-            name_airport: "".to_string(),
+            p_name: "".to_string(),
+            new_st: "".to_string(),
+            n_air: "".to_string(),
             permission,
         }
     }
@@ -135,7 +144,7 @@ impl Aplication {
 
 fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
     Ok(thread::spawn(move || {
-        if let Err(e) = start_flight_queries() {
+        if let Err(e) = start_flight_selects() {
             eprintln!("Error starting flight queries: {}", e);
         }
         loop {
@@ -144,25 +153,9 @@ fn ask_posistion_plane() -> io::Result<JoinHandle<()>> {
     }))
 }
 
-fn list(ui: &mut Ui, aplication: &mut Aplication) {
-    use std::cell::RefCell;
-    thread_local! {
-        static SHOW_INSERT_DIALOG: RefCell<bool> = const { RefCell::new(false) };
-        static NEW_FLIGHT: RefCell<Option<NewFlight>> = const { RefCell::new(None) };
-        static NEW_FLIGHT_TRACKED: RefCell<Option<NewFlightTracked>> = const { RefCell::new(None) };
-        static SHOW_INSERT_DIALOG_TRACKED: RefCell<bool> = const { RefCell::new(false) };
+fn list(ui: &mut Ui, app: &mut Aplication) {
+    initialize_flight_states();
 
-    }
-    NEW_FLIGHT_TRACKED.with(|flight_tracked| {
-        if flight_tracked.borrow().is_none() {
-            *flight_tracked.borrow_mut() = Some(NewFlightTracked::default());
-        }
-    });
-    NEW_FLIGHT.with(|flight| {
-        if flight.borrow().is_none() {
-            *flight.borrow_mut() = Some(NewFlight::default());
-        }
-    });
     egui::Window::new("📝")
         .collapsible(false)
         .movable(true)
@@ -170,180 +163,180 @@ fn list(ui: &mut Ui, aplication: &mut Aplication) {
         .collapsible(true)
         .anchor(egui::Align2::CENTER_BOTTOM, [-10., -10.])
         .show(ui.ctx(), |ui| {
-            egui::ScrollArea::horizontal().show(ui, |ui| {
-                ui.horizontal(|ui| {
-                    if aplication.permission == "write" {
-                        if ui.button("Airports_Origin").clicked() {
-                            aplication.list = List::Airports;
-                        }
-                        if ui.button("Airports_Destiny").clicked() {
-                            aplication.list = List::AirportsDestiny;
-                        }
-                        if ui.button("New Plane").clicked() {
-                            SHOW_INSERT_DIALOG.with(|show| {
-                                *show.borrow_mut() = true;
-                            });
-                        }
-                        if ui.button("New Plane Tracked").clicked() {
-                            SHOW_INSERT_DIALOG_TRACKED.with(|show| {
-                                *show.borrow_mut() = true;
-                            });
-                        }
-                        if ui.button("Select Date").clicked(){
-                           aplication.open_popup_date = true;
-                        }
-                        if ui.button("Change status").clicked(){
-                            aplication.open_popup_update = true;
-                         }
-                    }
-                    if aplication.permission == "read"{
-                        if ui.button("Airports_Origin").clicked() {
-                            aplication.list = List::Airports;
-                        }
-                        if ui.button("Airports_Destiny").clicked() {
-                            aplication.list = List::AirportsDestiny;
-                        }
-                        if ui.button("Select Date").clicked(){
-                            aplication.open_popup_date = true;
-                         }
-                    }
-                });
-            });
-            NEW_FLIGHT.with(|flight| {
-                let mut flight = flight.borrow_mut();
-                if let Some(new_flight) = flight.as_mut() {
-                    SHOW_INSERT_DIALOG.with(|show| {
-                        let mut show = show.borrow_mut();
-                        if let Some(submitted_flight) = buttons::insert_flight_dialog(ui, &mut show, new_flight) {
-                            let query = format!(
-                                "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) VALUES ('{}', '{}', '{}', '{}', '{}');",
-                                submitted_flight.flight_number,
-                                submitted_flight.status,
-                                submitted_flight.origin,
-                                submitted_flight.destiny,
-                                submitted_flight.date
-                            );
-                            if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
-                                let encrypted_query = encrypt_message(query.as_str());
-
-                                if let Err(e) = stream.write_all(&encrypted_query) {
-                                    eprintln!("Error sending query: {}", e);
-                                }
-                                if let Err(e) = stream.flush() {
-                                    eprintln!("Error flushing stream: {}", e);
-                                }
-                            }
-                            // reseteamos el formulario
-                            *new_flight = NewFlight::default();
-                        }
-                    });
-                }
-            });
-
-            NEW_FLIGHT_TRACKED.with(|flight_tracked| {
-                let mut flight_tracked = flight_tracked.borrow_mut();
-                if let Some(new_flight_tracked) = flight_tracked.as_mut() {
-                    SHOW_INSERT_DIALOG_TRACKED.with(|show| {
-                        let mut show = show.borrow_mut();
-                        if let Some(submitted_flight) = buttons::insert_tracked_flight(ui, &mut show, new_flight_tracked) {
-                            let query = format!(
-                                "INSERT INTO seguimientoVuelos (flight_number, fuel, speed, coordenates, origin, destiny, date) VALUES ('{}', {}, {}, '{}', '{}', '{}','{}');",
-                                submitted_flight.flight_number,
-                                submitted_flight.fuel,
-                                submitted_flight.speed,
-                                submitted_flight.coordenates,
-                                submitted_flight.origin,
-                                submitted_flight.destiny,
-                                submitted_flight.date,
-                            );
-        
-                            // Replace unwrap with proper error handling
-                            if let Err(e) = aplication.state.lock().map_err(|e| {
-                                eprintln!("Failed to lock state: {}", e);
-                            }).and_then(|mut state| {
-                                state.add_plane_to_airport(
-                                    &submitted_flight.origin,
-                                    &submitted_flight.destiny,
-                                    &submitted_flight.flight_number,
-                                    "In Flight",
-                                    &submitted_flight.date
-                                ).map_err(|e| {
-                                    eprintln!("Failed to add plane to airport: {}", e);
-                                })
-                            }) {
-                                eprintln!("Error updating state: {:?}", e);
-                            }
-        
-                            let parts = vec![
-                                submitted_flight.flight_number.as_str(),
-                                submitted_flight.fuel.as_str(),
-                                submitted_flight.speed.as_str(),
-                                submitted_flight.coordenates.as_str(),
-                                submitted_flight.origin.as_str(),
-                                submitted_flight.destiny.as_str(),
-                                submitted_flight.date.as_str()
-                            ];
-        
-                            // Replace unwrap with proper error handling
-                            if let Err(e) = aplication.state.lock().map_err(|e| {
-                                eprintln!("Failed to lock state: {}", e);
-                            }).map(|mut state| {
-                                state.info_plane(parts);
-                            }) {
-                                eprintln!("Error updating plane info: {:?}", e);
-                            }
-        
-                            if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
-                                let encrypted_query = encrypt_message(query.as_str());
-                                if let Err(e) = stream.write_all(&encrypted_query) {
-                                    eprintln!("Error sending query: {}", e);
-                                }
-                                if let Err(e) = stream.flush() {
-                                    eprintln!("Error flushing stream: {}", e);
-                                }
-                            }
-        
-                            *new_flight_tracked = NewFlightTracked::default();
-                        }
-                    });
-                }
-            });
-        
-            if aplication.open_popup_update {
-                let result = buttons::change_status(
-                    ui,
-                    &mut aplication.open_popup_update,
-                    &mut aplication.plane_name,
-                    &mut aplication.new_status,
-                    &mut aplication.name_airport,
-                    &mut aplication.airport_date
-                );
-                if !result.is_empty() {
-                    // Replace unwrap with proper error handling
-                    if let Err(e) = aplication.state.lock().map_err(|e| {
-                        eprintln!("Failed to lock state: {}", e);
-                    }).map(|mut state| {
-                        state.update_plane_status(
-                            aplication.plane_name.as_str(),
-                            aplication.new_status.as_str()
-                        );
-                    }) {
-                        eprintln!("Error updating plane status: {:?}", e);
-                    }
-        
-                    update_status(result);
-                    aplication.open_popup_update = false;
-                    aplication.plane_name = "".to_string();
-                    aplication.new_status = "".to_string();
-                    aplication.airport_date = "2024-10-28".to_string();
-                }
-            }
-            buttons::insert_date(ui, &mut aplication.open_popup_date, &mut aplication.airport_date);
+            render_buttons(ui, app);
+            handle_new_flight(ui);
+            handle_new_flight_tracked(ui, app);
+            handle_popup_status(ui, app);
+            buttons::insert_date(ui, &mut app.open_popup_date, &mut app.air_date);
         });
 }
 
+fn initialize_flight_states() {
+    NEW_FLIGHT_TRACKED.with(|f: &RefCell<Option<NewFlightTracked>>| {
+        if f.borrow().is_none() {
+            *f.borrow_mut() = Some(NewFlightTracked::default())
+        }
+    });
+    NEW_FLIGHT.with(|f| {
+        if f.borrow().is_none() {
+            *f.borrow_mut() = Some(NewFlight::default())
+        }
+    });
+}
+
+fn render_buttons(ui: &mut Ui, app: &mut Aplication) {
+    egui::ScrollArea::horizontal().show(ui, |ui| {
+        ui.horizontal(|ui| {
+            if app.permission == "write" {
+                render_write_buttons(ui, app);
+            } else if app.permission == "read" {
+                render_read_buttons(ui, app);
+            }
+        });
+    });
+}
+
+fn render_write_buttons(ui: &mut Ui, app: &mut Aplication) {
+    if ui.button("Airports_Origin").clicked() {
+        app.list = List::Airports;
+    }
+    if ui.button("Airports_Destiny").clicked() {
+        app.list = List::AirportsDestiny;
+    }
+    if ui.button("New Plane").clicked() {
+        SHOW_INSERT_DIALOG.with(|show| *show.borrow_mut() = true);
+    }
+    if ui.button("New Plane Tracked").clicked() {
+        SHOW_INSERT_DIALOG_TRACKED.with(|show| *show.borrow_mut() = true);
+    }
+    if ui.button("Select Date").clicked() {
+        app.open_popup_date = true;
+    }
+    if ui.button("Change status").clicked() {
+        app.popup_up = true;
+    }
+}
+
+fn render_read_buttons(ui: &mut Ui, app: &mut Aplication) {
+    if ui.button("Airports_Origin").clicked() {
+        app.list = List::Airports;
+    }
+    if ui.button("Airports_Destiny").clicked() {
+        app.list = List::AirportsDestiny;
+    }
+    if ui.button("Select Date").clicked() {
+        app.open_popup_date = true;
+    }
+}
+
+fn handle_new_flight(ui: &mut Ui) {
+    NEW_FLIGHT.with(|flight| {
+        let mut flight = flight.borrow_mut();
+        if let Some(new_flight) = flight.as_mut() {
+            SHOW_INSERT_DIALOG.with(|show| {
+                let mut show = show.borrow_mut();
+                if let Some(submitted_flight) =
+                    buttons::insert_flight_dialog(ui, &mut show, new_flight)
+                {
+                    send_flight_query(submitted_flight);
+                    *new_flight = NewFlight::default();
+                }
+            });
+        }
+    });
+}
+
+fn send_flight_query(flight: NewFlight) {
+    let query = format!(
+        "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) VALUES ('{}', '{}', '{}', '{}', '{}');",
+        flight.flight_number, flight.status, flight.origin, flight.destiny, flight.date
+    );
+    if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+        let _ = stream
+            .write_all(&encrypt_message(query.as_str()))
+            .and_then(|_| stream.flush());
+    }
+}
+
+fn handle_new_flight_tracked(ui: &mut Ui, app: &mut Aplication) {
+    NEW_FLIGHT_TRACKED.with(|flight_tracked| {
+        if let Some(new_flight_tracked) = flight_tracked.borrow_mut().as_mut() {
+            SHOW_INSERT_DIALOG_TRACKED.with(|show| {
+                if let Some(flight) =
+                    buttons::insert_tracked_flight(ui, &mut show.borrow_mut(), new_flight_tracked)
+                {
+                    process_tracked_flight(flight, app);
+                    *new_flight_tracked = NewFlightTracked::default();
+                }
+            });
+        }
+    });
+}
+
+fn process_tracked_flight(flight: NewFlightTracked, app: &mut Aplication) {
+    let _ = app.state.lock().map(|mut state| {
+        let _ = state.add_plane_to_airport(
+            &flight.origin,
+            &flight.dest,
+            &flight.f_numb,
+            "In Flight",
+            &flight.date,
+        );
+        state.info_plane(vec![
+            &flight.f_numb,
+            &flight.fuel,
+            &flight.speed,
+            &flight.coord,
+            &flight.origin,
+            &flight.dest,
+            &flight.date,
+        ]);
+    });
+    send_tracked_flight_query(flight);
+}
+
+fn handle_popup_status(ui: &mut Ui, app: &mut Aplication) {
+    if app.popup_up {
+        let result = buttons::change(
+            ui,
+            &mut app.popup_up,
+            &mut app.p_name,
+            &mut app.new_st,
+            &mut app.n_air,
+            &mut app.air_date,
+        );
+        if !result.is_empty() {
+            let _ = app.state.lock().map(|mut state| {
+                state.update_plane_status(app.p_name.as_str(), app.new_st.as_str());
+            });
+            update_status(result);
+            reset_popup_state(app);
+        }
+    }
+}
+
+fn reset_popup_state(app: &mut Aplication) {
+    app.popup_up = false;
+    app.p_name.clear();
+    app.new_st.clear();
+    app.air_date = "2024-10-28".to_string();
+}
+
+fn send_tracked_flight_query(flight: NewFlightTracked) {
+    let query = format!(
+        "INSERT INTO seguimientoVuelos (flight_number, fuel, speed, coordenates, origin, destiny, date) \
+         VALUES ('{}', {}, {}, '{}', '{}', '{}','{}');",
+        flight.f_numb, flight.fuel, flight.speed, flight.coord, flight.origin, flight.dest, flight.date
+    );
+
+    if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
+        let _ = stream
+            .write_all(&encrypt_message(query.as_str()))
+            .and_then(|_| stream.flush());
+    }
+}
+
 fn update_status(query: String) {
-    println!("SE ENVIO LA QUERY {}", query);
     if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
         let encrypted_query = encrypt_message(query.as_str());
 
@@ -374,7 +367,7 @@ fn list_planes_of_airport(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplica
 fn show_planes_list(ui: &mut Ui, planes: &[Plane], aplication: &mut Aplication) {
     egui::ScrollArea::vertical().show(ui, |ui| {
         for plane in planes {
-            if plane.get_date() == aplication.airport_date {
+            if plane.get_date() == aplication.air_date {
                 let name = format!("{}: {}", plane.icon, plane.name);
 
                 ui.scope(|ui| {
@@ -441,7 +434,7 @@ fn show_airports_list(ui: &mut Ui, airports: &[Airport], application: &mut Aplic
                         application.selected_airport = Some(airport.clone());
                         let query = format!(
                             "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '{}';",
-                            airport.name, application.airport_date
+                            airport.name, application.air_date
                         );
                         if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
                             let encrypted_query = encrypt_message(query.as_str());
@@ -492,7 +485,7 @@ fn show_airports_destiny_list(ui: &mut Ui, airports: &[Airport], application: &m
                         application.selected_airport = Some(airport.clone());
                         let query = format!(
                             "SELECT * FROM estadoVuelos WHERE destiny = '{}' AND date = '{}';",
-                            airport.name, application.airport_date
+                            airport.name, application.air_date
                         );
                         if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
                             let encrypted_query = encrypt_message(query.as_str());
@@ -584,7 +577,6 @@ fn handle_client_connection(mut stream: TcpStream, state: Arc<Mutex<State>>, poo
 fn parse_response_and_add_plane(parts: Vec<&str>, state: &Arc<Mutex<State>>) {
     if parts.len() == 6 {
         let plane_name = parts[0];
-        println!("AVION QUE PROCESOS {}", plane_name);
         let status_plane: &str = parts[1].trim();
         let airport_origin_name = parts[2].trim();
         let airport_destiny_name = parts[3].trim();
@@ -598,7 +590,7 @@ fn parse_response_and_add_plane(parts: Vec<&str>, state: &Arc<Mutex<State>>) {
                 plane_date,
             ) {
                 Ok(_) => println!(
-                    "Avión {} agregado exitosamente al aeropuerto {} y en {}",
+                    "Avion {} agregado exitosamente al aeropuerto {} y en {}",
                     plane_name, airport_origin_name, airport_destiny_name
                 ),
                 Err(e) => eprintln!("Error al agregar el avión: {}", e),
@@ -612,7 +604,6 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
     let file = File::open("src/logic/airports_news/airportOrigin.txt")?;
     let reader = BufReader::new(file);
     let pool = ThreadPool::new(4);
-
     let lines: Vec<String> = reader.lines().map_while(Result::ok).collect();
 
     for line in lines {
@@ -623,6 +614,7 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
                 "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '{}';",
                 parts[0], date
             );
+
             if let Ok(mut stream) = TcpStream::connect("127.0.0.1:9000") {
                 let encrypted_query = encrypt_message(query.as_str());
                 if let Err(e) = stream.write_all(&encrypted_query) {
@@ -635,7 +627,6 @@ fn read_airports_ask_for_planes(airport_date: String) -> io::Result<()> {
         });
         thread::sleep(Duration::from_millis(400));
     }
-
     thread::sleep(Duration::from_secs(1));
     Ok(())
 }
@@ -645,9 +636,7 @@ impl eframe::App for Aplication {
             fill: context.style().visuals.panel_fill,
             ..Default::default()
         };
-
         update_state(self);
-
         let state_clone = match self.state.lock() {
             Ok(state_guard) => state_guard.clone(),
             Err(err) => {

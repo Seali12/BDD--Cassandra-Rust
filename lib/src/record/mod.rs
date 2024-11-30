@@ -1,8 +1,6 @@
 //! This module contains the Record struct and functions to parse and load records from a csv data input.
 use std::collections::HashMap;
-
 use std::io::{self, Error, ErrorKind};
-
 /// Represents a record containing a set of values and the timestamp of its last update.
 /// This structure is used to store values associated with a record and the timestamp when the record was last updated.
 #[derive(Debug, Clone)]
@@ -113,6 +111,5 @@ fn build_key(values: &[&str], key_indices: &[usize]) -> String {
             key_parts.push(*value);
         }
     }
-
     key_parts.join("/")
 }

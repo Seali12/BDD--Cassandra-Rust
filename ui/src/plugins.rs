@@ -14,7 +14,7 @@ pub fn show_planes(planes: &[Plane]) -> impl Plugin {
     for plane in planes.iter() {
         places.push(Place {
             position: plane.position,
-            label: format!("{}", plane.name),
+            label: plane.name.to_string(),
             symbol: "✈️".chars().next().unwrap_or('▶'),
             style: Style::default(),
         });

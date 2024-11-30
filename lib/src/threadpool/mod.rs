@@ -8,7 +8,8 @@ use std::{
 };
 
 // Define a `Job` type as a trait object that is safe to share across threads
-type Job = Box<dyn FnOnce() + Send + 'static>;
+type Job = Box<dyn FnOnce() + Send>;
+type JobReceiver = Arc<Mutex<Receiver<Job>>>;
 
 /// A simple thread pool implementation to manage and execute tasks concurrently.
 /// The `ThreadPool` struct manages a pool of worker threads that can execute jobs sent through
@@ -26,11 +27,8 @@ impl ThreadPool {
         assert!(size > 0);
 
         let (sender, receiver) = mpsc::channel();
-        let receiver: Arc<Mutex<Receiver<Box<dyn FnOnce() + Send>>>> =
-            Arc::new(Mutex::new(receiver));
-
+        let receiver: JobReceiver = Arc::new(Mutex::new(receiver));
         let mut workers: Vec<Worker> = Vec::with_capacity(size);
-
         for id in 0..size {
             workers.push(Worker::new(id, Arc::clone(&receiver)));
         }

@@ -16,17 +16,14 @@ use crate::{
     crypto::encrypt_message,
     hash::hashing,
     permissions::Permissions,
-    protocols::{gossip_digest, native_protocol::{handle_error, process_query_result, Frame, OpCode}},
+    protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
     record::Record,
 };
-
 use rand::Rng;
-
 use std::{
     collections::{HashMap, HashSet},
-    env, fs,
-    fs::{File, OpenOptions},
-    io::{self, BufRead, BufReader, Write},
+    fs::{self, File, OpenOptions},
+    io::{self, Error, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     path::PathBuf,
     str::Lines,
@@ -67,7 +64,6 @@ pub fn initilize_node_information(
 ///  this replicators are constants during the run.
 pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
     let mut replicators_map: HashMap<String, Vec<String>> = HashMap::new();
-
     for id_i32 in 1..=8 {
         let id: String = id_i32.to_string();
         let mut replicators: Vec<String> = Vec::new();
@@ -85,7 +81,6 @@ pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
             replicators.push(id_left);
             replicators.push(id_right);
         }
-
         replicators_map.insert(id, replicators);
     }
 
@@ -158,12 +153,10 @@ pub fn execute_node_query(
 ) -> io::Result<()> {
     let modified_query: String = add_id_to_table_name(query, node_id, id, table_type);
     let mut query_parts: Vec<String> = prepare_query_for_parser(&modified_query);
-
     match parser(&mut query_parts) {
         Ok(parsed_query) => match execute_query(parsed_query) {
             Ok(result) => {
                 println!("Executed query from Node {}: {}", node_id, result);
-
                 let response: String = format!("{},{},{}_RESULT,{}", id, 0, response_type, result);
                 let encrypted_data: Vec<u8> = encrypt_message(&response);
 
@@ -187,7 +180,6 @@ pub fn execute_node_query(
             stream.write_all(&encrypted_data)?;
         }
     }
-
     Ok(())
 }
 
@@ -224,13 +216,10 @@ pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> Generic
     if value.is_empty() || (file_name.contains("airport") && value.contains('-')) {
         return Ok(());
     }
-
     let file_path: PathBuf = PathBuf::from("../files").join(file_name);
-
     if !file_path.exists() {
         return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
     }
-
     let mut file: File = OpenOptions::new().append(true).open(file_path)?;
 
     writeln!(file, "{}", value)?;
@@ -276,18 +265,14 @@ pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String
 
     let end_idx: usize = query[start_idx..].find(')')?;
     let columns_str: &str = &query[start_idx + 1..start_idx + end_idx];
-
     let columns: Vec<String> = columns_str
         .split(',')
         .map(|s| s.trim().to_lowercase())
         .collect();
-
     load_values(values_content, in_quote, &mut values, current_value);
-
     if column_name == "flight_number" && !columns.contains(&"flight_number".to_string()) {
         return Some(String::new());
     }
-
     if columns.contains(&"flight_number".to_string()) {
         let position: usize = match column_name {
             "flight_number" => 0,
@@ -295,7 +280,6 @@ pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String
             "destiny" => 3,
             _ => return None,
         };
-
         values.get(position).cloned()
     } else {
         Some(String::new())
@@ -385,9 +369,7 @@ pub fn handle_query(
         execute_node_query(&query, node_id, id, stream, "QUERY", table_type)?;
     } else {
         eprintln!("Invalid QUERY message format from Node {}", node_id);
-
         let error_response: String = format!("{},{},QUERY_ERROR,Invalid query format", id, 0);
-
         stream.write_all(error_response.as_bytes())?;
     }
 
@@ -427,97 +409,6 @@ pub fn handle_query_locally(
     }
 }
 
-/// Writes ALIVE in the log file if the node revives.
-pub fn log_node_alive(id: &String) -> io::Result<()> {
-    let line: String = format!("{}=ALIVE", id);
-    let log_path: PathBuf = PathBuf::from("../node/log.txt");
-
-    let mut file: File = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path)?;
-
-    writeln!(file, "{}", line)?;
-
-    Ok(())
-}
-
-/// Determines most actualized replicator by checking node states in log.
-/// Returns seed node if available, otherwise finds most recently alive replicator.
-pub fn check_replicators_state(_id: &str, rep: &Vec<String>) -> io::Result<Option<String>> {
-    if rep.contains(&"1".to_string()) {
-        // como el semilla nunca muere es el mas actualizado siempre
-        return Ok(Some("1".to_string()));
-    }
-
-    let mut a_rep: Vec<String> = Vec::new();
-    let mut l_rep: Option<String> = None;
-    let mut f_alive: HashMap<String, usize> = HashMap::new();
-    let curr_st: HashMap<String, bool> = HashMap::new();
-
-    let log_path: PathBuf = PathBuf::from("log.txt");
-    let file: File = File::open(log_path)?;
-    let reader: BufReader<File> = BufReader::new(file);
-    let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
-
-    check_state(lines, rep, &mut f_alive, curr_st, &mut a_rep, &mut l_rep);
-
-    if !a_rep.is_empty() {
-        a_rep.sort_by_key(|r| f_alive.get(r).copied().unwrap_or(usize::MAX));
-        Ok(Some(a_rep[0].clone()))
-    } else if let Some(ref last_rep) = l_rep {
-        println!("Using last dead replicator: {}", last_rep);
-        Ok(l_rep)
-    } else {
-        Ok(None)
-    }
-}
-
-fn check_state(
-    lines: Vec<String>,
-    rep: &Vec<String>,
-    first_alive: &mut HashMap<String, usize>,
-    mut current_st: HashMap<String, bool>,
-    alive_rep: &mut Vec<String>,
-    last_rep: &mut Option<String>,
-) {
-    for (position, line) in lines.iter().enumerate() {
-        for replicator in rep {
-            if line == &format!("{}=ALIVE", replicator) {
-                if !first_alive.contains_key(replicator) {
-                    // guardamos la primera posicion ALIVE si no existe
-                    first_alive.insert(replicator.clone(), position);
-                }
-
-                current_st.insert(replicator.clone(), true);
-            } else if line == &format!("{}=DEAD", replicator) {
-                current_st.insert(replicator.clone(), false);
-            }
-        }
-    }
-
-    for (replicator, is_alive) in current_st.iter() {
-        if *is_alive {
-            alive_rep.push(replicator.clone());
-        }
-    }
-
-    if alive_rep.is_empty() {
-        for line in lines.iter().rev() {
-            for replicator in rep {
-                if line == &format!("{}=DEAD", replicator) && last_rep.is_none() {
-                    *last_rep = Some(replicator.clone());
-                    break;
-                }
-            }
-
-            if last_rep.is_some() {
-                break;
-            }
-        }
-    }
-}
-
 /// Clears all .txt files in specified directory by emptying their contents.
 /// Used for database cleanup operations.
 pub fn clear_files(dir_path: &str) -> io::Result<()> {
@@ -550,7 +441,6 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
 
         fs::write(file_path, "")?;
     }
-
     println!(
         "Todos los archivos .txt en '{}' han sido limpiados.",
         dir_path
@@ -566,45 +456,6 @@ pub fn write_files_for_insert(query: &str) -> GenericResult<()> {
         format!("{}.txt", extract_table_name(query).unwrap_or_default()).as_str(),
         "flight_number",
     )?;
-
-    Ok(())
-}
-
-/// Reads log file to determine the last recorded state (ALIVE/DEAD) of a node.
-/// Used in node failure detection.
-pub fn check_previous_state(node_id: &str) -> io::Result<bool> {
-    let current_dir: PathBuf = env::current_dir()?;
-    let log_path: PathBuf = current_dir.join("log.txt");
-
-    if !log_path.exists() {
-        return Ok(false);
-    }
-
-    let file: File = File::open(log_path)?;
-    let reader: BufReader<File> = BufReader::new(file);
-    let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
-
-    for line in lines.iter().rev() {
-        if line == &format!("{}=ALIVE", node_id) {
-            return Ok(true);
-        } else if line == &format!("{}=DEAD", node_id) {
-            return Ok(false);
-        }
-    }
-
-    Ok(false)
-}
-
-fn write_node_state(node_id: &str, state: &str) -> io::Result<()> {
-    let current_dir: PathBuf = env::current_dir()?;
-    let log_path: PathBuf = current_dir.join("log.txt");
-
-    let mut file: File = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open(log_path)?;
-
-    writeln!(file, "{}={}", node_id, state)?;
 
     Ok(())
 }
@@ -635,15 +486,11 @@ pub fn is_pk_destiny_or_origin(query: &str) -> Result<(bool, bool), io::Result<F
         Some(table) => t_name = table,
         None => println!("{}", &ErrorCql::InvalidTable.to_string()),
     }
-
     t_name.push_str("Origen.meta");
-
     if file_exists_in_folder("./tablas/metadata", &t_name) {
         pk_origin = true;
     }
-
     t_name = t_name.replace("Origen", "Destino");
-
     if file_exists_in_folder("./tablas/metadata", &t_name) {
         pk_destiny = true;
     }
@@ -711,28 +558,6 @@ fn permission_from_user_pass(
     }
 
     permissions
-}
-
-/// Updates node state (ALIVE/DEAD) if changed from last check and records it in the log file.
-/// Used for node monitoring in gossip protocol.
-pub fn check_last_state(
-    is_alive: bool,
-    last_state: bool,
-    node_id: &str,
-    digest: &mut GossipDigest,
-    last_seen_states: &mut HashMap<String, bool>,
-) -> io::Result<()> {
-    if is_alive != last_state {
-        if is_alive {
-            write_node_state(node_id, "ALIVE")?;
-            digest.last_updated = std::time::Instant::now();
-        } else if check_previous_state(node_id)? {
-            write_node_state(node_id, "DEAD")?;
-        }
-        last_seen_states.insert(node_id.to_string(), is_alive);
-    };
-
-    Ok(())
 }
 
 /// Check if values to be hashed are the same
@@ -844,4 +669,52 @@ fn choose_record_by_pk(query: &str, value: String, records: &Vec<String>, entry:
             }
         }
     }
+}
+
+/// Function that execute a query but do not connect to other Node
+/// this is for reapir a new node that was dead
+pub fn execute_node_query_recovery(
+    query: &str,
+    node_id: &String,
+    id: &String,
+    table_type: i32,
+) -> io::Result<()> {
+    let modified_query = add_id_to_table_name(query, node_id, id, table_type);
+    let mut query_parts = prepare_query_for_parser(&modified_query);
+    match parser(&mut query_parts) {
+        Ok(parsed_query) => {
+            if let Ok(result) = execute_query(parsed_query) {
+                println!("Recovery executed query from Node {}: {}", node_id, result);
+            }
+            Ok(())
+        }
+        Err(e) => {
+            eprintln!("Error parsing query from Node {}: {}", node_id, e);
+            Ok(())
+        }
+    }
+}
+
+/// Read a line from file and then delete it
+pub fn delete_rows_from_file(log_path: &str, remaining_lines: Vec<String>) -> Result<(), Error> {
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .truncate(true)
+        .create(true)
+        .open(log_path)?;
+    for line in remaining_lines {
+        writeln!(file, "{}", line)?;
+    }
+    Ok(())
+}
+/// Open a file to be read
+pub fn read_line() -> Result<File, Result<(), Error>> {
+    let file = match File::open("log.txt") {
+        Ok(file) => file,
+        Err(e) => {
+            eprintln!("No log file found or couldn't open: {}", e);
+            return Err(Ok(()));
+        }
+    };
+    Ok(file)
 }

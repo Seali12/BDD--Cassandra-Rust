@@ -134,15 +134,12 @@ fn frame_parts(parts: Vec<&str>) -> io::Result<FrameParts> {
     let version: u8 = parts[1]
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-
     let flags: u8 = parts[2]
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-
     let stream: i16 = parts[3]
         .parse()
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
-
     let opcode: OpCode = match parts[4] {
         "Startup" => OpCode::Startup,
         "Ready" => OpCode::Ready,

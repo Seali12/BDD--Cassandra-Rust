@@ -57,7 +57,6 @@ impl System {
             }
         }
     }
-
     fn start(&mut self) -> io::Result<()> {
         loop {
             self.cycle()?;

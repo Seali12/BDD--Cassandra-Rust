@@ -62,11 +62,8 @@ impl<T: Serializable> Serializable for Vec<T> {
     {
         let text: String =
             String::from_utf8(data.to_vec()).map_err(|_| DeserializationError::InvalidData)?;
-
         let lines: Lines<'_> = text.lines();
-
         let mut result: Vec<T> = Vec::new();
-
         for line in lines {
             if line.trim().is_empty() {
                 continue;
