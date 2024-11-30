@@ -13,6 +13,7 @@ use lib::flight_updater::start_flight_updates;
 
 use lib::protocols::native_protocol::{Frame, OpCode};
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
+use std::fs::OpenOptions;
 use std::io::Read;
 use std::net::TcpListener;
 use std::sync::mpsc::Receiver;
@@ -298,7 +299,14 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> 
 
     let ui_port = 8998 + (port - BASE_PORT);
     let listener = TcpListener::bind(format!("127.0.0.1:{}", ui_port))?;
-
+      // Escribir el ui_port en el archivo puertos.txt
+      let mut file = OpenOptions::new()
+      .create(true)
+      .write(true)
+      .truncate(true)
+      .open("puertos.txt")?;
+     writeln!(file, "{}", ui_port)?;
+     
     let (tx_auth, rx_auth) = channel::<bool>();
     let (tx_require_auth, rx_require_auth) = channel::<bool>();
     let (result_tx, result_rx) = channel();
