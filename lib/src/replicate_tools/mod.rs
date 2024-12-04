@@ -22,6 +22,7 @@ pub fn handle_replicate(
     id: &String,
     stream: &mut TcpStream,
     table_type: i32,
+    nodes: &usize,
 ) -> io::Result<()> {
     if parts.len() >= 4 {
         let mut query: String = parts[3..].join(",");
@@ -29,7 +30,7 @@ pub fn handle_replicate(
         query.pop();
         query.pop();
 
-        execute_node_query(&query, node_id, id, stream, "REPLICATE", table_type)?;
+        execute_node_query(&query, node_id, id, stream, "REPLICATE", table_type, nodes)?;
     } else {
         eprintln!("Invalid REPLICATE message format");
     }

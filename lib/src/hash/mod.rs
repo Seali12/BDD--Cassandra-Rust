@@ -5,19 +5,17 @@ use murmur3::murmur3_32;
 
 use std::io::{self, Cursor};
 
-const CANTIDAD_NODOS: usize = 8;
-
 // *** FUNCIONES HASHING ***
 /// Return the value of the node who has the value hash
-pub fn hashing(value: String) -> usize {
-    let id_data: usize = return_id_with_data(value);
+pub fn hashing(value: String, nodes: &usize) -> usize {
+    let id_data: usize = return_id_with_data(value, nodes);
     id_data
 }
 
-fn return_id_with_data(value: String) -> usize {
+fn return_id_with_data(value: String, nodes: &usize) -> usize {
     let hashed_value: usize = hash_key(&value).expect("Problem with hash");
 
-    (hashed_value % CANTIDAD_NODOS) + 1
+    (hashed_value % nodes) + 1
 }
 
 /// Hash the value using the create murmur3

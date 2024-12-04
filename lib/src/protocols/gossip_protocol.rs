@@ -282,6 +282,7 @@ pub fn send_syn_to_random_nodes(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     id: &str,
     neighbors: &Arc<Mutex<Vec<String>>>,
+    replication_factor: &usize,
 ) -> io::Result<()> {
     let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
         gossip_digest
@@ -295,7 +296,7 @@ pub fn send_syn_to_random_nodes(
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
         .clone();
     drop(gossip_digest_guard);
-    let selected_nodes: Vec<String> = choose_nodes(neighbors, id);
+    let selected_nodes: Vec<String> = choose_nodes(neighbors, id, replication_factor);
     for node_id in selected_nodes {
         let _ = send_syn_to_node(gossip_digest, id, &node_id, &serialized_gossip);
     }
@@ -303,7 +304,7 @@ pub fn send_syn_to_random_nodes(
     Ok(())
 }
 
-fn choose_nodes(neighbors: Vec<String>, id: &str) -> Vec<String> {
+fn choose_nodes(neighbors: Vec<String>, id: &str, replication_factor: &usize) -> Vec<String> {
     let available_neighbors: Vec<String> = neighbors
         .into_iter()
         .filter(|node_id| node_id != id)
@@ -311,7 +312,7 @@ fn choose_nodes(neighbors: Vec<String>, id: &str) -> Vec<String> {
     let mut rng: ThreadRng = thread_rng();
 
     let selected_nodes: Vec<String> = available_neighbors
-        .choose_multiple(&mut rng, 3.min(available_neighbors.len()))
+        .choose_multiple(&mut rng, *replication_factor.min(&available_neighbors.len()))
         .cloned()
         .collect();
 
@@ -444,7 +445,7 @@ mod tests {
         let neighbors: Arc<Mutex<Vec<String>>> = { Arc::new(Mutex::new(neighbors)) };
 
         let result: Result<(), io::Error> =
-            send_syn_to_random_nodes(&gossip_digest, "1", &neighbors);
+            send_syn_to_random_nodes(&gossip_digest, "1", &neighbors, &3);
 
         assert!(result.is_ok());
 

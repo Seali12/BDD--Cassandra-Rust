@@ -245,7 +245,7 @@ fn parse_keys(
 /// If the table already exists, an error is returned. Otherwise, it creates metadata, paths for
 /// replicators, and initializes table files for each node in a distributed system.
 ///
-pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
+pub fn execute_create_table(create: CreateTableCql, nodes: &usize) -> GenericResult<()> {
     if table_exists(&create.table_name) {
         return Err(Box::new(ErrorCql::ExistingTable) as Box<dyn std::error::Error + Send + Sync>);
     }
@@ -264,7 +264,7 @@ pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
         create.clustering_keys.join(",")
     )?;
 
-    let replicators = initialize_replicators();
+    let replicators = initialize_replicators(nodes);
     add_id_to_new_table(replicators, create)?;
     Ok(())
 }

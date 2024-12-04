@@ -17,7 +17,7 @@ use crate::cql::update_query::execute_update_query;
 /// Match the kind of query received and execute it
 /// Then it returns the result of execute that query or an ErrorSql
 ///
-pub fn execute_query(query: QueryCql) -> GenericResult<String> {
+pub fn execute_query(query: QueryCql, nodes: &usize) -> GenericResult<String> {
     match query {
         QueryCql::Select(select_query) => {
             let result = execute_select_query(select_query)?;
@@ -36,7 +36,7 @@ pub fn execute_query(query: QueryCql) -> GenericResult<String> {
             Ok("Delete executed successfully".to_string())
         }
         QueryCql::Create(create_query) => {
-            execute_create_table(create_query)?;
+            execute_create_table(create_query, nodes)?;
             Ok("Table created successfully".to_string())
         }
     }

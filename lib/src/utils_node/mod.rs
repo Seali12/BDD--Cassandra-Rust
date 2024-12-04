@@ -62,17 +62,17 @@ pub fn initilize_node_information(
 
 ///  Assing to each node the replicators
 ///  this replicators are constants during the run.
-pub fn initialize_replicators() -> HashMap<String, Vec<String>> {
+pub fn initialize_replicators(nodes: &usize) -> HashMap<String, Vec<String>> {
     let mut replicators_map: HashMap<String, Vec<String>> = HashMap::new();
-    for id_i32 in 1..=8 {
+    for id_i32 in 1..=*nodes {
         let id: String = id_i32.to_string();
         let mut replicators: Vec<String> = Vec::new();
 
         if id_i32 == 1 {
-            replicators.push("8".to_string());
+            replicators.push((*nodes).to_string());
             replicators.push("2".to_string());
-        } else if id_i32 == 8 {
-            replicators.push("7".to_string());
+        } else if id_i32 == *nodes {
+            replicators.push((*nodes - 1).to_string());
             replicators.push("1".to_string());
         } else {
             let id_left: String = (id_i32 - 1).to_string(); // Nodo a la izquierda
@@ -93,11 +93,12 @@ pub fn generate_rand_neighbors(
     rng: &mut rand::prelude::ThreadRng,
     id: &Arc<String>,
     current_neighbors: HashSet<String>,
+    nodes: &usize,
 ) -> Vec<String> {
     let mut new_neighbors: Vec<String> = Vec::new();
 
     while new_neighbors.len() < 2 {
-        let rand_neighbor: String = rng.gen_range(2..=8).to_string();
+        let rand_neighbor: String = rng.gen_range(2..=*nodes).to_string();
 
         if rand_neighbor != **id
             && !current_neighbors.contains(&rand_neighbor)
@@ -150,11 +151,12 @@ pub fn execute_node_query(
     stream: &mut TcpStream,
     response_type: &str,
     table_type: i32,
+    nodes: &usize,
 ) -> io::Result<()> {
     let modified_query: String = add_id_to_table_name(query, node_id, id, table_type);
     let mut query_parts: Vec<String> = prepare_query_for_parser(&modified_query);
     match parser(&mut query_parts) {
-        Ok(parsed_query) => match execute_query(parsed_query) {
+        Ok(parsed_query) => match execute_query(parsed_query, nodes) {
             Ok(result) => {
                 println!("Executed query from Node {}: {}", node_id, result);
                 let response: String = format!("{},{},{}_RESULT,{}", id, 0, response_type, result);
@@ -318,6 +320,7 @@ pub fn execute_pk_query<F>(
     pk_origin: bool,
     pk_destiny: bool,
     function: F,
+    nodes: &usize,
 ) -> io::Result<Frame>
 where
     F: Fn(
@@ -326,24 +329,25 @@ where
         &String,
         &[String],
         i32,
+        &usize,
     ) -> io::Result<Option<Frame>>,
 {
     let mut frame: Frame = Frame::new(OpCode::Error, b"Error executing operation".to_vec());
 
     if pk_origin {
-        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 0) {
+        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 0, nodes) {
             frame = frame_
         }
     }
 
     if pk_destiny {
-        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 1) {
+        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 1, nodes) {
             frame = frame_
         }
     }
 
     if !pk_destiny && !pk_origin {
-        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 2) {
+        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 2, nodes) {
             frame = frame_
         }
     }
@@ -359,6 +363,7 @@ pub fn handle_query(
     id: &String,
     stream: &mut TcpStream,
     table_type: i32,
+    nodes: &usize
 ) -> io::Result<()> {
     if parts.len() >= 4 {
         let mut query: String = parts[3..].join(",");
@@ -366,7 +371,7 @@ pub fn handle_query(
         query.pop();
         query.pop();
 
-        execute_node_query(&query, node_id, id, stream, "QUERY", table_type)?;
+        execute_node_query(&query, node_id, id, stream, "QUERY", table_type, nodes)?;
     } else {
         eprintln!("Invalid QUERY message format from Node {}", node_id);
         let error_response: String = format!("{},{},QUERY_ERROR,Invalid query format", id, 0);
@@ -384,12 +389,13 @@ pub fn handle_query_locally(
     table_type: i32,
     id: &String,
     index: usize,
+    nodes: &usize
 ) -> (Frame, String) {
     let modified_query: String = add_id_to_table_name(query, id, id, table_type);
     let mut query_parts: Vec<String> = prepare_query_for_parser(&modified_query);
 
     match parser(&mut query_parts) {
-        Ok(parsed_query) => match execute_query(parsed_query) {
+        Ok(parsed_query) => match execute_query(parsed_query, nodes) {
             Ok(result) => {
                 let mut formatted_result: String = format!("{},{},QUERY_RESULT,{}", id, 0, result);
 
@@ -613,6 +619,7 @@ pub fn group_records_by_hash(
     primary_data: &str,
     values: &[String],
     query: &str,
+    nodes: &usize,
 ) -> io::Result<HashMap<usize, String>> {
     let mut lines: Lines<'_> = primary_data.lines();
     let header: &str = lines.next().unwrap_or("");
@@ -629,7 +636,7 @@ pub fn group_records_by_hash(
     let mut records_by_hash: HashMap<usize, String> = HashMap::new();
 
     for value in combined_values {
-        let id_hash: usize = hashing(value.clone());
+        let id_hash: usize = hashing(value.clone(), nodes);
 
         let entry: &mut String = records_by_hash
             .entry(id_hash)
@@ -678,12 +685,13 @@ pub fn execute_node_query_recovery(
     node_id: &String,
     id: &String,
     table_type: i32,
+    nodes: &usize
 ) -> io::Result<()> {
     let modified_query = add_id_to_table_name(query, node_id, id, table_type);
     let mut query_parts = prepare_query_for_parser(&modified_query);
     match parser(&mut query_parts) {
         Ok(parsed_query) => {
-            if let Ok(result) = execute_query(parsed_query) {
+            if let Ok(result) = execute_query(parsed_query, nodes) {
                 println!("Recovery executed query from Node {}: {}", node_id, result);
             }
             Ok(())
