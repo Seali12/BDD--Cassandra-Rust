@@ -265,15 +265,16 @@ pub fn execute_create_table(create: CreateTableCql, nodes: &usize) -> GenericRes
     )?;
 
     let replicators = initialize_replicators(nodes);
-    add_id_to_new_table(replicators, create)?;
+    add_id_to_new_table(replicators, create, nodes)?;
     Ok(())
 }
 
 fn add_id_to_new_table(
     replicators: HashMap<String, Vec<String>>,
     create: CreateTableCql,
+    nodes: &usize,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    for node_num in 1..=8 {
+    for node_num in 1..=*nodes {
         let node_id = node_num.to_string();
         let replicator_ids = replicators.get(&node_id).ok_or(ErrorCql::Error)?;
         let base_path = Path::new("tablas").join(format!("nodo{}", node_id));

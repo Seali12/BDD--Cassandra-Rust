@@ -130,7 +130,7 @@ pub fn handle_ack_message(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     message: &str,
 ) -> io::Result<()> {
-    let parts: Vec<&str> = message.split(',').collect();
+    let parts: Vec<&str> = message.split('/').collect();
 
     if parts.len() >= 4 && parts[2] == "ACK" {
         let mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest
@@ -170,7 +170,7 @@ fn send_ack2(
     ack2_gossip.pop(); // elimino '|'
 
     let message: String = format!(
-        "{},{},ACK2,{}",
+        "{}{}/ACK2/{}",
         id, gossip_digest_guard[id].heartbeat_state.version, ack2_gossip
     );
 
@@ -264,7 +264,7 @@ fn send_syn_to_node(
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
 
     let message: String = format!(
-        "{},{},SYN,{}",
+        "{}/{}/SYN/{}",
         id, gossip_digest_guard[id].heartbeat_state.version, serialized_gossip
     );
 
@@ -312,13 +312,15 @@ fn choose_nodes(neighbors: Vec<String>, id: &str, replication_factor: &usize) ->
     let mut rng: ThreadRng = thread_rng();
 
     let selected_nodes: Vec<String> = available_neighbors
-        .choose_multiple(&mut rng, *replication_factor.min(&available_neighbors.len()))
+        .choose_multiple(
+            &mut rng,
+            *replication_factor.min(&available_neighbors.len()),
+        )
         .cloned()
         .collect();
 
     selected_nodes
 }
-
 /// Handles a SYN gossip message received from another node.
 /// This function processes the received gossip message,
 /// updates the gossip digest with the information, and responds with an ACK message
@@ -332,7 +334,7 @@ pub fn handle_syn(
     let outdated_nodes: Vec<String> = process_gossip(gossip_digest_guard, parts[3], false);
     let ack_gossip: String = serialize_gossip_digest(gossip_digest_guard);
     let response: String = format!(
-        "{},{},ACK,{}",
+        "{}/{}/ACK/{}",
         id, gossip_digest_guard[id].heartbeat_state.version, ack_gossip
     );
 

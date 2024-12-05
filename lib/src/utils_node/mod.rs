@@ -23,7 +23,7 @@ use rand::Rng;
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
-    io::{self, Error, Write},
+    io::{self, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     path::PathBuf,
     str::Lines,
@@ -96,7 +96,6 @@ pub fn generate_rand_neighbors(
     nodes: &usize,
 ) -> Vec<String> {
     let mut new_neighbors: Vec<String> = Vec::new();
-
     while new_neighbors.len() < 2 {
         let rand_neighbor: String = rng.gen_range(2..=*nodes).to_string();
 
@@ -159,7 +158,7 @@ pub fn execute_node_query(
         Ok(parsed_query) => match execute_query(parsed_query, nodes) {
             Ok(result) => {
                 println!("Executed query from Node {}: {}", node_id, result);
-                let response: String = format!("{},{},{}_RESULT,{}", id, 0, response_type, result);
+                let response: String = format!("{}/{}/{}_RESULT/{}", id, 0, response_type, result);
                 let encrypted_data: Vec<u8> = encrypt_message(&response);
 
                 stream.write_all(&encrypted_data)?;
@@ -167,7 +166,7 @@ pub fn execute_node_query(
             Err(e) => {
                 eprintln!("Error executing query from Node {}: {}", node_id, e);
 
-                let error_response: String = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
+                let error_response: String = format!("{}/{}/{}_ERROR/{}", id, 0, response_type, e);
                 let encrypted_data: Vec<u8> = encrypt_message(&error_response);
 
                 stream.write_all(&encrypted_data)?;
@@ -176,7 +175,7 @@ pub fn execute_node_query(
         Err(e) => {
             eprintln!("Error parsing query from Node {}: {}", node_id, e);
 
-            let error_response: String = format!("{},{},{}_ERROR,{}", id, 0, response_type, e);
+            let error_response: String = format!("{}/{}/{}_ERROR/{}", id, 0, response_type, e);
             let encrypted_data: Vec<u8> = encrypt_message(&error_response);
 
             stream.write_all(&encrypted_data)?;
@@ -184,7 +183,6 @@ pub fn execute_node_query(
     }
     Ok(())
 }
-
 /// Modifies a query to include the table type based on the presence of specific keys in its definition.
 /// This function checks if the query contains a `PRIMARY KEY` definition. If found, it determines
 /// whether the key refers to "origin", "destiny", or another key, and updates the `modified_query` string
@@ -317,10 +315,9 @@ pub fn execute_pk_query<F>(
     rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     id: &String,
     values: &[String],
-    pk_origin: bool,
-    pk_destiny: bool,
     function: F,
     nodes: &usize,
+    pk_info: (bool, bool),
 ) -> io::Result<Frame>
 where
     F: Fn(
@@ -333,7 +330,7 @@ where
     ) -> io::Result<Option<Frame>>,
 {
     let mut frame: Frame = Frame::new(OpCode::Error, b"Error executing operation".to_vec());
-
+    let (pk_origin, pk_destiny) = pk_info;
     if pk_origin {
         if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 0, nodes) {
             frame = frame_
@@ -363,10 +360,10 @@ pub fn handle_query(
     id: &String,
     stream: &mut TcpStream,
     table_type: i32,
-    nodes: &usize
+    nodes: &usize,
 ) -> io::Result<()> {
     if parts.len() >= 4 {
-        let mut query: String = parts[3..].join(",");
+        let mut query: String = parts[3..].join("/");
 
         query.pop();
         query.pop();
@@ -374,11 +371,27 @@ pub fn handle_query(
         execute_node_query(&query, node_id, id, stream, "QUERY", table_type, nodes)?;
     } else {
         eprintln!("Invalid QUERY message format from Node {}", node_id);
-        let error_response: String = format!("{},{},QUERY_ERROR,Invalid query format", id, 0);
+        let error_response: String = format!("{}/{}/QUERY_ERROR/Invalid query format", id, 0);
         stream.write_all(error_response.as_bytes())?;
     }
 
     Ok(())
+}
+
+/// This function processes a log message received from a node, receive
+/// a query to log it for the dead node
+pub fn handle_log(parts: &[&str], log_queries: &Arc<Mutex<HashMap<String, String>>>) {
+    let id = parts[1];
+    let query_log = parts[3];
+    if let Ok(mut map) = log_queries.lock() {
+        if let Some(value) = map.get_mut(id) {
+            value.push_str(query_log);
+        } else {
+            map.insert(id.to_string(), query_log.to_string());
+        }
+    } else {
+        eprintln!("Failed to lock the mutex.");
+    }
 }
 
 /// Processes and executes a query on the local node, returning both a Frame response and formatted result string.
@@ -389,7 +402,7 @@ pub fn handle_query_locally(
     table_type: i32,
     id: &String,
     index: usize,
-    nodes: &usize
+    nodes: &usize,
 ) -> (Frame, String) {
     let modified_query: String = add_id_to_table_name(query, id, id, table_type);
     let mut query_parts: Vec<String> = prepare_query_for_parser(&modified_query);
@@ -397,7 +410,7 @@ pub fn handle_query_locally(
     match parser(&mut query_parts) {
         Ok(parsed_query) => match execute_query(parsed_query, nodes) {
             Ok(result) => {
-                let mut formatted_result: String = format!("{},{},QUERY_RESULT,{}", id, 0, result);
+                let mut formatted_result: String = format!("{}/{}/QUERY_RESULT/{}", id, 0, result);
 
                 if index != 0 {
                     formatted_result = formatted_result
@@ -685,7 +698,7 @@ pub fn execute_node_query_recovery(
     node_id: &String,
     id: &String,
     table_type: i32,
-    nodes: &usize
+    nodes: &usize,
 ) -> io::Result<()> {
     let modified_query = add_id_to_table_name(query, node_id, id, table_type);
     let mut query_parts = prepare_query_for_parser(&modified_query);
@@ -703,26 +716,49 @@ pub fn execute_node_query_recovery(
     }
 }
 
-/// Read a line from file and then delete it
-pub fn delete_rows_from_file(log_path: &str, remaining_lines: Vec<String>) -> Result<(), Error> {
-    let mut file = std::fs::OpenOptions::new()
-        .write(true)
-        .truncate(true)
-        .create(true)
-        .open(log_path)?;
-    for line in remaining_lines {
-        writeln!(file, "{}", line)?;
+pub fn create_node_directories(nodes: usize) -> io::Result<()> {
+    let base_path = PathBuf::from("tablas");
+    if !base_path.exists() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "El directorio '../tablas' no existe",
+        ));
     }
+    for i in 1..=nodes {
+        let dir_path = base_path.join(format!("nodo{}", i));
+        std::fs::create_dir_all(dir_path)?;
+    }
+
     Ok(())
 }
-/// Open a file to be read
-pub fn read_line() -> Result<File, Result<(), Error>> {
-    let file = match File::open("log.txt") {
-        Ok(file) => file,
-        Err(e) => {
-            eprintln!("No log file found or couldn't open: {}", e);
-            return Err(Ok(()));
+
+pub fn create_node_csv_files(
+    nodes: usize,
+    replicators: &HashMap<String, Vec<String>>,
+) -> io::Result<()> {
+    let seguimiento_header =
+        "flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated\n";
+    let estado_header = "flight_number,status,origin,destiny,date,last_updated\n";
+    for node_id in 1..=nodes {
+        let id = node_id.to_string();
+        let base_path = PathBuf::from("tablas").join(format!("nodo{}", id));
+
+        let rep_ids = replicators.get(&id).ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("No se encontraron replicadores para el nodo {}", id),
+            )
+        })?;
+        let mut ids_to_process = vec![id.clone()];
+        ids_to_process.extend(rep_ids.iter().cloned());
+        for node_id in ids_to_process {
+            let seguimiento = base_path.join(format!("seguimientoVuelos{}.csv", node_id));
+            std::fs::write(seguimiento, seguimiento_header)?;
+            let estado_origen = base_path.join(format!("estadoVuelosOrigen{}.csv", node_id));
+            std::fs::write(estado_origen, estado_header)?;
+            let estado_destino = base_path.join(format!("estadoVuelosDestino{}.csv", node_id));
+            std::fs::write(estado_destino, estado_header)?;
         }
-    };
-    Ok(file)
+    }
+    Ok(())
 }

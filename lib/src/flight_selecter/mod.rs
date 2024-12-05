@@ -89,7 +89,7 @@ impl FlightSelecter {
                 let query_clone: String = query.clone();
 
                 let _ = thread_pool.execute(move || {
-                    Self::send_query(query_clone,port_client);
+                    Self::send_query(query_clone, port_client);
                 });
             }
             thread::sleep(Duration::from_secs(1));
@@ -113,7 +113,7 @@ impl FlightSelecter {
 /// threads as a threadpool, then execute the periodic
 /// selects to consume data
 pub fn start_flight_selects(port_client: String) -> io::Result<()> {
-    let selecter: FlightSelecter = FlightSelecter::new(7)?;
+    let selecter: FlightSelecter = FlightSelecter::new(6)?;
     selecter.start_periodic_queries(port_client);
 
     Ok(())

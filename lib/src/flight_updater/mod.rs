@@ -144,7 +144,7 @@ fn generate_body(update_query_clone: String) -> Vec<u8> {
 /// threads as a threadpool, then execute the periodic
 /// updates to emulate a flight simulator
 pub fn start_flight_updates() -> io::Result<()> {
-    let updater: FlightUpdater = FlightUpdater::new(7)?;
+    let updater: FlightUpdater = FlightUpdater::new(6)?;
     updater.start_periodic_updates();
     Ok(())
 }
