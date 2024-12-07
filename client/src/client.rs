@@ -31,7 +31,7 @@ use std::{
 
 const BUFFER_SIZE: usize = 8192;
 const BASE_PORT: u16 = 8000;
-const LOCALHOST: &str = "127.0.0.1";
+const LOCALHOST: &str = "node";
 /// A struct representing a `Client` that manages a TCP connection with a
 /// specified node, including reading and sending commands to other nodes.
 /// the TCPStream is for send messages, reader is for reading messages
@@ -58,8 +58,10 @@ impl Client {
     /// # Returns
     /// Returns a `Result` with an `Arc` to the `Client` instance if the connection is successful,
     /// or an `io::Error` if the connection fails.
-    pub fn new(port: u16) -> io::Result<Arc<Self>> {
-        let address: String = format!("{}:{}", LOCALHOST, port);
+    pub fn new(port: u16, local_host:String) -> io::Result<Arc<Self>> {
+        //let last_digit = port.to_string().chars().last().unwrap_or('0');
+        let address: String = format!("{}:{}", local_host, port);
+        println!("ADRRES DEL NEW {address}");
         let stream: TcpStream = TcpStream::connect(address)?;
         let reader: BufReader<TcpStream> = BufReader::new(stream.try_clone()?);
         let current_node: u16 = port - BASE_PORT;
@@ -76,16 +78,17 @@ impl Client {
     /// Exceute the connection to the node with the specified port
     ///  and the user and password
     ///
-    pub fn connect(port: &u16) -> io::Result<()> {
-        Self::connect_with_user_and_pass(port, None, None)
+    pub fn connect(port: &u16, local_host: String) -> io::Result<()> {
+        Self::connect_with_user_and_pass(port, None, None, local_host)
     }
     /// Exceute client run with a user and password
     pub fn connect_with_user_and_pass(
         port: &u16,
         user: Option<String>,
         pass: Option<String>,
+        local_host:String,
     ) -> io::Result<()> {
-        client_run(*port, user, pass)
+        client_run(*port, user, pass, local_host)
     }
 
     fn reconnect_node(
@@ -123,19 +126,12 @@ impl Client {
             if node == 1 {
                 continue;
             }
-            let port: u16 = BASE_PORT + node;
-            let address: String = format!("{}:{}", LOCALHOST, port);
+            let port: u16 = BASE_PORT ;
+            let address: String = format!("{}:{}", LOCALHOST.to_owned()+ &node.to_string(), port);
             println!("Attempting to connect to node {} at port {}", node, port);
 
-            match TcpStream::connect_timeout(
-                &address.parse().map_err(|e| {
-                    io::Error::new(
-                        io::ErrorKind::Other,
-                        format!("Address parse error: {:?}", e),
-                    )
-                })?,
-                Duration::from_secs(5),
-            ) {
+            match TcpStream::connect(address
+            ){
                 Ok(new_stream) => {
                     println!("Successfully connected to node {} at port {}", node, port);
                     self.reconnect_node(node, port, reconnected, new_stream)?;
@@ -288,13 +284,13 @@ impl Client {
 ///
 /// Once all tasks are set up, it manages the closure of these threads gracefully.
 ///
-pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> io::Result<()> {
-    if port == 8001 {
+pub fn client_run(port: u16, user: Option<String>, password: Option<String>, local_host: String) -> io::Result<()> {
+    if local_host == "node1" {
         start_flight_updates()?;
     }
 
-    let client: Arc<Client> = Client::new(port)?;
-    println!("Connected to server at {}:{}", LOCALHOST, port);
+    let client: Arc<Client> = Client::new(port,local_host)?;
+    //println!("Connected to server at {}:{}", local_host, port);
     send_startup(&client.stream)?;
 
     let ui_port = 8998 + (port - BASE_PORT);

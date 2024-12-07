@@ -40,7 +40,7 @@ use lib::{
 };
 use rand::Rng;
 
-use std::net::SocketAddr;
+//use std::net::SocketAddr;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::{
@@ -62,7 +62,7 @@ type GossipGuard<'a> = MutexGuard<'a, GossipMap>;
 type GossipArc = Arc<Mutex<GossipMap>>;
 
 const BASE_PORT: usize = 8000;
-static BASE_IP_ADDRESS: &str = "127.0.0.1";
+static BASE_IP_ADDRESS: &str = "node";
 
 /// Node structure for a single element in the cluster.
 /// id identifies the node uniquely. listener contains the ip address of
@@ -86,18 +86,9 @@ pub struct Node {
 }
 
 fn ask_for_recovery(node: &Node) {
-    let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + 1);
-    let socket_addr: SocketAddr = match address.parse() {
-        Ok(addr) => addr,
-        Err(e) => {
-            eprintln!(
-                "Failed to parse address {}: {}. Using default address.",
-                address, e
-            );
-            "127.0.0.1:8080".parse().unwrap()
-        }
-    };
-    let stream = TcpStream::connect_timeout(&socket_addr, Duration::from_secs(1));
+    let direcion_node = BASE_IP_ADDRESS.to_owned() + "1";
+    let address = format!("{}:{}", direcion_node, BASE_PORT);
+    let stream = TcpStream::connect(address.clone());
     match stream {
         Ok(mut stream) => {
             let message = format!("{}/{}/RECOVERY/{}", 1, node.id, 0);
@@ -108,7 +99,7 @@ fn ask_for_recovery(node: &Node) {
         }
         Err(e) => eprintln!("Failed to send to {}: {}", address, e),
     }
-
+}
     impl Node {
         /// Creates a new `Node` instance, attempting to connect to the specified port.
         ///
@@ -1121,16 +1112,11 @@ fn ask_for_recovery(node: &Node) {
             index: usize,
             table_type: i32,
         ) -> String {
-            let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
+            let direcion_node = BASE_IP_ADDRESS.to_owned() + id.to_string().as_str();
+
+            let address: String = format!("{}:{}", direcion_node, BASE_PORT );
             let buffer = [0; 1024];
-            let socket_addr = match address.parse() {
-                Ok(addr) => addr,
-                Err(e) => {
-                    eprintln!("Failed to parse address {}: {}", address, e);
-                    return format!("{}/0/QUERY_ERROR/Failed to parse address", id);
-                }
-            };
-            let stream = TcpStream::connect_timeout(&socket_addr, Duration::from_millis(100));
+            let stream = TcpStream::connect(address);
             match stream {
                 Ok(mut stream) => {
                     stream
@@ -1502,17 +1488,13 @@ fn ask_for_recovery(node: &Node) {
             node_id: &str,
             gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
         ) -> io::Result<()> {
+            let direcion_node = BASE_IP_ADDRESS.to_owned() + node_id;
             let address = format!(
                 "{}:{}",
-                BASE_IP_ADDRESS,
-                BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
+                direcion_node,
+                BASE_PORT 
             );
-            match TcpStream::connect_timeout(
-                &address.parse().map_err(|e| {
-                    io::Error::new(io::ErrorKind::Other, format!("Error parsing: {:?}", e))
-                })?,
-                Duration::from_micros(1),
-            ) {
+            match TcpStream::connect(address) {
                 Ok(stream) => {
                     stream.set_read_timeout(Some(Duration::from_micros(1)))?;
                     stream.set_write_timeout(Some(Duration::from_micros(1)))?;
@@ -1606,11 +1588,13 @@ fn ask_for_recovery(node: &Node) {
                     let entry = gossip_digest_guard
                         .entry(node_id.clone())
                         .or_insert_with(|| {
-                            GossipDigest::new(format!(
+                            let direcion_node = BASE_IP_ADDRESS.to_owned() + node_id;
+                            let address = format!(
                                 "{}:{}",
-                                BASE_IP_ADDRESS,
-                                BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-                            ))
+                                direcion_node,
+                                BASE_PORT 
+                            );
+                            GossipDigest::new(address)
                         });
                     entry.last_updated = Instant::now();
                     node_connections
@@ -1828,11 +1812,13 @@ fn ask_for_recovery(node: &Node) {
             p_rec: &mut HashMap<String, Record>,
         ) -> Result<(), Error> {
             for replicator_id in rep_ids {
-                if let Ok(mut stream) = TcpStream::connect(format!(
+                let direcion_node = BASE_IP_ADDRESS.to_owned() + replicator_id;
+                let address = format!(
                     "{}:{}",
-                    BASE_IP_ADDRESS,
-                    BASE_PORT + replicator_id.parse::<usize>().unwrap_or(0)
-                )) {
+                    direcion_node,
+                    BASE_PORT 
+                );
+                if let Ok(mut stream) = TcpStream::connect(address) {
                     let message = format!("{}/{}/QUERY/{}/{}", node_id, 0, query, table_type);
                     let encrypted_data = encrypt_message(&message);
 
@@ -2143,8 +2129,8 @@ fn ask_for_recovery(node: &Node) {
             Self::process_log_data(&query_log, &id_to_recover.to_string(), nodes)?;
             Ok(())
         }
-    }
 }
+
 
 // *************************************************************************************************************************************************************************************
 #[cfg(test)]

@@ -31,7 +31,7 @@ use std::{
 };
 
 const BASE_PORT: usize = 8000;
-static BASE_IP_ADDRESS: &str = "127.0.0.1";
+static BASE_IP_ADDRESS: &str = "node";
 
 ///Extracts the IP address from a `TcpListener` socket and returned as a string
 pub fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String> {
@@ -47,8 +47,9 @@ pub fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String>
 pub fn initilize_node_information(
     id: &str,
 ) -> io::Result<(TcpListener, HashMap<String, GossipDigest>)> {
-    let port: usize = BASE_PORT + id.parse::<usize>().unwrap_or(0);
-    let listener: TcpListener = TcpListener::bind(format!("{}:{}", BASE_IP_ADDRESS, port))?;
+    let port: usize = BASE_PORT;
+    let direcion_node = BASE_IP_ADDRESS.to_owned() + id;
+    let listener: TcpListener = TcpListener::bind(format!("{}:{}", direcion_node, port))?;
     let mut node_information_for_gossip: HashMap<String, GossipDigest> = HashMap::new();
     let mut ip_address: String = take_ip_address_from_socket(&listener)?;
 

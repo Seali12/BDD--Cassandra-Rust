@@ -15,7 +15,7 @@ use std::{
 };
 
 const BASE_PORT: usize = 8000;
-static BASE_IP_ADDRESS: &str = "127.0.0.1";
+static BASE_IP_ADDRESS: &str = "node";
 
 /// Represents basic information about a remote node, including its id,
 ///  endpoint address, generation, version, last update time, and additional information.
@@ -175,12 +175,10 @@ fn send_ack2(
     );
 
     let encrypted_data: Vec<u8> = encrypt_message(&message);
+    let direcion_node = BASE_IP_ADDRESS.to_owned() + node_id;
+    let address: String = format!("{}:{}", direcion_node, BASE_PORT);
 
-    if let Ok(mut stream) = TcpStream::connect(format!(
-        "{}:{}",
-        BASE_IP_ADDRESS,
-        BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-    )) {
+    if let Ok(mut stream) = TcpStream::connect(address) {
         if stream.write_all(&encrypted_data).is_err() {
             println!("Fallo al enviar ACK2 al nodo {}", node_id);
         }
@@ -248,16 +246,10 @@ fn send_syn_to_node(
     node_id: &str,
     serialized_gossip: &str,
 ) -> io::Result<()> {
-    let mut stream: TcpStream = TcpStream::connect_timeout(
-        &format!(
-            "{}:{}",
-            BASE_IP_ADDRESS,
-            BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-        )
-        .parse()
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Error parsing: {:?}", e)))?,
-        Duration::from_secs(5),
-    )?;
+    let direcion_node = BASE_IP_ADDRESS.to_owned() + node_id; 
+    let address: String = format!("{}:{}", direcion_node, BASE_PORT);
+
+    let mut stream = TcpStream::connect(address)?;
     let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
         gossip_digest
             .lock()
@@ -267,7 +259,6 @@ fn send_syn_to_node(
         "{}/{}/SYN/{}",
         id, gossip_digest_guard[id].heartbeat_state.version, serialized_gossip
     );
-
     drop(gossip_digest_guard);
     let encrypted_message: Vec<u8> = encrypt_message(&message);
     stream.write_all(&encrypted_message)?;

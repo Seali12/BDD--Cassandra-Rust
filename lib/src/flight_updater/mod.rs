@@ -51,7 +51,7 @@ impl FlightUpdater {
     }
 
     fn send_update_query(query: String) {
-        if let Ok(mut stream) = TcpStream::connect("127.0.0.1:8001") {
+        if let Ok(mut stream) = TcpStream::connect("node1:8000") {
             let encrypted_query: Vec<u8> = encrypt_message(query.as_str());
             if let Err(e) = stream.write_all(&encrypted_query) {
                 eprintln!("Error sending query: {}", e);
