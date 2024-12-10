@@ -85,7 +85,7 @@ impl FlightSelecter {
                     "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'",
                     flight
                 );
-
+                println!("Query Selecter: {}", query);
                 let query_clone: String = query.clone();
 
                 let _ = thread_pool.execute(move || {

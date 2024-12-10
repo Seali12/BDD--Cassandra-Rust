@@ -549,22 +549,28 @@ fn split_merged_records(message: &str) -> Vec<String> {
 }
 
 fn start_listening_client(state: Arc<Mutex<State>>) -> io::Result<JoinHandle<()>> {
-    let listener = TcpListener::bind("127.0.0.1:9020")?;
+    let listener = TcpListener::bind("0.0.0.0:9020")?;
+    
+
     println!("UI Server listening on port 9020");
     let pool = ThreadPool::new(5);
 
     Ok(thread::spawn(move || {
+        println!("ENTRO AL TRHEAD con listener {:?}", listener);
         if let Ok((stream, addr)) = listener.accept() {
             println!("Client connection accepted from: {}", addr);
             let state = Arc::clone(&state);
             handle_client_connection(stream, state, pool);
+        }else {
+            println!("NOSE CONECTO AL CLIENTE");
         }
     }))
 }
 
+
 fn handle_client_connection(mut stream: TcpStream, state: Arc<Mutex<State>>, pool: ThreadPool) {
     let mut buffer = [0u8; 1024];
-
+    println!("STREAM HANDLE CONECTION {:?}",stream);
     loop {
         match stream.read(&mut buffer) {
             Ok(0) => {
@@ -574,7 +580,7 @@ fn handle_client_connection(mut stream: TcpStream, state: Arc<Mutex<State>>, poo
             Ok(n) => {
                 let encrypted_data = &buffer[..n];
                 let decrypted_message = decrypt_message(encrypted_data);
-
+                println!("Received message from UI: {}", decrypted_message);
                 if !decrypted_message.is_empty() {
                     let records = split_merged_records(&decrypted_message);
 

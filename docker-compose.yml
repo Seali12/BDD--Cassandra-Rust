@@ -145,6 +145,9 @@ services:
       - ./node/accounts.txt:/app/node/accounts.txt
       - ./files:/app/files
     command: cargo run node2 8000 admin admin1234
+    ports:
+      - "8000:8000"
+      - "9020:9020"  # Exponer el puerto 9020
 
 
 networks:

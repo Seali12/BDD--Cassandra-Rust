@@ -293,15 +293,15 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>, loc
     //println!("Connected to server at {}:{}", local_host, port);
     send_startup(&client.stream)?;
 
-    let ui_port = 8998 + (port - BASE_PORT);
-    let listener = TcpListener::bind(format!("127.0.0.1:{}", ui_port))?;
+    //let ui_port = 8998 + (port - BASE_PORT);
+    let listener = TcpListener::bind(format!("0.0.0.0:{}", 8000))?;
     // Escribir el ui_port en el archivo puertos.txt
     let mut file = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(true)
         .open("puertos.txt")?;
-    writeln!(file, "{}", ui_port)?;
+    writeln!(file, "{}", 8000)?;
 
     let (tx_auth, rx_auth) = channel::<bool>();
     let (tx_require_auth, rx_require_auth) = channel::<bool>();
@@ -350,7 +350,7 @@ fn connect_with_retry(address: &str) -> io::Result<TcpStream> {
 
 fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
     thread::spawn(move || -> io::Result<()> {
-        let address = format!("{}:{}", "127.0.0.1", 9020);
+        let address = format!("{}", "host.docker.internal:9020");
         let mut stream = connect_with_retry(&address)?;
         loop {
             match result_rx.recv() {
@@ -365,6 +365,7 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
                                 stream.write_all(&record_encrypted)?;
                                 stream.write_all(b"\n")?;
                                 stream.flush()?;
+                                println!("msj ENVIADO PAPU");
                                 thread::sleep(Duration::from_millis(100));
                             }
                         }
@@ -379,6 +380,7 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
         Ok(())
     })
 }
+
 
 fn handle_close_connection(
     rx: std::sync::mpsc::Receiver<()>,
