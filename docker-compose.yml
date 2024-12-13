@@ -12,6 +12,8 @@ services:
       - ./node/tablas:/app/node/tablas
       - ./files:/app/files
     command: cargo run -- node_id=2 accounts_file=accounts.txt config=config.txt
+    ports:
+      - "8082:8000"
 
   node3:
     build:
@@ -26,7 +28,8 @@ services:
       - ./node/tablas:/app/node/tablas
       - ./files:/app/files
     command: cargo run -- node_id=3 accounts_file=accounts.txt config=config.txt
-
+    ports:
+      - "8083:8000"
   node4:
     build:
       context: .
@@ -40,7 +43,8 @@ services:
       - ./node/tablas:/app/node/tablas
       - ./files:/app/files
     command: cargo run -- node_id=4 accounts_file=accounts.txt config=config.txt
-
+    ports:
+      - "8084:8000"
   node5:
     build:
       context: .
@@ -54,7 +58,8 @@ services:
       - ./node/tablas:/app/node/tablas
       - ./files:/app/files
     command: cargo run -- node_id=5 accounts_file=accounts.txt config=config.txt
-
+    ports:
+      - "8085:8000"
   node6:
     build:
       context: .
@@ -68,7 +73,8 @@ services:
       - ./node/tablas:/app/node/tablas
       - ./files:/app/files
     command: cargo run -- node_id=6 accounts_file=accounts.txt config=config.txt
-
+    ports:
+      - "8086:8000"
   node7:
     build:
       context: .
@@ -82,7 +88,8 @@ services:
       - ./node/tablas:/app/node/tablas
       - ./files:/app/files
     command: cargo run -- node_id=7 accounts_file=accounts.txt config=config.txt
-
+    ports:
+      - "8087:8000"
   node8:
     build:
       context: .
@@ -96,7 +103,8 @@ services:
       - ./node/tablas:/app/node/tablas
       - ./files:/app/files
     command: cargo run -- node_id=8 accounts_file=accounts.txt config=config.txt
-
+    ports:
+      - "8088:8000"
   node1:
     build:
       context: .
@@ -134,20 +142,20 @@ services:
     depends_on:
       - node1
 
-  client2:
-    build:
-      context: .
-      dockerfile: Dockerfile.client
-    container_name: client2
-    networks:
-      - node_network
-    volumes:
-      - ./node/accounts.txt:/app/node/accounts.txt
-      - ./files:/app/files
-    command: cargo run node2 8000 admin admin1234
-    ports:
-      - "8000:8000"
-      - "9020:9020"  # Exponer el puerto 9020
+  # client2:
+  #   build:
+  #     context: .
+  #     dockerfile: Dockerfile.client
+  #   container_name: client2
+  #   networks:
+  #     - node_network
+  #   volumes:
+  #     - ./node/accounts.txt:/app/node/accounts.txt
+  #     - ./files:/app/files
+  #   command: cargo run node2 8000 admin admin1234
+  #   ports:
+  #     - "8000:8000"
+  #     - "9020:9020"  # Exponer el puerto 9020
 
 
 networks:

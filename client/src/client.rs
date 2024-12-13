@@ -31,7 +31,7 @@ use std::{
 
 const BUFFER_SIZE: usize = 8192;
 const BASE_PORT: u16 = 8000;
-const LOCALHOST: &str = "node";
+//const LOCALHOST: &str = "node";
 /// A struct representing a `Client` that manages a TCP connection with a
 /// specified node, including reading and sending commands to other nodes.
 /// the TCPStream is for send messages, reader is for reading messages
@@ -61,8 +61,9 @@ impl Client {
     pub fn new(port: u16, local_host:String) -> io::Result<Arc<Self>> {
         //let last_digit = port.to_string().chars().last().unwrap_or('0');
         let address: String = format!("{}:{}", local_host, port);
+
         println!("ADRRES DEL NEW {address}");
-        let stream: TcpStream = TcpStream::connect(address)?;
+        let stream: TcpStream = TcpStream::connect(address)?; //tira error aca por el tema del nodo
         let reader: BufReader<TcpStream> = BufReader::new(stream.try_clone()?);
         let current_node: u16 = port - BASE_PORT;
         let available_nodes: Vec<u16> = vec![1, 2, 3, 4, 5, 6, 7, 8];
@@ -126,8 +127,8 @@ impl Client {
             if node == 1 {
                 continue;
             }
-            let port: u16 = BASE_PORT ;
-            let address: String = format!("{}:{}", LOCALHOST.to_owned()+ &node.to_string(), port);
+            let port: u16 = 8080+node ;
+            let address: String = format!("{}:{}", "localhost"/*+ &node.to_string()*/, port);
             println!("Attempting to connect to node {} at port {}", node, port);
 
             match TcpStream::connect(address
@@ -293,15 +294,15 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>, loc
     //println!("Connected to server at {}:{}", local_host, port);
     send_startup(&client.stream)?;
 
-    //let ui_port = 8998 + (port - BASE_PORT);
-    let listener = TcpListener::bind(format!("0.0.0.0:{}", 8000))?;
+    let ui_port = 8998 + (port - BASE_PORT);
+    let listener = TcpListener::bind(format!("127.0.0.1:{}", ui_port))?;
     // Escribir el ui_port en el archivo puertos.txt
     let mut file = OpenOptions::new()
         .create(true)
         .write(true)
         .truncate(true)
         .open("puertos.txt")?;
-    writeln!(file, "{}", 8000)?;
+    writeln!(file, "{}", ui_port)?;
 
     let (tx_auth, rx_auth) = channel::<bool>();
     let (tx_require_auth, rx_require_auth) = channel::<bool>();
@@ -350,7 +351,7 @@ fn connect_with_retry(address: &str) -> io::Result<TcpStream> {
 
 fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
     thread::spawn(move || -> io::Result<()> {
-        let address = format!("{}", "host.docker.internal:9020");
+        let address = format!("{}:{}",  "127.0.0.1", 9020);
         let mut stream = connect_with_retry(&address)?;
         loop {
             match result_rx.recv() {
@@ -365,7 +366,6 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
                                 stream.write_all(&record_encrypted)?;
                                 stream.write_all(b"\n")?;
                                 stream.flush()?;
-                                println!("msj ENVIADO PAPU");
                                 thread::sleep(Duration::from_millis(100));
                             }
                         }
