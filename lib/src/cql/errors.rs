@@ -33,7 +33,7 @@ impl fmt::Display for ErrorCql {
             ),
             Self::Error => write!(
                 f,
-                "ERROR: Something fail during the program(maybe reading file), unexpected error"
+                "ERROR: Something fail during the program (maybe reading file), unexpected error"
             ),
             Self::ExistingFlight => write!(
                 f,

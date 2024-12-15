@@ -3,12 +3,12 @@ use crate::{
     crypto::{decrypt_message, encrypt_message},
     utils_node::execute_node_query,
 };
+use ::std::sync::{Arc, Mutex};
 use std::{
     collections::HashMap,
     io::{self, Error, Read, Write},
     net::TcpStream,
 };
-//use std::{net::SocketAddr, time::Duration};
 
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "node";
@@ -22,18 +22,26 @@ pub fn handle_replicate(
     id: &String,
     stream: &mut TcpStream,
     table_type: i32,
-    nodes: &usize,
+    nodes: &Arc<Mutex<usize>>,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
 ) -> io::Result<()> {
     if parts.len() >= 4 {
         let mut query: String = parts[3..].join("/");
         query.pop();
         query.pop();
-
-        execute_node_query(&query, node_id, id, stream, "REPLICATE", table_type, nodes)?;
+        execute_node_query(
+            &query,
+            node_id,
+            id,
+            stream,
+            "REPLICATE",
+            table_type,
+            nodes,
+            nodes_i,
+        )?;
     } else {
         eprintln!("Invalid REPLICATE message format");
     }
-
     Ok(())
 }
 
@@ -50,12 +58,8 @@ pub fn replicate_query(
     for (node_id, replicators_id) in replicator_nodes {
         if node_id == id {
             for replicator in replicators_id {
-                let direcion_node = BASE_IP_ADDRESS.to_owned() + replicator.to_string().as_str();
-                let address: String = format!(
-                    "{}:{}",
-                    direcion_node,
-                    BASE_PORT 
-                );
+                let direction_node = BASE_IP_ADDRESS.to_owned() + replicator.to_string().as_str();
+                let address: String = format!("{}:{}", direction_node, BASE_PORT);
                 match TcpStream::connect(address) {
                     Ok(mut stream) => {
                         let message: String =
@@ -91,12 +95,8 @@ fn send_to_replicators(
     for (node_id, replicators) in replicator_nodes {
         if *node_id == id.to_string() {
             for replicator in replicators {
-                let direcion_node = BASE_IP_ADDRESS.to_owned() + replicator.to_string().as_str();
-                let address: String = format!(
-                    "{}:{}",
-                    direcion_node,
-                    BASE_PORT
-                );
+                let direction_node = BASE_IP_ADDRESS.to_owned() + replicator.to_string().as_str();
+                let address: String = format!("{}:{}", direction_node, BASE_PORT);
                 match TcpStream::connect(address) {
                     Ok(mut stream) => {
                         let message: String =
@@ -126,8 +126,8 @@ fn send_to_replicators(
 
 fn log_query_rep(id: usize, query: &str, rep_id: usize) {
     let log_message = format!("{}|{}|{}\n", id, query, rep_id);
-    let direcion_node = BASE_IP_ADDRESS.to_owned() + "1";
-    let address = format!("{}:{}", direcion_node, BASE_PORT);
+    let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
+    let address = format!("{}:{}", direction_node, BASE_PORT);
     let stream = TcpStream::connect(address.clone());
     match stream {
         Ok(mut stream) => {
@@ -146,8 +146,8 @@ fn log_query_rep(id: usize, query: &str, rep_id: usize) {
 /// This is what the node read to be repaired
 pub fn log_query(id: usize, query: &str) {
     let log_message = format!("{}|{}\n", id, query);
-    let direcion_node = BASE_IP_ADDRESS.to_owned() + "1";
-    let address = format!("{}:{}", direcion_node, BASE_PORT);
+    let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
+    let address = format!("{}:{}", direction_node, BASE_PORT);
     let stream = TcpStream::connect(address.clone());
     match stream {
         Ok(mut stream) => {
@@ -166,7 +166,6 @@ fn read_replicator_response(
     replicator: &String,
 ) -> Option<([u8; 1024], usize)> {
     let mut buffer: [u8; 1024] = [0; 1024];
-
     let size: usize = match stream.read(&mut buffer) {
         Ok(size) if size > 0 => size,
         Ok(_) => {
@@ -193,13 +192,8 @@ pub fn send_to_replicator(
 ) -> Option<[u8; 1024]> {
     if let Some(replicators) = replicator_nodes.get(&node_id.to_string()) {
         if replicators.contains(&replicator_id.to_string()) {
-            // Formamos la dirección para el replicador específico
-            let direcion_node = BASE_IP_ADDRESS.to_owned() + replicator_id.to_string().as_str();
-            let address: String = format!(
-                "{}:{}",
-                direcion_node,
-                BASE_PORT
-            );
+            let direction_node = BASE_IP_ADDRESS.to_owned() + replicator_id.to_string().as_str();
+            let address: String = format!("{}:{}", direction_node, BASE_PORT);
 
             if let Ok(mut stream) = TcpStream::connect(address) {
                 let message: String = format!("{}/{}/QUERY/{}/{}", node_id, 0, query, table_type);

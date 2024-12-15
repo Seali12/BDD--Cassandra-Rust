@@ -246,7 +246,7 @@ fn send_syn_to_node(
     node_id: &str,
     serialized_gossip: &str,
 ) -> io::Result<()> {
-    let direcion_node = BASE_IP_ADDRESS.to_owned() + node_id; 
+    let direcion_node = BASE_IP_ADDRESS.to_owned() + node_id;
     let address: String = format!("{}:{}", direcion_node, BASE_PORT);
 
     let mut stream = TcpStream::connect(address)?;

@@ -85,7 +85,7 @@ impl FlightSelecter {
                     "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'",
                     flight
                 );
-                println!("Query Selecter: {}", query);
+                println!("ENVIAR LA QUERY {}", query);
                 let query_clone: String = query.clone();
 
                 let _ = thread_pool.execute(move || {
@@ -113,7 +113,7 @@ impl FlightSelecter {
 /// threads as a threadpool, then execute the periodic
 /// selects to consume data
 pub fn start_flight_selects(port_client: String) -> io::Result<()> {
-    let selecter: FlightSelecter = FlightSelecter::new(6)?;
+    let selecter: FlightSelecter = FlightSelecter::new(7)?;
     selecter.start_periodic_queries(port_client);
 
     Ok(())

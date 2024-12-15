@@ -793,8 +793,8 @@ pub fn parse_header_and_data(
         .map(|pos| pos + 1)
         .unwrap_or(0);
     let headers = header_parts[headers_start..].to_vec();
-
     let mut records = HashMap::new();
+    println!("DESDE EL REPAIR, RECORD: {:?}", records);
     parse_records(primary_data, &mut records)?;
 
     Ok((headers, records))

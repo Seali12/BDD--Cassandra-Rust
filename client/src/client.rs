@@ -13,7 +13,7 @@ use lib::flight_updater::start_flight_updates;
 
 use lib::protocols::native_protocol::{Frame, OpCode};
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::Read;
 use std::net::TcpListener;
 use std::sync::mpsc::Receiver;
@@ -31,7 +31,6 @@ use std::{
 
 const BUFFER_SIZE: usize = 8192;
 const BASE_PORT: u16 = 8000;
-//const LOCALHOST: &str = "node";
 /// A struct representing a `Client` that manages a TCP connection with a
 /// specified node, including reading and sending commands to other nodes.
 /// the TCPStream is for send messages, reader is for reading messages
@@ -59,14 +58,13 @@ impl Client {
     /// Returns a `Result` with an `Arc` to the `Client` instance if the connection is successful,
     /// or an `io::Error` if the connection fails.
     pub fn new(port: u16, local_host:String) -> io::Result<Arc<Self>> {
-        //let last_digit = port.to_string().chars().last().unwrap_or('0');
         let address: String = format!("{}:{}", local_host, port);
-
-        println!("ADRRES DEL NEW {address}");
-        let stream: TcpStream = TcpStream::connect(address)?; //tira error aca por el tema del nodo
+        let stream: TcpStream = TcpStream::connect(address)?;
         let reader: BufReader<TcpStream> = BufReader::new(stream.try_clone()?);
         let current_node: u16 = port - BASE_PORT;
-        let available_nodes: Vec<u16> = vec![1, 2, 3, 4, 5, 6, 7, 8];
+        let node_count = Self::read_node_count()?;
+        let available_nodes: Vec<u16> = (1..=node_count).collect();
+
 
         Ok(Arc::new(Self {
             stream: Mutex::new(stream),
@@ -79,8 +77,8 @@ impl Client {
     /// Exceute the connection to the node with the specified port
     ///  and the user and password
     ///
-    pub fn connect(port: &u16, local_host: String) -> io::Result<()> {
-        Self::connect_with_user_and_pass(port, None, None, local_host)
+    pub fn connect(port: &u16,local_host: String) -> io::Result<()> {
+        Self::connect_with_user_and_pass(port, None, None,local_host)
     }
     /// Exceute client run with a user and password
     pub fn connect_with_user_and_pass(
@@ -89,7 +87,7 @@ impl Client {
         pass: Option<String>,
         local_host:String,
     ) -> io::Result<()> {
-        client_run(*port, user, pass, local_host)
+        client_run(*port, user, pass,local_host)
     }
 
     fn reconnect_node(
@@ -118,17 +116,22 @@ impl Client {
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))? =
             node;
         *reconnected = true;
-
         Ok(())
     }
 
-    fn verify_reconnection(&self, nodes: Vec<u16>, reconnected: &mut bool) -> io::Result<()> {
+    fn verify_reconnection(&self, mut nodes: Vec<u16>, reconnected: &mut bool) -> io::Result<()> {
+        let current_node_count = Self::read_node_count()?;
+        
+        nodes.extend((nodes.len() as u16 + 1)..=current_node_count);
+        
+        println!("UPDATED_NODES with current config: {:?}", nodes);
+
         for &node in &nodes {
             if node == 1 {
                 continue;
             }
             let port: u16 = 8080+node ;
-            let address: String = format!("{}:{}", "localhost"/*+ &node.to_string()*/, port);
+            let address: String = format!("{}:{}", "localhost", port);
             println!("Attempting to connect to node {} at port {}", node, port);
 
             match TcpStream::connect(address
@@ -147,6 +150,26 @@ impl Client {
         Ok(())
     }
 
+    fn read_node_count() -> io::Result<u16> {
+        match File::open("../node/config.txt") {
+            Ok(file) => {
+                let reader = BufReader::new(file);
+                for line in reader.lines() {
+                    let line = line?;
+                    if line.starts_with("nodes=") {
+                        if let Some(count_str) = line.strip_prefix("nodes=") {
+                            if let Ok(count) = count_str.trim().parse::<u16>() {
+                                return Ok(count);
+                            }
+                        }
+                    }
+                }
+                Ok(8) // Si no encuentra la línea nodes=X
+            }
+            Err(_) => Ok(8) // Si no encuentra el archivo
+        }
+    }
+
     fn reconnect(&self) -> io::Result<()> {
         let mut rng: ThreadRng = thread_rng();
         let mut reconnected: bool = false;
@@ -157,7 +180,7 @@ impl Client {
             self.verify_reconnection(nodes, &mut reconnected)?;
             if !reconnected {
                 println!("No available nodes. Retrying in 2 seconds...");
-                thread::sleep(Duration::from_secs(2));
+                //thread::sleep(Duration::from_secs(2));
             }
         }
         send_startup(&self.stream)
@@ -291,12 +314,10 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>, loc
     }
 
     let client: Arc<Client> = Client::new(port,local_host)?;
-    //println!("Connected to server at {}:{}", local_host, port);
     send_startup(&client.stream)?;
 
     let ui_port = 8998 + (port - BASE_PORT);
     let listener = TcpListener::bind(format!("127.0.0.1:{}", ui_port))?;
-    // Escribir el ui_port en el archivo puertos.txt
     let mut file = OpenOptions::new()
         .create(true)
         .write(true)
@@ -351,7 +372,7 @@ fn connect_with_retry(address: &str) -> io::Result<TcpStream> {
 
 fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
     thread::spawn(move || -> io::Result<()> {
-        let address = format!("{}:{}",  "127.0.0.1", 9020);
+        let address = format!("{}:{}", "127.0.0.1", 9020);
         let mut stream = connect_with_retry(&address)?;
         loop {
             match result_rx.recv() {
@@ -362,6 +383,7 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
                         let records: Vec<&str> = fila_con_delimitador.split('\n').collect();
                         for record in records {
                             if !record.trim().is_empty() {
+                                println!("envio rta : {}",record);
                                 let record_encrypted = encrypt_message(record);
                                 stream.write_all(&record_encrypted)?;
                                 stream.write_all(b"\n")?;
@@ -380,7 +402,6 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
         Ok(())
     })
 }
-
 
 fn handle_close_connection(
     rx: std::sync::mpsc::Receiver<()>,
@@ -504,7 +525,7 @@ fn process_encrypted_stream(
         Ok(n) if n > 0 => {
             let encrypted_data = &buffer[..n];
             let query = decrypt_message(encrypted_data);
-
+            println!("llega la query al cliente {}",query);
             if query.to_lowercase() == "x" {
                 return Ok(());
             }

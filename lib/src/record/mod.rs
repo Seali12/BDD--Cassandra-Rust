@@ -15,6 +15,7 @@ pub struct Record {
 /// looks for a column named `QUERY_RESULT` to start extracting headers and
 /// then processes the remaining data to identify key columns and timestamps.
 pub fn parse_records(data: &str, records: &mut HashMap<String, Record>) -> io::Result<()> {
+    println!("DATA QUE LE LLEGA A PARSE: {}", data);
     let lines: Vec<&str> = data.lines().collect();
     if lines.is_empty() {
         return Ok(());
@@ -51,12 +52,14 @@ pub fn parse_records(data: &str, records: &mut HashMap<String, Record>) -> io::R
 
 fn get_key_indices(headers: &[&str]) -> io::Result<Vec<usize>> {
     let mut indices = Vec::new();
+    println!("HEADERS PARA INDICES: {:?}", headers);
     for (idx, &header) in headers.iter().enumerate() {
         match header {
             "last_updated" => indices.push(idx),
             _ => continue,
         }
     }
+    println!("valor indice {:?}", indices);
     if indices.len() != 1 {
         return Err(Error::new(
             ErrorKind::Other,

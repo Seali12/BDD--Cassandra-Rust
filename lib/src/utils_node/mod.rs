@@ -30,6 +30,8 @@ use std::{
     sync::{Arc, Mutex, MutexGuard},
 };
 
+pub type NodeInfo<'a> = (&'a Arc<Mutex<usize>>, &'a Arc<Mutex<Vec<String>>>);
+
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "node";
 
@@ -48,8 +50,8 @@ pub fn initilize_node_information(
     id: &str,
 ) -> io::Result<(TcpListener, HashMap<String, GossipDigest>)> {
     let port: usize = BASE_PORT;
-    let direcion_node = BASE_IP_ADDRESS.to_owned() + id;
-    let listener: TcpListener = TcpListener::bind(format!("{}:{}", direcion_node, port))?;
+    let direction_node = BASE_IP_ADDRESS.to_owned() + id;
+    let listener: TcpListener = TcpListener::bind(format!("{}:{}", direction_node, port))?;
     let mut node_information_for_gossip: HashMap<String, GossipDigest> = HashMap::new();
     let mut ip_address: String = take_ip_address_from_socket(&listener)?;
 
@@ -63,26 +65,51 @@ pub fn initilize_node_information(
 
 ///  Assing to each node the replicators
 ///  this replicators are constants during the run.
-pub fn initialize_replicators(nodes: &usize) -> HashMap<String, Vec<String>> {
-    let mut replicators_map: HashMap<String, Vec<String>> = HashMap::new();
-    for id_i32 in 1..=*nodes {
-        let id: String = id_i32.to_string();
-        let mut replicators: Vec<String> = Vec::new();
+pub fn initialize_replicators(
+    nodes_count: &Arc<Mutex<usize>>,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
+) -> HashMap<String, Vec<String>> {
+    let nodes_count = nodes_count.lock().expect("Failed to lock nodes count");
+    let inactive_nodes_list = nodes_i.lock().expect("Failed to lock inactive nodes");
+    let mut replicators_map = HashMap::new();
+    let inactive_set: HashSet<String> = inactive_nodes_list.iter().cloned().collect();
 
-        if id_i32 == 1 {
-            replicators.push((*nodes).to_string());
-            replicators.push("2".to_string());
-        } else if id_i32 == *nodes {
-            replicators.push((*nodes - 1).to_string());
-            replicators.push("1".to_string());
-        } else {
-            let id_left: String = (id_i32 - 1).to_string(); // Nodo a la izquierda
-            let id_right: String = (id_i32 + 1).to_string(); // Nodo a la derecha
+    for i in 1..=*nodes_count {
+        let current = i.to_string();
+        if !inactive_set.contains(&current) {
+            let mut rep_list = Vec::new();
 
-            replicators.push(id_left);
-            replicators.push(id_right);
+            let mut next = i + 1;
+            if next > *nodes_count {
+                next = 1;
+            }
+            while inactive_set.contains(&next.to_string()) {
+                next += 1;
+                if next > *nodes_count {
+                    next = 1;
+                }
+                if next == i {
+                    break;
+                }
+            }
+
+            let mut prev = if i == 1 { *nodes_count } else { i - 1 };
+            while inactive_set.contains(&prev.to_string()) {
+                prev = if prev == 1 { *nodes_count } else { prev - 1 };
+                if prev == i {
+                    break;
+                }
+            }
+
+            if prev != i {
+                rep_list.push(prev.to_string());
+            }
+            if next != i && next != prev {
+                rep_list.push(next.to_string());
+            }
+
+            replicators_map.insert(current, rep_list);
         }
-        replicators_map.insert(id, replicators);
     }
 
     replicators_map
@@ -93,15 +120,15 @@ pub fn initialize_replicators(nodes: &usize) -> HashMap<String, Vec<String>> {
 pub fn generate_rand_neighbors(
     rng: &mut rand::prelude::ThreadRng,
     id: &Arc<String>,
-    current_neighbors: HashSet<String>,
-    nodes: &usize,
+    total_nodes: &usize,
+    inactive_nodes: &Vec<String>,
 ) -> Vec<String> {
     let mut new_neighbors: Vec<String> = Vec::new();
     while new_neighbors.len() < 2 {
-        let rand_neighbor: String = rng.gen_range(2..=*nodes).to_string();
+        let rand_neighbor: String = rng.gen_range(2..=*total_nodes).to_string();
 
         if rand_neighbor != **id
-            && !current_neighbors.contains(&rand_neighbor)
+            && !inactive_nodes.contains(&rand_neighbor)
             && !new_neighbors.contains(&rand_neighbor)
         {
             new_neighbors.push(rand_neighbor);
@@ -151,12 +178,13 @@ pub fn execute_node_query(
     stream: &mut TcpStream,
     response_type: &str,
     table_type: i32,
-    nodes: &usize,
+    nodes: &Arc<Mutex<usize>>,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
 ) -> io::Result<()> {
     let modified_query: String = add_id_to_table_name(query, node_id, id, table_type);
     let mut query_parts: Vec<String> = prepare_query_for_parser(&modified_query);
     match parser(&mut query_parts) {
-        Ok(parsed_query) => match execute_query(parsed_query, nodes) {
+        Ok(parsed_query) => match execute_query(parsed_query, nodes, nodes_i) {
             Ok(result) => {
                 println!("Executed query from Node {}: {}", node_id, result);
                 let response: String = format!("{}/{}/{}_RESULT/{}", id, 0, response_type, result);
@@ -317,8 +345,8 @@ pub fn execute_pk_query<F>(
     id: &String,
     values: &[String],
     function: F,
-    nodes: &usize,
     pk_info: (bool, bool),
+    node_info: NodeInfo,
 ) -> io::Result<Frame>
 where
     F: Fn(
@@ -327,25 +355,25 @@ where
         &String,
         &[String],
         i32,
-        &usize,
+        NodeInfo,
     ) -> io::Result<Option<Frame>>,
 {
     let mut frame: Frame = Frame::new(OpCode::Error, b"Error executing operation".to_vec());
     let (pk_origin, pk_destiny) = pk_info;
     if pk_origin {
-        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 0, nodes) {
+        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 0, node_info) {
             frame = frame_
         }
     }
 
     if pk_destiny {
-        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 1, nodes) {
+        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 1, node_info) {
             frame = frame_
         }
     }
 
     if !pk_destiny && !pk_origin {
-        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 2, nodes) {
+        if let Ok(Some(frame_)) = function(query, rep_nodes, id, values, 2, node_info) {
             frame = frame_
         }
     }
@@ -361,7 +389,8 @@ pub fn handle_query(
     id: &String,
     stream: &mut TcpStream,
     table_type: i32,
-    nodes: &usize,
+    nodes: &Arc<Mutex<usize>>,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
 ) -> io::Result<()> {
     if parts.len() >= 4 {
         let mut query: String = parts[3..].join("/");
@@ -369,7 +398,9 @@ pub fn handle_query(
         query.pop();
         query.pop();
 
-        execute_node_query(&query, node_id, id, stream, "QUERY", table_type, nodes)?;
+        execute_node_query(
+            &query, node_id, id, stream, "QUERY", table_type, nodes, nodes_i,
+        )?;
     } else {
         eprintln!("Invalid QUERY message format from Node {}", node_id);
         let error_response: String = format!("{}/{}/QUERY_ERROR/Invalid query format", id, 0);
@@ -397,19 +428,20 @@ pub fn handle_log(parts: &[&str], log_queries: &Arc<Mutex<HashMap<String, String
 
 /// Processes and executes a query on the local node, returning both a Frame response and formatted result string.
 /// Used when query should be handled by current node rather than forwarding.
-pub fn handle_query_locally(
+pub fn query_locally(
     query: &str,
     result_body: &mut Vec<u8>,
     table_type: i32,
     id: &String,
     index: usize,
-    nodes: &usize,
+    nodes: &Arc<Mutex<usize>>,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
 ) -> (Frame, String) {
     let modified_query: String = add_id_to_table_name(query, id, id, table_type);
     let mut query_parts: Vec<String> = prepare_query_for_parser(&modified_query);
 
     match parser(&mut query_parts) {
-        Ok(parsed_query) => match execute_query(parsed_query, nodes) {
+        Ok(parsed_query) => match execute_query(parsed_query, nodes, nodes_i) {
             Ok(result) => {
                 let mut formatted_result: String = format!("{}/{}/QUERY_RESULT/{}", id, 0, result);
 
@@ -441,9 +473,7 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
             format!("Directory {} does not exist", dir_path),
         ));
     }
-
     let mut txt_files: Vec<String> = Vec::new();
-
     for entry in fs::read_dir(&directory)? {
         let entry: fs::DirEntry = entry?;
         let path: PathBuf = entry.path();
@@ -455,7 +485,6 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
             }
         }
     }
-
     for file_name in txt_files.iter() {
         let file_path: PathBuf = directory.join(file_name);
 
@@ -529,7 +558,6 @@ pub fn parse_client_query(
     if body.len() < 4 + query_length {
         return Err(Ok(Frame::new(OpCode::Error, b"Query incomplete".to_vec())));
     }
-
     // limpieza de los bytes antes de crear el String, manteniendo solo caracteres deseados
     let clean_bytes: Vec<u8> = body[4..]
         .iter()
@@ -540,7 +568,6 @@ pub fn parse_client_query(
         .collect();
 
     let mut query: String = String::from_utf8_lossy(&clean_bytes).to_string();
-
     let table_type: i32;
     if query.contains("origin") {
         table_type = 0;
@@ -549,14 +576,12 @@ pub fn parse_client_query(
     } else {
         table_type = 2;
     }
-
-    let permissions: Permissions = permission_from_user_pass(accounts, &mut query);
-
+    let permissions: Permissions = permission_from_user_pass(&accounts, &mut query);
     Ok((query, table_type, permissions))
 }
 
 fn permission_from_user_pass(
-    accounts: Option<Arc<Vec<Account>>>,
+    accounts: &Option<Arc<Vec<Account>>>,
     query: &mut String,
 ) -> Permissions {
     let mut permissions: Permissions = Permissions::Write;
@@ -633,7 +658,8 @@ pub fn group_records_by_hash(
     primary_data: &str,
     values: &[String],
     query: &str,
-    nodes: &usize,
+    nodes: &Arc<Mutex<usize>>,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
 ) -> io::Result<HashMap<usize, String>> {
     let mut lines: Lines<'_> = primary_data.lines();
     let header: &str = lines.next().unwrap_or("");
@@ -650,7 +676,7 @@ pub fn group_records_by_hash(
     let mut records_by_hash: HashMap<usize, String> = HashMap::new();
 
     for value in combined_values {
-        let id_hash: usize = hashing(value.clone(), nodes);
+        let id_hash: usize = hashing(&value, nodes, &nodes_i);
 
         let entry: &mut String = records_by_hash
             .entry(id_hash)
@@ -699,13 +725,14 @@ pub fn execute_node_query_recovery(
     node_id: &String,
     id: &String,
     table_type: i32,
-    nodes: &usize,
+    nodes: &Arc<Mutex<usize>>,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
 ) -> io::Result<()> {
     let modified_query = add_id_to_table_name(query, node_id, id, table_type);
     let mut query_parts = prepare_query_for_parser(&modified_query);
     match parser(&mut query_parts) {
         Ok(parsed_query) => {
-            if let Ok(result) = execute_query(parsed_query, nodes) {
+            if let Ok(result) = execute_query(parsed_query, nodes, nodes_i) {
                 println!("Recovery executed query from Node {}: {}", node_id, result);
             }
             Ok(())
