@@ -44,15 +44,17 @@ SELECT * FROM estadoVuelos WHERE (origin = 'Utrecht' AND date = '2024-10-28') OR
 corrida codigo
 
 cargo run node_id=numero accounts_file=accounts.txt config=config.txt
+
 cargo run localhost 8002 admin admin1234
+
 docker run -d \
-  --name node6 \
+  --name node8 \
   --network node_network \
-  -p 8086:8000 \
+  -p 8088:8000 \
   -v ${PWD}/node/accounts.txt:/app/node/accounts.txt \
   -v ${PWD}/node/config.txt:/app/node/config.txt \
   -v ${PWD}/node/tablas:/app/node/tablas \
   -v ${PWD}/files:/app/files \
   -v ${PWD}/node/queries.txt:/app/node/queries.txt \
-  24c2-mani-manito-node1:latest \
-  cargo run -- node_id=6 accounts_file=accounts.txt config=config.txt
+  24c2-mani-manito-node2:latest \
+  cargo run -- node_id=8 accounts_file=accounts.txt config=config.txt

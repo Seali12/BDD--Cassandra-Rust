@@ -190,7 +190,7 @@ impl Client {
         self.reconnect()
     }
 
-    /// Spawns a new thread to handle reading data from the client connection.
+   /// Spawns a new thread to handle reading data from the client connection.
     /// If the node dies it handle the connection to a new available node.
     pub fn manage_reading(
         &self,
@@ -202,18 +202,37 @@ impl Client {
     ) -> JoinHandle<io::Result<()>> {
         thread::spawn(move || -> io::Result<()> {
             loop {
-                let reader = recv_client.reader.lock().map_err(|e| {
+                let mut reader = recv_client.reader.lock().map_err(|e| {
                     io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
                 })?;
-                if let ControlFlow::Break(_) = Self::handle_messages_and_reconections(
-                    reader,
-                    &recv_client,
-                    &tx,
-                    &tx_auth,
-                    &tx_require_auth,
-                    &result_tx,
-                ) {
-                    break;
+                let mut buffer = vec![0; BUFFER_SIZE];
+                match reader.read(&mut buffer) {
+                    Ok(0) => {
+                        if let Err(e) = Self::handle_reconnection(&recv_client, reader, &tx) {
+                            eprintln!("Error en la reconexión: {}", e);
+                            break;
+                        }
+                    }
+                    Ok(size) => {
+                        if let Err(e) = Self::process_message(
+                            &buffer[..size],
+                            tx_auth.clone(),
+                            tx_require_auth.clone(),
+                            result_tx.clone(),
+                        ) {
+                            eprintln!("Error procesando mensaje: {}", e);
+                        }
+                    }
+                    Err(e) => {
+                        if e.kind() == io::ErrorKind::ConnectionReset {
+                            if let Err(e) = Self::handle_reconnection(&recv_client, reader, &tx) {
+                                eprintln!("Error en la reconexión: {}", e);
+                                break;
+                            }
+                        } else {
+                            eprintln!("Error de lectura: {}", e);
+                        }
+                    }
                 }
                 thread::sleep(Duration::from_millis(100));
             }
@@ -276,45 +295,6 @@ impl Client {
         send_query(&mut stream, input, user, password)?;
 
         Ok(())
-    }
-    fn handle_messages_and_reconections(
-        mut reader: MutexGuard<'_, BufReader<TcpStream>>,
-        recv_client: &Arc<Client>,
-        tx: &Sender<()>,
-        tx_auth: &Sender<bool>,
-        tx_require_auth: &Sender<bool>,
-        result_tx: &Sender<String>,
-    ) -> ControlFlow<()> {
-        let mut buffer = vec![0; BUFFER_SIZE];
-        match reader.read(&mut buffer) {
-            Ok(0) => {
-                if let Err(e) = Self::handle_reconnection(recv_client, reader, tx) {
-                    eprintln!("Error en la reconexion: {}", e);
-                    return ControlFlow::Break(());
-                }
-            }
-            Ok(size) => {
-                if let Err(e) = Self::process_message(
-                    &buffer[..size],
-                    tx_auth.clone(),
-                    tx_require_auth.clone(),
-                    result_tx.clone(),
-                ) {
-                    eprintln!("Error procesando mensaje: {}", e);
-                }
-            }
-            Err(e) => {
-                if e.kind() == io::ErrorKind::ConnectionReset {
-                    if let Err(e) = Self::handle_reconnection(recv_client, reader, tx) {
-                        eprintln!("Error en la reconexion: {}", e);
-                        return ControlFlow::Break(());
-                    }
-                } else {
-                    eprintln!("Error de lectura: {}", e);
-                }
-            }
-        }
-        ControlFlow::Continue(())
     }
 }
 
