@@ -66,7 +66,7 @@ Para el cliente:
 
 - Desde la carpeta del proyecto (24C2-Mani-Manito) correr 'cargo test -- --test-threads=1'
 
- -Desde la carpeta del cliente (client), correr 'cargo test -- --test-threads=1'
+- Desde la carpeta del cliente (client), correr 'cargo test -- --test-threads=1'
 
 Para el nodo:
 
