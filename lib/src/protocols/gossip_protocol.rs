@@ -167,7 +167,7 @@ fn send_ack2(
     gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>,
     node_id: &str,
 ) {
-    ack2_gossip.pop(); // elimino '|'
+    ack2_gossip.pop();
 
     let message: String = format!(
         "{}{}/ACK2/{}",
@@ -371,8 +371,6 @@ mod tests {
     ) -> Arc<Mutex<HashMap<String, GossipDigest>>> {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::new(Mutex::new(HashMap::new()));
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         {
             let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();
@@ -392,16 +390,12 @@ mod tests {
     ) -> (Arc<Mutex<HashMap<String, GossipDigest>>>, GossipDigest) {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::new(Mutex::new(HashMap::new()));
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         {
             let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();
 
             gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         }
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         let initial_digest: GossipDigest = {
             let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();
@@ -422,8 +416,6 @@ mod tests {
     ) -> Arc<Mutex<HashMap<String, GossipDigest>>> {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::new(Mutex::new(HashMap::new()));
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         {
             let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();
@@ -433,8 +425,6 @@ mod tests {
             gossip_map.insert("3".to_string(), GossipDigest::new("127.0.0.1".to_string()));
             gossip_map.insert("4".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         }
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         let neighbors: Arc<Mutex<Vec<String>>> = { Arc::new(Mutex::new(neighbors)) };
 
         let result: Result<(), io::Error> =
@@ -449,8 +439,6 @@ mod tests {
     fn assert_node_handles_ack_message_and_does_not_update_gossip_digest_information() {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             assert_correct_handle_ack_message("1,30,ACK,1:192.168.1.1:Old Info:0:0:10");
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         {
             let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();

@@ -9,44 +9,36 @@ use std::sync::{Arc, Mutex};
 // *** FUNCIONES HASHING ***
 /// Return the value of the node who has the value hash considering inactive nodes
 pub fn hashing(
-    value: &String,
+    value: &str,
     nodes: &Arc<Mutex<usize>>,
     inactive_nodes: &Arc<Mutex<Vec<String>>>,
 ) -> usize {
-    let hash_value = hash_key(&value).expect("Problem with hash");
-
-    // Hacemos el lock dentro de la función para tener los valores más recientes
+    let hash_value = hash_key(value).expect("Problem with hash");
     let nodes_count = nodes.lock().expect("Failed to lock nodes count");
     let max_value = *nodes_count * 10;
     let hash_in_range = ((hash_value % max_value) + 1) as u32;
 
-    println!("hash_in_range:{:?}", hash_in_range);
-    // Determinar el nodo original basado en el rango
+    println!("Rango generado:{:?}", hash_in_range);
     let target_node = ((hash_in_range - 1) / 10) + 1;
-    println!("TARGET_NODE:{:?}", target_node);
+    println!("Nodo al cual deberia ir:{:?}", target_node);
 
-    // Lock para obtener la lista actualizada de nodos inactivos
     let inactive_nodes_list = inactive_nodes
         .lock()
         .expect("Failed to lock inactive nodes");
-    println!("INACTIVE PARA HASH: {:?}", *inactive_nodes_list);
 
     if !inactive_nodes_list.contains(&target_node.to_string()) {
         return target_node as usize;
     }
 
-    // Si el nodo está inactivo, encontrar su replicador basado en la posición en el rango
-    let temp_replicators = calculate_replicators(&*nodes_count, &inactive_nodes_list);
     let position_in_range = hash_in_range % 10;
-    println!("RANGO GENERADO: {}", position_in_range);
+    println!("Rango generado nuevo: {}", position_in_range);
     let value_to_return = find_replacement_node(
         target_node as usize,
         position_in_range,
-        &*nodes_count,
+        &nodes_count,
         &inactive_nodes_list,
-        &temp_replicators,
     );
-    println!("lo que retorna: {:?}", value_to_return);
+    println!("Direccionado a nodo: {:?}", value_to_return);
     value_to_return
 }
 
@@ -55,23 +47,18 @@ fn find_replacement_node(
     position_in_range: u32,
     nodes: &usize,
     inactive_nodes: &[String],
-    replicators: &HashMap<String, Vec<String>>,
 ) -> usize {
-    // Calcular replicadores temporales incluyendo el nodo caído
     let mut temp_inactive = inactive_nodes.to_vec();
     temp_inactive.retain(|x| x != &target_node.to_string());
     let temp_replicators = calculate_replicators(nodes, &temp_inactive);
 
     if let Some(rep_list) = temp_replicators.get(&target_node.to_string()) {
-        // Si está en la primera mitad del rango (1-5)
         if position_in_range <= 5 {
-            // Usar el replicador "inferior"
             rep_list
                 .first()
                 .map(|s| s.parse::<usize>().unwrap_or(1))
                 .unwrap_or(1)
         } else {
-            // Usar el replicador "superior"
             rep_list
                 .get(1)
                 .map(|s| s.parse::<usize>().unwrap_or(1))
@@ -83,13 +70,12 @@ fn find_replacement_node(
                 )
         }
     } else {
-        // Si no podemos determinar los replicadores, devolver el primer nodo activo
         for i in 1..=*nodes {
             if !inactive_nodes.contains(&i.to_string()) {
                 return i;
             }
         }
-        1 // Fallback al nodo 1 si no hay otra opción
+        1
     }
 }
 
@@ -101,8 +87,6 @@ fn calculate_replicators(nodes: &usize, inactive_nodes: &[String]) -> HashMap<St
         let current = i.to_string();
         if !inactive_set.contains(&current) {
             let mut rep_list = Vec::new();
-
-            // Buscar siguiente nodo activo
             let mut next = i + 1;
             if next > *nodes {
                 next = 1;
@@ -116,8 +100,6 @@ fn calculate_replicators(nodes: &usize, inactive_nodes: &[String]) -> HashMap<St
                     break;
                 }
             }
-
-            // Buscar nodo activo anterior
             let mut prev = if i == 1 { *nodes } else { i - 1 };
             while inactive_set.contains(&prev.to_string()) {
                 prev = if prev == 1 { *nodes } else { prev - 1 };
@@ -174,7 +156,7 @@ mod tests {
         let replicators = calculate_replicators(&nodes, &inactive);
 
         assert!(replicators.contains_key("1"));
-        assert!(!replicators.contains_key("2")); // Nodo inactivo
+        assert!(!replicators.contains_key("2"));
         assert!(replicators.contains_key("3"));
         assert!(replicators.contains_key("4"));
     }
@@ -183,8 +165,6 @@ mod tests {
     fn test_hash_range_distribution() {
         let inactive = Arc::new(Mutex::new(vec![]));
         let nodes = Arc::new(Mutex::new(8));
-
-        // Probar varios valores para verificar la distribución en rangos
         for i in 0..100 {
             let result = hashing(&format!("test{}", i), &nodes, &inactive);
             let nodes_guard = nodes.lock().unwrap();

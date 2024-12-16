@@ -21,7 +21,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         password = Some(argv[4].clone());
     }
 
-    client_run(port, user, password,local_ip)?;
+    client_run(port, user, password, local_ip)?;
 
     Ok(())
 }

@@ -7,7 +7,7 @@ use std::{
 };
 
 use crate::{protocols::gossip_digest::GossipDigest, utils_node::notify_dead_node};
-
+/// write the state of nodes, marking nodes as down or up based on their presence in the new_inactive_nodes list.
 pub fn log_node_state(
     new_inactive_nodes: &Vec<String>,
     last_inactive: &MutexGuard<'_, Vec<String>>,
@@ -27,6 +27,8 @@ pub fn log_node_state(
     Ok(())
 }
 
+/// write in the file log if the node is down or up also writes wich node is down or up 
+/// and a timestamp
 pub fn write_to_log(event: &str, id: &str, details: &str) -> io::Result<()> {
     if (event == "NODE_DOWN" || event == "NODE_UP") && !check_last_state(id, event)? {
         return Ok(());

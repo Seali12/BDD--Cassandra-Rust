@@ -144,7 +144,7 @@ pub fn verify_autentication(accounts: &Option<Arc<Vec<Account>>>, body: &[u8]) -
 /// Create a frame with the Opcode Error
 pub fn handle_error(message: &str) -> Frame {
     let mut body = Vec::new();
-    body.extend_from_slice(&(0x0000i16).to_be_bytes()); // error code
+    body.extend_from_slice(&(0x0000i16).to_be_bytes());
     body.extend_from_slice(&(message.len() as i16).to_be_bytes());
     body.extend_from_slice(message.as_bytes());
     Frame::new(OpCode::Error, body)
@@ -165,7 +165,7 @@ pub fn process_query_result(result: &str, result_body: &mut Vec<u8>) -> Frame {
     let headers_line = lines.next().unwrap_or("");
     let headers: Vec<&str> = headers_line.split(',').collect();
 
-    let start_idx = headers // busco el índice después de "QUERY_RESULT"
+    let start_idx = headers
         .iter()
         .position(|&x| x == "QUERY_RESULT")
         .map(|i| i + 1)

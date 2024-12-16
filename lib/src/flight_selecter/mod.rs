@@ -45,7 +45,6 @@ impl FlightSelecter {
 
         match reader_guard.read_line(&mut line) {
             Ok(0) => {
-                // Si llegamos al final del archivo, volvemos al inicio
                 reader_guard.seek(SeekFrom::Start(0))?;
 
                 if reader_guard.read_line(&mut line)? == 0 {
@@ -85,7 +84,6 @@ impl FlightSelecter {
                     "SELECT * FROM seguimientoVuelos WHERE flight_number = '{}'",
                     flight
                 );
-                println!("ENVIAR LA QUERY {}", query);
                 let query_clone: String = query.clone();
 
                 let _ = thread_pool.execute(move || {

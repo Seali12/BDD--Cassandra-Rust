@@ -48,7 +48,6 @@ impl Configuration {
 
     /// Reads a configuration file and converts it to a Configuration struct
     pub fn read(path: &str) -> io::Result<Self> {
-        // Read configuration file
         let content: String = fs::read_to_string(path)?;
 
         Ok(Self::parse(&content))

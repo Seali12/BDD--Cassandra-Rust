@@ -12,6 +12,8 @@ use std::{
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "node";
 
+/// Updates the files associated with a specific node
+/// and creates new directories for the node, with the header of the files
 pub fn update_node_files(
     node_id: &String,
     _inactive_nodes: &[String],
@@ -22,7 +24,7 @@ pub fn update_node_files(
     }
     let seguimiento_header =
         "flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated\n";
-    let estado_header = "flight_number,status,origin,destiny,date,last_updated\n";
+    let state_header = "flight_number,status,origin,destiny,date,last_updated\n";
     let replicators = replicator_nodes
         .lock()
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
@@ -35,13 +37,14 @@ pub fn update_node_files(
         let mut ids_to_process = vec![node_id.clone()];
         ids_to_process.extend(rep_ids.iter().cloned());
 
-        create_new_directories(ids_to_process, node_path, seguimiento_header, estado_header)?;
+        create_new_directories(ids_to_process, node_path, seguimiento_header, state_header)?;
     }
 
     println!("Directorios y archivos recreados exitosamente");
     Ok(())
 }
 
+///creates a file with the header from seguimientoVuelos and estadoVuelos
 pub fn create_file_with_header(path: &Path, filename: &str, header: &str) -> io::Result<()> {
     let file_path = path.join(filename);
     let mut file = OpenOptions::new()
@@ -54,6 +57,33 @@ pub fn create_file_with_header(path: &Path, filename: &str, header: &str) -> io:
     file.sync_all()?;
 
     Ok(())
+}
+
+fn find_next_active_node(
+    current: usize,
+    total_nodes: usize,
+    inactive_set: &HashSet<String>,
+    step: i32,
+) -> usize {
+    let mut next = current;
+    loop {
+        next = if step > 0 {
+            if next == total_nodes {
+                1
+            } else {
+                next + 1
+            }
+        } else if next == 1 {
+            total_nodes
+        } else {
+            next - 1
+        };
+
+        if !inactive_set.contains(&next.to_string()) || next == current {
+            break;
+        }
+    }
+    next
 }
 
 pub fn update_replicators(
@@ -73,27 +103,8 @@ pub fn update_replicators(
         if !inactive_set.contains(&current) {
             let mut rep_list = Vec::new();
 
-            let mut next = i + 1;
-            if next > total_nodes {
-                next = 1;
-            }
-            while inactive_set.contains(&next.to_string()) {
-                next += 1;
-                if next > total_nodes {
-                    next = 1;
-                }
-                if next == i {
-                    break;
-                }
-            }
-
-            let mut prev = if i == 1 { total_nodes } else { i - 1 };
-            while inactive_set.contains(&prev.to_string()) {
-                prev = if prev == 1 { total_nodes } else { prev - 1 };
-                if prev == i {
-                    break;
-                }
-            }
+            let next = find_next_active_node(i, total_nodes, &inactive_set, 1);
+            let prev = find_next_active_node(i, total_nodes, &inactive_set, -1);
 
             if prev != i {
                 rep_list.push(prev.to_string());
@@ -134,7 +145,7 @@ fn create_new_directories(
     }
     Ok(())
 }
-
+/// sends a message TCP to the seed node indicating that there is a new node in the cluster
 pub fn notify_seed_node(new_node_id: &str) -> io::Result<()> {
     let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
     let address = format!("{}:{}", direction_node, BASE_PORT);
@@ -152,7 +163,8 @@ pub fn notify_seed_node(new_node_id: &str) -> io::Result<()> {
         )),
     }
 }
-
+/// The seed node update the new node with the actual information in the cluster
+/// write the message in the file logs
 pub fn handle_new_node(
     id: &String,
     node_id: &str,

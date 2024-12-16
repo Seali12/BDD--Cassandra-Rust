@@ -1,9 +1,8 @@
 //! Module for managing replication of querys between nodes and replicators
 use crate::{
     crypto::{decrypt_message, encrypt_message},
-    utils_node::execute_node_query,
+    utils_node::{execute_node_query, NodeInfo},
 };
-use ::std::sync::{Arc, Mutex};
 use std::{
     collections::HashMap,
     io::{self, Error, Read, Write},
@@ -22,8 +21,7 @@ pub fn handle_replicate(
     id: &String,
     stream: &mut TcpStream,
     table_type: i32,
-    nodes: &Arc<Mutex<usize>>,
-    nodes_i: &Arc<Mutex<Vec<String>>>,
+    node_info: NodeInfo,
 ) -> io::Result<()> {
     if parts.len() >= 4 {
         let mut query: String = parts[3..].join("/");
@@ -36,8 +34,7 @@ pub fn handle_replicate(
             stream,
             "REPLICATE",
             table_type,
-            nodes,
-            nodes_i,
+            node_info,
         )?;
     } else {
         eprintln!("Invalid REPLICATE message format");
@@ -68,13 +65,6 @@ pub fn replicate_query(
                         stream.write_all(&encrypted_data)?;
                     }
                     Err(e) => {
-                        if !query.contains("SELECT") {
-                            log_query_rep(
-                                id.parse::<usize>().unwrap_or(0),
-                                query,
-                                replicator.parse::<usize>().unwrap_or(0),
-                            );
-                        }
                         println!("Failed to connect to replicator Node {}: {}", replicator, e);
                     }
                 }
@@ -124,42 +114,9 @@ fn send_to_replicators(
     None
 }
 
-fn log_query_rep(id: usize, query: &str, rep_id: usize) {
-    let log_message = format!("{}|{}|{}\n", id, query, rep_id);
-    let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
-    let address = format!("{}:{}", direction_node, BASE_PORT);
-    let stream = TcpStream::connect(address.clone());
-    match stream {
-        Ok(mut stream) => {
-            let message = format!("{}/{}/LOG/{}", 1, rep_id, log_message);
-            let encrypted_data: Vec<u8> = encrypt_message(&message);
-            if let Err(e) = stream.write_all(&encrypted_data) {
-                eprintln!("Failed to send query to Node {}: {}", 1, e);
-            }
-        }
-        Err(e) => eprintln!("Failed to send to {}: {}", address, e),
-    }
-}
-
 /// This function recive and id and a query
 /// then write them in a file.
 /// This is what the node read to be repaired
-pub fn log_query(id: usize, query: &str) {
-    let log_message = format!("{}|{}\n", id, query);
-    let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
-    let address = format!("{}:{}", direction_node, BASE_PORT);
-    let stream = TcpStream::connect(address.clone());
-    match stream {
-        Ok(mut stream) => {
-            let message = format!("{}/{}/LOG/{}", 1, id, log_message);
-            let encrypted_data: Vec<u8> = encrypt_message(&message);
-            if let Err(e) = stream.write_all(&encrypted_data) {
-                eprintln!("Failed to send query to Node {}: {}", 1, e);
-            }
-        }
-        Err(e) => eprintln!("Failed to send to {}: {}", address, e),
-    }
-}
 
 fn read_replicator_response(
     mut stream: TcpStream,
@@ -170,11 +127,11 @@ fn read_replicator_response(
         Ok(size) if size > 0 => size,
         Ok(_) => {
             eprintln!("Connection closed by Node {}", replicator);
-            return None; //siguiente iteración si no se leyó nada
+            return None;
         }
         Err(e) => {
             eprintln!("Failed to read response from Node {}: {}", replicator, e);
-            return None; //siguiente iteración en caso de error
+            return None;
         }
     };
 

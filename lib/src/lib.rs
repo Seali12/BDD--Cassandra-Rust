@@ -3,6 +3,7 @@ pub mod configuration;
 pub mod consistency;
 pub mod crypto;
 pub mod csv;
+pub mod dinamic_cluster;
 pub mod flight_selecter;
 pub mod flight_updater;
 pub mod hash;

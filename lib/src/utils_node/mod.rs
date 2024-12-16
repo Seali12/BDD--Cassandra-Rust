@@ -121,7 +121,7 @@ pub fn generate_rand_neighbors(
     rng: &mut rand::prelude::ThreadRng,
     id: &Arc<String>,
     total_nodes: &usize,
-    inactive_nodes: &Vec<String>,
+    inactive_nodes: &[String],
 ) -> Vec<String> {
     let mut new_neighbors: Vec<String> = Vec::new();
     while new_neighbors.len() < 2 {
@@ -178,9 +178,9 @@ pub fn execute_node_query(
     stream: &mut TcpStream,
     response_type: &str,
     table_type: i32,
-    nodes: &Arc<Mutex<usize>>,
-    nodes_i: &Arc<Mutex<Vec<String>>>,
+    node_info: NodeInfo,
 ) -> io::Result<()> {
+    let (nodes, nodes_i) = node_info;
     let modified_query: String = add_id_to_table_name(query, node_id, id, table_type);
     let mut query_parts: Vec<String> = prepare_query_for_parser(&modified_query);
     match parser(&mut query_parts) {
@@ -290,7 +290,7 @@ pub fn extract_value_from_query(query: &str, column_name: &str) -> Option<String
 
     let in_quote: bool = false;
     let current_value: String = String::new();
-    let start_idx: usize = query.find('(')?; // columnas de la query
+    let start_idx: usize = query.find('(')?;
 
     let end_idx: usize = query[start_idx..].find(')')?;
     let columns_str: &str = &query[start_idx + 1..start_idx + end_idx];
@@ -389,8 +389,7 @@ pub fn handle_query(
     id: &String,
     stream: &mut TcpStream,
     table_type: i32,
-    nodes: &Arc<Mutex<usize>>,
-    nodes_i: &Arc<Mutex<Vec<String>>>,
+    node_info: NodeInfo,
 ) -> io::Result<()> {
     if parts.len() >= 4 {
         let mut query: String = parts[3..].join("/");
@@ -398,9 +397,7 @@ pub fn handle_query(
         query.pop();
         query.pop();
 
-        execute_node_query(
-            &query, node_id, id, stream, "QUERY", table_type, nodes, nodes_i,
-        )?;
+        execute_node_query(&query, node_id, id, stream, "QUERY", table_type, node_info)?;
     } else {
         eprintln!("Invalid QUERY message format from Node {}", node_id);
         let error_response: String = format!("{}/{}/QUERY_ERROR/Invalid query format", id, 0);
@@ -467,7 +464,6 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
     let directory: PathBuf = PathBuf::from(dir_path);
 
     if !directory.exists() {
-        // verifico que la carpeta existe
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             format!("Directory {} does not exist", dir_path),
@@ -479,7 +475,6 @@ pub fn clear_files(dir_path: &str) -> io::Result<()> {
         let path: PathBuf = entry.path();
 
         if path.is_file() && path.extension().and_then(|s| s.to_str()) == Some("txt") {
-            // solo los archivos .txt
             if let Some(file_name) = path.file_name().and_then(|s| s.to_str()) {
                 txt_files.push(file_name.to_string());
             }
@@ -558,12 +553,9 @@ pub fn parse_client_query(
     if body.len() < 4 + query_length {
         return Err(Ok(Frame::new(OpCode::Error, b"Query incomplete".to_vec())));
     }
-    // limpieza de los bytes antes de crear el String, manteniendo solo caracteres deseados
     let clean_bytes: Vec<u8> = body[4..]
         .iter()
-        .filter(
-            |&&byte| byte.is_ascii_graphic() || byte == b' ' || byte == b';' || byte == b'|', // pipe
-        )
+        .filter(|&&byte| byte.is_ascii_graphic() || byte == b' ' || byte == b';' || byte == b'|')
         .cloned()
         .collect();
 
@@ -676,7 +668,7 @@ pub fn group_records_by_hash(
     let mut records_by_hash: HashMap<usize, String> = HashMap::new();
 
     for value in combined_values {
-        let id_hash: usize = hashing(&value, nodes, &nodes_i);
+        let id_hash: usize = hashing(&value, nodes, nodes_i);
 
         let entry: &mut String = records_by_hash
             .entry(id_hash)

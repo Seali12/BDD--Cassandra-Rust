@@ -89,32 +89,29 @@ impl FlightUpdater {
     pub fn start_periodic_updates(&self) {
         let flights_reader: Arc<Mutex<BufReader<File>>> = Arc::clone(&self.flights_reader);
         let thread_pool: Arc<ThreadPool> = Arc::clone(&self.thread_pool);
-        thread::spawn(move || {
-            loop {
-                let (fuel, speed, lat, lon) = Self::generate_flight_data();
-                // leer y actualizar por origen
-                if let Ok(Some(flight)) = Self::read_next_airport(&flights_reader) {
-                    let update_query: String = format!(
+        thread::spawn(move || loop {
+            let (fuel, speed, lat, lon) = Self::generate_flight_data();
+            if let Ok(Some(flight)) = Self::read_next_airport(&flights_reader) {
+                let update_query: String = format!(
                         "UPDATE seguimientoVuelos SET fuel={}, speed={}, coordenates='{}:{}' WHERE flight_number= '{}';",
                         fuel, speed, lat, lon, flight
                     );
-                    println!("Query updater: {}", update_query);
-                    let update_query_clone: String = update_query.clone();
-                    let mut body = generate_body(update_query_clone);
-                    add_user_and_password_if_existent(
-                        &Some("admin".to_string()),
-                        &mut body,
-                        &Some("admin1234".to_string()),
-                    );
-                    let frame: Frame = Frame::new(OpCode::Query, body);
-                    let frame_str = frame_to_string(&frame);
+                println!("Query updater: {}", update_query);
+                let update_query_clone: String = update_query.clone();
+                let mut body = generate_body(update_query_clone);
+                add_user_and_password_if_existent(
+                    &Some("admin".to_string()),
+                    &mut body,
+                    &Some("admin1234".to_string()),
+                );
+                let frame: Frame = Frame::new(OpCode::Query, body);
+                let frame_str = frame_to_string(&frame);
 
-                    let _ = thread_pool.execute(move || {
-                        Self::send_update_query(frame_str);
-                    });
-                }
-                thread::sleep(Duration::from_secs(1));
+                let _ = thread_pool.execute(move || {
+                    Self::send_update_query(frame_str);
+                });
             }
+            thread::sleep(Duration::from_secs(1));
         });
     }
 

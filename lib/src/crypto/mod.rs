@@ -15,7 +15,7 @@ use std::{
 type FrameParts = (u8, u8, i16, OpCode, i32, Vec<u8>);
 
 fn get_fixed_key() -> [u8; 16] {
-    let key: &str = "encriptacionkey1"; // Clave fija
+    let key: &str = "encriptacionkey1";
     let mut key_bytes: [u8; 16] = [0u8; 16];
 
     key_bytes.copy_from_slice(key.as_bytes());
@@ -25,15 +25,12 @@ fn get_fixed_key() -> [u8; 16] {
 
 /// Encrypts a message using AES-128 block cipher with fixed key and padding.
 pub fn encrypt_message(message: &str) -> Vec<u8> {
-    let key: [u8; 16] = get_fixed_key(); // Generar la clave fija
+    let key: [u8; 16] = get_fixed_key();
     let cipher: Aes128 = Aes128::new(GenericArray::from_slice(&key));
     let mut buffer: Vec<u8> = message.as_bytes().to_vec();
-
-    // que el tamaño sea múltiplo de 16 bytes
     let padding_length: usize = 16 - (buffer.len() % 16);
     buffer.extend(vec![0; padding_length]);
 
-    // Encriptar cada bloque
     let mut encrypted_message: Vec<u8> = Vec::new();
 
     for chunk in buffer.chunks_exact_mut(16) {
@@ -48,11 +45,9 @@ pub fn encrypt_message(message: &str) -> Vec<u8> {
 
 /// Decrypts AES-128 encrypted data and removes padding to recover original message.
 pub fn decrypt_message(encrypted_data: &[u8]) -> String {
-    let key: [u8; 16] = get_fixed_key(); // Generar la clave fija
+    let key: [u8; 16] = get_fixed_key();
     let cipher: Aes128 = Aes128::new(GenericArray::from_slice(&key));
     let mut decrypted_message: Vec<u8> = Vec::new();
-
-    // Desencriptar cada bloque
     for chunk in encrypted_data.chunks_exact(16) {
         let mut block = GenericArray::clone_from_slice(chunk);
 
@@ -60,7 +55,6 @@ pub fn decrypt_message(encrypted_data: &[u8]) -> String {
         decrypted_message.extend_from_slice(&block);
     }
 
-    // Eliminar el padding (ceros)
     let message: String = String::from_utf8(decrypted_message)
         .unwrap_or_else(|_| "Error al decodificar el mensaje".to_string());
 
