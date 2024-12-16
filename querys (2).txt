@@ -48,13 +48,26 @@ cargo run node_id=numero accounts_file=accounts.txt config=config.txt
 cargo run localhost 8002 admin admin1234
 
 docker run -d \
-  --name node8 \
+  --name node9 \
   --network node_network \
-  -p 8088:8000 \
+  -p 8089:8000 \
   -v ${PWD}/node/accounts.txt:/app/node/accounts.txt \
   -v ${PWD}/node/config.txt:/app/node/config.txt \
   -v ${PWD}/node/tablas:/app/node/tablas \
   -v ${PWD}/files:/app/files \
   -v ${PWD}/node/queries.txt:/app/node/queries.txt \
   24c2-mani-manito-node2:latest \
-  cargo run -- node_id=8 accounts_file=accounts.txt config=config.txt
+  cargo run -- node_id=9 accounts_file=accounts.txt config=config.txt
+
+docker run -d \
+  --name node10 \
+  --network node_network \
+  -p 8090:8000 \
+  -v ${PWD}/node/accounts.txt:/app/node/accounts.txt \
+  -v ${PWD}/node/config.txt:/app/node/config.txt \
+  -v ${PWD}/node/tablas:/app/node/tablas \
+  -v ${PWD}/files:/app/files \
+  -v ${PWD}/node/queries.txt:/app/node/queries.txt \
+  24c2-mani-manito-node2:latest \
+  cargo run -- node_id=10 accounts_file=accounts.txt config=config.txt
+

@@ -1,9 +1,8 @@
 //! A struct representing a `Client` that manages a TCP connection with a
 //! specified node, including reading and sending commands to other nodes.
 //!
-//! //only address and port are specified
+//!
 pub const MIN_CLIENT_ARGS: usize = 3;
-// user and password are specified
 pub const MAX_CLIENT_ARGS: usize = 5;
 
 use lib::account::add_user_and_password_if_existent;
@@ -16,7 +15,6 @@ use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
 use std::fs::{File, OpenOptions};
 use std::io::Read;
 use std::net::TcpListener;
-use std::ops::ControlFlow;
 use std::sync::mpsc::Receiver;
 use std::{
     convert::TryInto,
