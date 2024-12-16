@@ -111,7 +111,7 @@ impl Aplication {
 
         let port = match read_first_line_from_file("../client/puertos.txt") {
             Ok(port) => {
-                println!("Segundo puerto leído: {}", port);
+                println!("Segundo puerto leido: {}", port);
                 port
             }
             Err(e) => {
@@ -125,8 +125,6 @@ impl Aplication {
         if let Err(e) = start_listening_client(state_clone) {
             eprintln!("Error starting server: {}", e);
         }
-
-        // Usar port_client.lock() para obtener el valor actual
         if let Err(e) = read_airports_ask_for_planes("2024-10-28".to_string(), port_client.clone())
         {
             eprintln!("Error loading initial planes: {}", e);
@@ -535,7 +533,6 @@ fn show_airports_destiny_list(ui: &mut Ui, airports: &[Airport], application: &m
 }
 
 fn split_merged_records(message: &str) -> Vec<String> {
-    //  dividir por saltos de linea para separar registros
     message
         .lines()
         .filter(|line| !line.trim().is_empty())
@@ -720,8 +717,6 @@ fn show_map(ui: &mut Ui, aplication: &mut Aplication, state_guard: &State) {
             &state_guard.airports_destiny,
         ))
         .with_plugin(&mut aplication.clicks);
-
-    // Draw the map widget.
     ui.add(final_map);
 }
 
@@ -734,8 +729,6 @@ fn show_utility_windows(ui: &mut Ui, aplication: &mut Aplication) {
 
 fn show_list(ui: &mut Ui, aplication: &mut Aplication, state_guard: &State) {
     list(ui, aplication);
-
-    // Usar los métodos del state mientras tenemos el lock
     match aplication.list {
         List::Airports => list_airports(ui, &state_guard.airports(), aplication),
         List::AirportsDestiny => {

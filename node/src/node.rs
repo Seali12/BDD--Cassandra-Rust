@@ -27,7 +27,8 @@ use lib::{
 };
 use lib::{
     crypto::{decrypt_message, encrypt_message, send_encrypted_data, string_to_frame},
-    replicate_tools::{handle_replicate, log_query, manage_node_unavailable, replicate_query},
+    dinamic_cluster::{notify_seed_node, update_node_files, update_replicators},
+    replicate_tools::{handle_replicate, manage_node_unavailable, replicate_query},
     utils_node::{
         check_if_flight_exist, check_value_to_hash, choose_table_type, clear_files,
         create_node_csv_files, create_node_directories, execute_pk_query, extract_value_from_query,
@@ -40,6 +41,7 @@ use lib::{
 use rand::Rng;
 
 use std::fs::OpenOptions;
+use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use std::{
@@ -48,10 +50,7 @@ use std::{
     fs::File,
     io::{self, BufRead, BufReader, Error, ErrorKind::InvalidData, Read, Write},
     net::{TcpListener, TcpStream},
-    sync::{
-        mpsc::{channel, Sender},
-        Arc, Mutex, MutexGuard,
-    },
+    sync::{Arc, Mutex, MutexGuard},
     thread,
     time::{Duration, Instant},
 };
@@ -73,7 +72,6 @@ static BASE_IP_ADDRESS: &str = "node";
 pub struct Node {
     pub id: Arc<String>,
     pub listener: Arc<TcpListener>,
-    message_sender: Sender<(String, String)>,
     gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>>,
     is_seed_node: bool,
     neighbors: Arc<Mutex<Vec<String>>>,
@@ -98,7 +96,6 @@ impl Node {
             return Err(Error::new(InvalidData, "Node id is not valid"));
         }
         let (listener, node_information_for_gossip) = initilize_node_information(&id)?;
-        let (message_sender, _) = channel();
         let mut init_neighs = Vec::new();
         let seed: usize = configuration.get::<usize>("id_seed_node").unwrap_or(1);
         let is_seed: bool = id == seed.to_string();
@@ -125,7 +122,6 @@ impl Node {
         let node = Node {
             id: Arc::new(id.clone()),
             listener: Arc::new(listener),
-            message_sender,
             gossip_digest: Arc::new(Mutex::new(node_information_for_gossip)),
             is_seed_node: is_seed,
             neighbors: Arc::new(Mutex::new(init_neighs)),
@@ -149,7 +145,7 @@ impl Node {
 
     fn notify_new_node(nodes: usize, id: String) -> Option<Result<Node, Error>> {
         if nodes < id.parse::<usize>().unwrap_or(8) {
-            if let Err(e) = Self::notify_seed_node(&id) {
+            if let Err(e) = notify_seed_node(&id) {
                 return Some(Err(Error::new(
                     InvalidData,
                     format!("Failed to notify seed node: {}", e),
@@ -184,24 +180,6 @@ impl Node {
                 .unwrap_or("initial_data.txt".to_string());
         }
         Ok(initialization_file)
-    }
-
-    fn notify_seed_node(new_node_id: &str) -> io::Result<()> {
-        let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
-        let address = format!("{}:{}", direction_node, BASE_PORT);
-        let stream = TcpStream::connect(address.clone());
-        match stream {
-            Ok(mut stream) => {
-                let message = format!("{}/0/NEW_NODE/0", new_node_id);
-                let encrypted_data = encrypt_message(&message);
-                stream.write_all(&encrypted_data)?;
-                Ok(())
-            }
-            Err(e) => Err(io::Error::new(
-                io::ErrorKind::Other,
-                format!("Failed to connect to seed node: {}", e),
-            )),
-        }
     }
 
     fn execute_queries_from_file(
@@ -489,7 +467,6 @@ impl Node {
         let listener = Arc::clone(&self.listener);
         let id = Arc::clone(&self.id);
         let gossip_digest = Arc::clone(&self.gossip_digest);
-        let sender = self.message_sender.clone();
         let replicator_nodes = Arc::clone(&self.replicator_nodes);
         let accounts: Option<Arc<Vec<Account>>> = self.accounts.as_ref().map(Arc::clone);
         let nodes = Arc::clone(&self.nodes);
@@ -503,7 +480,6 @@ impl Node {
                     Ok(stream) => {
                         let id = Arc::clone(&id);
                         let digest = Arc::clone(&gossip_digest);
-                        let sender = sender.clone();
                         let rep_nodes = Arc::clone(&replicator_nodes);
                         let accounts: Option<Arc<Vec<Account>>> = accounts.as_ref().map(Arc::clone);
                         let neigh = Arc::clone(&neighbors);
@@ -512,14 +488,13 @@ impl Node {
                         let inactive = Arc::clone(&inactive_nodes);
 
                         thread::spawn(move || {
-                            let node_info = (&id, &total_count, &inactive);
+                            let node_info = (&total_count, &inactive);
                             if Self::handle_connection(
                                 stream,
                                 &digest,
-                                &sender,
                                 &rep_nodes,
                                 &accounts,
-                                node_info,
+                                (node_info, &id),
                                 &neigh,
                                 &node_connect,
                             )
@@ -617,68 +592,14 @@ impl Node {
             loop {
                 thread::sleep(Duration::from_secs(3));
 
-                let digest_guard = gossip_digest.lock().map_err(|e| {
-                    io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
-                })?;
-
-                let total_nodes: usize = digest_guard.len();
-                let new_inactive_nodes: Vec<String> = digest_guard
-                    .iter()
-                    .filter(|(id, digest)| !digest.state && *id != "1")
-                    .map(|(id, _)| id.clone())
-                    .collect();
-
-                if let Ok(mut last_inactive) = last_known_inactive.lock() {
-                    if let Ok(mut last_nodes_count) = node_count.lock() {
-                        if *last_inactive != new_inactive_nodes || *last_nodes_count < total_nodes {
-                            Self::update_replicators(
-                                &replicator_nodes,
-                                &new_inactive_nodes,
-                                total_nodes,
-                            )?;
-                            if *node_id == "1" {
-                                for node in &new_inactive_nodes {
-                                    if !last_inactive.contains(node) {
-                                        Self::write_to_log("NODE_DOWN", node, "El nodo se cayó")?;
-                                        Self::notify_dead_node(node, &digest_guard)?;
-                                    }
-                                }
-
-                                for node in &*last_inactive {
-                                    if !new_inactive_nodes.contains(node) {
-                                        Self::write_to_log("NODE_UP", node, "El nodo se levantó")?;
-                                    }
-                                }
-
-                                *last_inactive = new_inactive_nodes.clone();
-                                *last_nodes_count = total_nodes;
-
-                                Self::clear_node_directories(&node_id, &new_inactive_nodes)?;
-                                Self::update_node_files(
-                                    &node_id,
-                                    &new_inactive_nodes,
-                                    &replicator_nodes,
-                                )?;
-
-                                let temp_nodes = Arc::new(Mutex::new(total_nodes));
-                                let temp_inactive =
-                                    Arc::new(Mutex::new(new_inactive_nodes.clone()));
-
-                                if let Err(e) = Self::execute_queries_from_file(
-                                    &replicator_nodes,
-                                    &node_id,
-                                    &accounts,
-                                    &temp_nodes,
-                                    &temp_inactive,
-                                ) {
-                                    println!("Error executing queries from file: {}", e);
-                                }
-                            }
-                        }
-                    }
-                }
-
-                drop(digest_guard);
+                Self::process_monitoring_iteration(
+                    &gossip_digest,
+                    &last_known_inactive,
+                    &node_count,
+                    &replicator_nodes,
+                    &node_id,
+                    &accounts,
+                )?;
             }
         });
 
@@ -734,12 +655,10 @@ impl Node {
                 std::fs::create_dir_all(&temp_path)?;
 
                 // Borrar los directorios existentes
-                for entry in std::fs::read_dir(&base_path)? {
-                    if let Ok(entry) = entry {
-                        if let Some(dir_name) = entry.file_name().to_str() {
-                            if dir_name.starts_with("nodo") {
-                                std::fs::remove_dir_all(entry.path())?;
-                            }
+                for entry in (std::fs::read_dir(&base_path)?).flatten() {
+                    if let Some(dir_name) = entry.file_name().to_str() {
+                        if dir_name.starts_with("nodo") {
+                            std::fs::remove_dir_all(entry.path())?;
                         }
                     }
                 }
@@ -748,125 +667,6 @@ impl Node {
                 std::fs::remove_dir_all(&temp_path)?;
             }
         }
-        Ok(())
-    }
-
-    fn update_node_files(
-        node_id: &String,
-        _inactive_nodes: &[String],
-        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-    ) -> io::Result<()> {
-        if node_id != "1" {
-            return Ok(());
-        }
-
-        let seguimiento_header =
-            "flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated\n";
-        let estado_header = "flight_number,status,origin,destiny,date,last_updated\n";
-
-        let replicators = replicator_nodes
-            .lock()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
-
-        let base_path = PathBuf::from("tablas");
-        std::fs::create_dir_all(&base_path)?;
-
-        // Crear todos los archivos de una vez
-        for (node_id, rep_ids) in replicators.iter() {
-            let node_path = base_path.join(format!("nodo{}", node_id));
-            std::fs::create_dir_all(&node_path)?;
-
-            let mut ids_to_process = vec![node_id.clone()];
-            ids_to_process.extend(rep_ids.iter().cloned());
-
-            for id in ids_to_process {
-                // Crear archivos usando OpenOptions para asegurar escritura atómica
-                Self::create_file_with_header(
-                    &node_path,
-                    &format!("seguimientoVuelos{}.csv", id),
-                    seguimiento_header,
-                )?;
-                Self::create_file_with_header(
-                    &node_path,
-                    &format!("estadoVuelosOrigen{}.csv", id),
-                    estado_header,
-                )?;
-                Self::create_file_with_header(
-                    &node_path,
-                    &format!("estadoVuelosDestino{}.csv", id),
-                    estado_header,
-                )?;
-            }
-        }
-
-        println!("Directorios y archivos recreados exitosamente");
-        Ok(())
-    }
-
-    fn create_file_with_header(path: &PathBuf, filename: &str, header: &str) -> io::Result<()> {
-        let file_path = path.join(filename);
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(file_path)?;
-
-        file.write_all(header.as_bytes())?;
-        file.sync_all()?;
-
-        Ok(())
-    }
-
-    fn update_replicators(
-        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        inactive_nodes: &[String],
-        total_nodes: usize,
-    ) -> io::Result<()> {
-        let mut replicators = replicator_nodes
-            .lock()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
-
-        let inactive_set: HashSet<String> = inactive_nodes.iter().cloned().collect();
-        replicators.clear();
-
-        for i in 1..=total_nodes {
-            let current = i.to_string();
-            if !inactive_set.contains(&current) {
-                let mut rep_list = Vec::new();
-
-                let mut next = i + 1;
-                if next > total_nodes {
-                    next = 1;
-                }
-                while inactive_set.contains(&next.to_string()) {
-                    next += 1;
-                    if next > total_nodes {
-                        next = 1;
-                    }
-                    if next == i {
-                        break;
-                    }
-                }
-
-                let mut prev = if i == 1 { total_nodes } else { i - 1 };
-                while inactive_set.contains(&prev.to_string()) {
-                    prev = if prev == 1 { total_nodes } else { prev - 1 };
-                    if prev == i {
-                        break;
-                    }
-                }
-
-                if prev != i {
-                    rep_list.push(prev.to_string());
-                }
-                if next != i && next != prev {
-                    rep_list.push(next.to_string());
-                }
-
-                replicators.insert(current, rep_list);
-            }
-        }
-        println!("NUEVOS REPLICADORES: {:?}", replicators);
         Ok(())
     }
 
@@ -891,61 +691,16 @@ impl Node {
                     continue;
                 }
 
-                // Obtener todos los locks necesarios de una vez
-                let total_nodes = match nodes.lock() {
-                    Ok(guard) => *guard,
-                    Err(_) => continue,
-                };
-
-                let inactive = match inactive_nodes.lock() {
-                    Ok(guard) => guard.clone(),
-                    Err(_) => continue,
-                };
-
-                let mut prev_inactive_guard = match prev_inactive_clone.lock() {
-                    Ok(guard) => guard,
-                    Err(_) => continue,
-                };
-
-                // Soltar los locks lo antes posible
-                let new_inactive: Vec<String> = inactive
-                    .iter()
-                    .filter(|node| !prev_inactive_guard.contains(node))
-                    .cloned()
-                    .collect();
-
-                *prev_inactive_guard = inactive.clone();
-                drop(prev_inactive_guard); // Soltar el lock explícitamente
-
-                // Obtener los neighbors sin mantener el lock por mucho tiempo
-                let replace = {
-                    match neighbors.lock() {
-                        Ok(n_guard) => n_guard
-                            .iter()
-                            .filter(|&n| *n != *id && *n != id_seed_node.to_string())
-                            .cloned()
-                            .collect::<Vec<String>>(),
-                        Err(_) => continue,
-                    }
-                };
-
-                if !new_inactive.is_empty() {
-                    let mut current_neighbors = replace.clone();
-                    if !current_neighbors.is_empty() && !new_inactive.is_empty() {
-                        *current_neighbors.last_mut().unwrap() = new_inactive[0].clone();
-                    }
-
-                    // Actualizar neighbors y connections de manera atómica
-                    if let (Ok(n_guard), Ok(gard)) = (neighbors.lock(), node_connections.lock()) {
-                        replace_neighbors(replace, current_neighbors, n_guard, gard, &id);
-                    }
-                } else {
-                    let new_neigh = generate_rand_neighbors(&mut rng, &id, &total_nodes, &inactive);
-
-                    // Actualizar neighbors y connections de manera atómica
-                    if let (Ok(n_guard), Ok(gard)) = (neighbors.lock(), node_connections.lock()) {
-                        replace_neighbors(replace, new_neigh, n_guard, gard, &id);
-                    }
+                if let ControlFlow::Break(_) = process_sampling_iteration(
+                    (&nodes, &inactive_nodes),
+                    &prev_inactive_clone,
+                    &neighbors,
+                    &id,
+                    id_seed_node,
+                    &node_connections,
+                    &mut rng,
+                ) {
+                    continue;
                 }
             }
         });
@@ -955,33 +710,30 @@ impl Node {
     fn handle_connection(
         mut stream: TcpStream,
         digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        sender: &Sender<(String, String)>,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        accounts: &Option<Arc<Vec<Account>>>,
-        node_count: (&Arc<String>, &Arc<Mutex<usize>>, &Arc<Mutex<Vec<String>>>),
-        neighbors: &Arc<Mutex<Vec<String>>>,
-        node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        accnt: &Option<Arc<Vec<Account>>>,
+        node_info: (NodeInfo, &Arc<String>),
+        neigh: &Arc<Mutex<Vec<String>>>,
+        node_conex: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) -> io::Result<()> {
+        let (node_count, id) = node_info;
         let mut buffer = [0; 1024];
-        let (id, nodes, nodes_i) = node_count;
-        let node_info = (nodes, nodes_i);
+        let (nodes, nodes_i) = node_count;
+        let node_i = (nodes, nodes_i);
         let size = stream.read(&mut buffer)?;
         if size == 0 {
             return Ok(());
         }
         let encrypted_data = &buffer[..size];
-        let decrypted_message = decrypt_message(encrypted_data);
+        let decrypt = decrypt_message(encrypted_data);
         Self::match_connections(
-            decrypted_message,
+            (decrypt, id, node_i),
             rep_nodes,
             stream,
-            id,
-            accounts,
-            node_info,
+            accnt,
             digest,
-            sender,
-            neighbors,
-            node_connections,
+            neigh,
+            node_conex,
         )
     }
 
@@ -1017,18 +769,14 @@ impl Node {
     fn handle_node_connection(
         stream: &mut TcpStream,
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        id: &Arc<String>,
-        sender: &Sender<(String, String)>,
         initial_message: &str,
         neighbors: &Arc<Mutex<Vec<String>>>,
         node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        node_info: NodeInfo,
+        node_info: (NodeInfo, &Arc<String>),
     ) -> io::Result<()> {
         Self::process_node_message(
             stream,
             gossip_digest,
-            id,
-            sender,
             initial_message,
             neighbors,
             node_connections,
@@ -1045,8 +793,6 @@ impl Node {
             Self::process_node_message(
                 stream,
                 gossip_digest,
-                id,
-                sender,
                 &decrypted_message,
                 neighbors,
                 node_connections,
@@ -1081,7 +827,7 @@ impl Node {
             if let Some(error_frame) = perms.error_permissions_are_none() {
                 return error_frame;
             }
-            Self::execute_repair(&query, &val, &rep_n, t_type, id, nodes, nodes_i)?;
+            Self::execute_repair(&query, &val, &rep_n, t_type, id, node_info)?;
             let (result, _) =
                 Self::execute_select(&query, &val, &rep_n, t_type, id, nodes, nodes_i)?;
             Ok(result)
@@ -1110,14 +856,15 @@ impl Node {
             Ok(handle_error(&ErrorCql::InvalidSyntax.to_string()))
         };
 
-        // Si la query fue exitosa y no es SELECT ni CREATE TABLE, guardamos la query
+        // si la query se ejecuto bien  y no es SELECT, CREATE TABLE ni son los updates del Updater, guardamos la query
         if let Ok(frame) = &result {
-            if !from_queries_file
-                && frame.opcode != OpCode::Error
-                && !query.contains("SELECT")
-                && !query.contains("CREATE TABLE")
-                && !(query.contains("seguimientoVuelos") && query.contains("UPDATE"))
-            {
+            let should_skip_logging = *from_queries_file
+                || frame.opcode == OpCode::Error
+                || query.contains("SELECT")
+                || query.contains("CREATE TABLE")
+                || (query.contains("seguimientoVuelos") && query.contains("UPDATE"));
+
+            if !should_skip_logging {
                 if let Err(e) = Self::log_query_to_file(&query) {
                     println!("Error logging query: {}", e);
                 }
@@ -1329,7 +1076,7 @@ impl Node {
 
         let mut processed_ids = HashSet::new();
         for (index, value) in combined_values.into_iter().enumerate() {
-            let id_with_data = hashing(&value, nodes, &nodes_i);
+            let id_with_data = hashing(&value, nodes, nodes_i);
             let details = &format!("Hashing para los valores: {:?}", value);
             let _ = Self::write_to_log("HASH", &id_with_data.to_string(), details);
             if !processed_ids.insert(id_with_data) {
@@ -1476,7 +1223,7 @@ impl Node {
 
         let mut frame = Frame::new(OpCode::Error, error_msg.to_vec());
         for value in combined_values {
-            let id_hash = hashing(&value, nodes, &nodes_i);
+            let id_hash = hashing(&value, nodes, nodes_i);
             if !processed_nodes.insert(id_hash) {
                 continue;
             }
@@ -1564,13 +1311,12 @@ impl Node {
     fn process_node_message(
         stream: &mut TcpStream,
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        id: &String,
-        _sender: &Sender<(String, String)>,
         message: &str,
         neighbors: &Arc<Mutex<Vec<String>>>,
         node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        node_info: NodeInfo,
+        node_count: (NodeInfo, &Arc<String>),
     ) -> io::Result<()> {
+        let (node_info, id) = node_count;
         let parts: Vec<&str> = message.split('/').collect();
         if parts.len() >= 4 {
             let node_id = parts[0].to_string();
@@ -2074,12 +1820,12 @@ impl Node {
         let (message_type, parts, message) = message_info;
         let (node_id, id) = ids;
         let (stream, table_type) = shared_resources;
-        let (nodes, nodes_i) = node_info;
+        let (_nodes, nodes_i) = node_info;
         let (mut gossip_digest_guard, gossip_digest) = gossip_data;
 
         match message_type {
             "REPLICATE" => {
-                handle_replicate(parts, &node_id, id, stream, table_type, nodes, nodes_i)?;
+                handle_replicate(parts, &node_id, id, stream, table_type, node_info)?;
             }
             "SYN" => {
                 handle_syn(id, &mut gossip_digest_guard, parts, stream, gossip_digest)?;
@@ -2091,7 +1837,7 @@ impl Node {
                 process_gossip(&mut gossip_digest_guard, parts[3], true);
             }
             "QUERY" => {
-                handle_query(parts, &node_id, id, stream, table_type, nodes, nodes_i)?;
+                handle_query(parts, &node_id, id, stream, table_type, node_info)?;
             }
             "NEW_NODE" => {
                 Self::handle_new_node(id, &node_id, neighbors, node_connections)?;
@@ -2187,8 +1933,7 @@ impl Node {
         id: usize,
         query: &str,
         t_type: i32,
-        nodes: &Arc<Mutex<usize>>,
-        nodes_i: &Arc<Mutex<Vec<String>>>,
+        node_info: NodeInfo,
     ) -> io::Result<()> {
         println!("REPLICADORES PARA REPAIR: {:?}", rep_nodes);
         println!("ID CON EL QUE SE PIDE EL REP:  {}", id);
@@ -2208,7 +1953,6 @@ impl Node {
                 return Ok(());
             }
         };
-        let node_info = (id, nodes, nodes_i);
         Self::process_records(
             &rep_ids,
             query,
@@ -2216,7 +1960,7 @@ impl Node {
             &mut records,
             rep_nodes.clone(),
             headers,
-            node_info,
+            (node_info, id),
         )
     }
 
@@ -2227,11 +1971,13 @@ impl Node {
         p_rec: &mut HashMap<String, Record>,
         data: Arc<Mutex<HashMap<String, Vec<String>>>>,
         hdrs: Vec<&str>,
-        node_info: (usize, &Arc<Mutex<usize>>, &Arc<Mutex<Vec<String>>>),
+        node_count: (NodeInfo, usize),
     ) -> Result<(), Error> {
+        let (node_info, node_id) = node_count;
         let (table_name, table_type) = table_data;
         let table_info = (hdrs, table_name);
-        let (node_id, nodes, node_i) = node_info;
+        let (nodes, node_i) = node_info;
+        let info = (nodes, node_i);
         let consistency = get_consistency_level(table_name);
         match consistency {
             ConsistencyLevel::Strong => {
@@ -2242,8 +1988,7 @@ impl Node {
                     p_rec,
                     &data,
                     table_info,
-                    nodes,
-                    node_i,
+                    info,
                 )?;
             }
             ConsistencyLevel::Weak => {
@@ -2254,16 +1999,16 @@ impl Node {
     }
 
     fn repair_replicator(
-        node_info: (&[String], usize),
+        id_info: (&[String], usize),
         query: &str,
         table_type: i32,
         p_rec: &mut HashMap<String, Record>,
         data: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_info: (Vec<&str>, &str),
-        nodes: &Arc<Mutex<usize>>,
-        nodes_i: &Arc<Mutex<Vec<String>>>,
+        node_info: NodeInfo,
     ) -> Result<(), Error> {
-        let (rep_ids, node_id) = node_info;
+        let (rep_ids, node_id) = id_info;
+        let (nodes, nodes_i) = node_info;
         let (headers, table_name) = table_info;
         Self::collect_records_from_replicators(rep_ids, node_id, query, table_type, p_rec)?;
         let headers_str = headers.join(",");
@@ -2379,9 +2124,9 @@ impl Node {
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
         id: &str,
-        nodes: &Arc<Mutex<usize>>,
-        nodes_i: &Arc<Mutex<Vec<String>>>,
+        node_info: NodeInfo,
     ) -> Result<Frame, Error> {
+        let (nodes, nodes_i) = node_info;
         let (frame, primary_data) =
             Self::execute_select(query, values, rep_nodes, table_type, id, nodes, nodes_i)?;
         if frame.opcode == OpCode::Error {
@@ -2394,8 +2139,7 @@ impl Node {
             rep_nodes.clone(),
             query,
             table_type,
-            nodes,
-            nodes_i,
+            node_info,
         )?;
         Ok(frame)
     }
@@ -2405,13 +2149,10 @@ impl Node {
         rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         query: &str,
         table_type: i32,
-        nodes: &Arc<Mutex<usize>>,
-        nodes_i: &Arc<Mutex<Vec<String>>>,
+        node_info: NodeInfo,
     ) -> Result<(), Error> {
         for (id_hash, records) in records_by_hash {
-            Self::handle_read_repair(
-                &records, &rep_nodes, id_hash, query, table_type, nodes, nodes_i,
-            )?;
+            Self::handle_read_repair(&records, &rep_nodes, id_hash, query, table_type, node_info)?;
         }
         Ok(())
     }
@@ -2509,9 +2250,6 @@ impl Node {
         e: Error,
         index: usize,
     ) -> String {
-        if !query.contains("SELECT") {
-            log_query(id, query);
-        }
         if !query.contains("INSERT") {
             manage_node_unavailable(replicator_nodes, id, query, table_type, e, index)
         } else {
@@ -2519,21 +2257,19 @@ impl Node {
         }
     }
     fn match_connections(
-        decrypted_message: String,
+        connect_info: (String, &Arc<String>, NodeInfo),
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         mut stream: TcpStream,
-        id: &Arc<String>,
         accounts: &Option<Arc<Vec<Account>>>,
-        node_info: NodeInfo,
         digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        sender: &Sender<(String, String)>,
         neighbors: &Arc<Mutex<Vec<String>>>,
         node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) -> Result<(), Error> {
+        let (decrypt_data, id, node_info) = connect_info;
         let (nodes, nodes_i) = node_info;
-        if decrypted_message.starts_with("FRAME|") {
+        if decrypt_data.starts_with("FRAME|") {
             //conexion del cliente
-            match string_to_frame(&decrypted_message) {
+            match string_to_frame(&decrypt_data) {
                 Ok(frame) => {
                     let rep_nodes_c = Arc::clone(rep_nodes);
                     Self::handle_client_connection(
@@ -2556,12 +2292,10 @@ impl Node {
             Self::handle_node_connection(
                 &mut stream,
                 digest,
-                id,
-                sender,
-                &decrypted_message,
+                &decrypt_data,
                 neighbors,
                 node_connections,
-                node_info,
+                (node_info, id),
             )
         }
     }
@@ -2577,7 +2311,7 @@ impl Node {
     ) -> Result<(), Error> {
         let (nodes_count, inactive_nodes) = guard_node_count;
         let (pk_origin, pk_destiny, id) = id_info;
-        Ok(for node_id in 1..=*nodes_count {
+        for node_id in 1..=*nodes_count {
             if !inactive_nodes.contains(&node_id.to_string()) {
                 let table_types = match (pk_origin, pk_destiny) {
                     (true, false) => vec![0],   // Solo origen
@@ -2593,46 +2327,48 @@ impl Node {
                     }
                 }
             }
-        })
+        }
+        Ok(())
     }
-    fn handle_new_node(
+    pub fn handle_new_node(
         id: &String,
-        node_id: &String,
+        node_id: &str,
         neighbors: &Arc<Mutex<Vec<String>>>,
         node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) -> Result<(), Error> {
-        Ok(if *id == "1" {
-            let new_node_id = node_id.clone();
+        if *id == "1" {
+            let new_node_id = node_id;
             if let Ok(mut neighbors) = neighbors.lock() {
-                if !neighbors.contains(&new_node_id) {
-                    if let Err(e) = Self::update_config_nodes(&new_node_id) {
+                if !neighbors.contains(&new_node_id.to_owned()) {
+                    if let Err(e) = Self::update_config_nodes(new_node_id) {
                         eprintln!("Error updating config.txt: {}", e);
                     }
 
-                    neighbors.push(new_node_id.clone());
-                    Self::write_to_log("NODE_UP", &new_node_id, "New node joined the network")?;
+                    neighbors.push(new_node_id.to_owned());
+                    Self::write_to_log("NODE_UP", new_node_id, "New node joined the network")?;
 
                     if let Ok(mut connections) = node_connections.lock() {
                         connections
-                            .entry(new_node_id.clone())
+                            .entry(new_node_id.to_owned())
                             .or_insert_with(Vec::new)
                             .push("1".to_string());
 
-                        connections
-                            .get_mut("1")
-                            .map(|conns| conns.push(new_node_id));
+                        if let Some(conns) = connections.get_mut("1") {
+                            conns.push(new_node_id.to_owned());
+                        }
                     }
                 }
             }
-        })
+        };
+        Ok(())
     }
 
     fn handle_down_node(
-        node_id: &String,
+        node_id: &str,
         nodes_i: &Arc<Mutex<Vec<String>>>,
         mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>,
     ) {
-        let dead_node_id = node_id.clone();
+        let dead_node_id = node_id.to_owned();
 
         if let Ok(mut inactive) = nodes_i.lock() {
             if !inactive.contains(&dead_node_id) {
@@ -2641,6 +2377,173 @@ impl Node {
                     digest.state = false;
                 }
             }
+        }
+    }
+    fn process_monitoring_iteration(
+        gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
+        last_known_inactive: &Arc<Mutex<Vec<String>>>,
+        node_count: &Arc<Mutex<usize>>,
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        node_id: &Arc<String>,
+        accounts: &Option<Arc<Vec<Account>>>,
+    ) -> Result<(), Error> {
+        let digest_guard = gossip_digest
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
+        let total_nodes: usize = digest_guard.len();
+        let new_inactive_nodes: Vec<String> = digest_guard
+            .iter()
+            .filter(|(id, digest)| !digest.state && *id != "1")
+            .map(|(id, _)| id.clone())
+            .collect();
+        if let Ok(mut last_inactive) = last_known_inactive.lock() {
+            if let Ok(mut last_nodes_count) = node_count.lock() {
+                if *last_inactive != new_inactive_nodes || *last_nodes_count < total_nodes {
+                    update_replicators(replicator_nodes, &new_inactive_nodes, total_nodes)?;
+                    if **node_id == "1" {
+                        Self::handle_node_status_changes(
+                            &new_inactive_nodes,
+                            &last_inactive,
+                            &digest_guard,
+                        )?;
+
+                        *last_inactive = new_inactive_nodes.clone();
+                        *last_nodes_count = total_nodes;
+
+                        Self::update_node_state(
+                            node_id,
+                            new_inactive_nodes,
+                            replicator_nodes,
+                            total_nodes,
+                            accounts,
+                        )?;
+                    }
+                }
+            }
+        }
+        drop(digest_guard);
+        Ok(())
+    }
+
+    fn handle_node_status_changes(
+        new_inactive_nodes: &Vec<String>,
+        last_inactive: &MutexGuard<'_, Vec<String>>,
+        digest_guard: &MutexGuard<'_, HashMap<String, GossipDigest>>,
+    ) -> Result<(), Error> {
+        for node in new_inactive_nodes {
+            if !last_inactive.contains(node) {
+                Self::write_to_log("NODE_DOWN", node, "El nodo se cayó")?;
+                Self::notify_dead_node(node, digest_guard)?;
+            }
+        }
+        for node in &**last_inactive {
+            if !new_inactive_nodes.contains(node) {
+                Self::write_to_log("NODE_UP", node, "El nodo se levantó")?;
+            }
+        }
+        Ok(())
+    }
+
+    fn update_node_state(
+        node_id: &Arc<String>,
+        new_inactive_nodes: Vec<String>,
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        total_nodes: usize,
+        accounts: &Option<Arc<Vec<Account>>>,
+    ) -> Result<(), Error> {
+        Self::clear_node_directories(node_id, &new_inactive_nodes)?;
+        update_node_files(node_id, &new_inactive_nodes, replicator_nodes)?;
+        let temp_nodes = Arc::new(Mutex::new(total_nodes));
+        let temp_inactive = Arc::new(Mutex::new(new_inactive_nodes.clone()));
+        if let Err(e) = Self::execute_queries_from_file(
+            replicator_nodes,
+            node_id,
+            accounts,
+            &temp_nodes,
+            &temp_inactive,
+        ) {
+            println!("Error executing queries from file: {}", e);
+        };
+        Ok(())
+    }
+}
+
+fn process_sampling_iteration(
+    node_info: NodeInfo,
+    prev_inactive_clone: &Arc<Mutex<Vec<String>>>,
+    neighbors: &Arc<Mutex<Vec<String>>>,
+    id: &Arc<String>,
+    id_seed_node: usize,
+    node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+    rng: &mut rand::prelude::ThreadRng,
+) -> ControlFlow<()> {
+    let (nodes, inactive_nodes) = node_info;
+    let total_nodes = match nodes.lock() {
+        Ok(guard) => *guard,
+        Err(_) => return ControlFlow::Break(()),
+    };
+    let inactive = match inactive_nodes.lock() {
+        Ok(guard) => guard.clone(),
+        Err(_) => return ControlFlow::Break(()),
+    };
+    let mut prev_inactive_guard = match prev_inactive_clone.lock() {
+        Ok(guard) => guard,
+        Err(_) => return ControlFlow::Break(()),
+    };
+    let new_inactive: Vec<String> = inactive
+        .iter()
+        .filter(|node| !prev_inactive_guard.contains(node))
+        .cloned()
+        .collect();
+    *prev_inactive_guard = inactive.clone();
+    drop(prev_inactive_guard);
+    let replace = {
+        match neighbors.lock() {
+            Ok(n_guard) => n_guard
+                .iter()
+                .filter(|&n| *n != **id && *n != id_seed_node.to_string())
+                .cloned()
+                .collect::<Vec<String>>(),
+            Err(_) => return ControlFlow::Break(()),
+        }
+    };
+
+    handle_inactive_nodes(
+        new_inactive,
+        replace,
+        neighbors,
+        node_connections,
+        id,
+        rng,
+        (total_nodes, inactive),
+    );
+    ControlFlow::Continue(())
+}
+
+fn handle_inactive_nodes(
+    new_inactive: Vec<String>,
+    replace: Vec<String>,
+    neighbors: &Arc<Mutex<Vec<String>>>,
+    node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+    id: &Arc<String>,
+    rng: &mut rand::prelude::ThreadRng,
+    node_info: (usize, Vec<String>),
+) {
+    let (total_nodes, inactive) = node_info;
+    if !new_inactive.is_empty() {
+        let mut current_neighbors = replace.clone();
+        if !current_neighbors.is_empty() && !new_inactive.is_empty() {
+            *current_neighbors.last_mut().unwrap() = new_inactive[0].clone();
+        }
+
+        if let (Ok(n_guard), Ok(gard)) = (neighbors.lock(), node_connections.lock()) {
+            replace_neighbors(replace, current_neighbors, n_guard, gard, id);
+        }
+    } else {
+        let new_neigh = generate_rand_neighbors(rng, id, &total_nodes, &inactive);
+
+        if let (Ok(n_guard), Ok(gard)) = (neighbors.lock(), node_connections.lock()) {
+            replace_neighbors(replace, new_neigh, n_guard, gard, id);
         }
     }
 }

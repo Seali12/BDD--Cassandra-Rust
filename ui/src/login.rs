@@ -23,8 +23,6 @@ impl LoginScreen {
             permission: String::new(),
         }
     }
-
-    // Add getter for permission
     pub fn get_permission(&self) -> String {
         self.permission.clone()
     }
@@ -32,16 +30,12 @@ impl LoginScreen {
     fn validate_credentials(&mut self) -> bool {
         if let Ok(file) = File::open("../node/accounts.txt") {
             let reader = BufReader::new(file);
-
-            // Iterate through each line in the file
             for line in reader.lines().map_while(Result::ok) {
                 let creds: Vec<&str> = line.split(',').collect();
                 if creds.len() == 3 {
                     let stored_username = creds[0].to_string();
                     let stored_password = creds[1].to_string();
                     let stored_permission = creds[2].to_string();
-
-                    // Check if credentials match
                     if self.username == stored_username && self.password == stored_password {
                         self.authenticated = true;
                         self.permission = stored_permission;

@@ -281,7 +281,7 @@ fn create_tracked_flight_input_fields(ui: &mut Ui, new_flight: &mut NewFlightTra
         });
 
         ui.horizontal(|ui| {
-            ui.label("Coordinates (x:y):");
+            ui.label("Coordinates (y:x):");
             ui.text_edit_singleline(&mut new_flight.coord);
         });
     });

@@ -85,10 +85,7 @@ impl System {
         Ok(())
     }
 
-    fn read_commands(
-        &mut self,
-        //client: &Client
-    ) -> io::Result<()> {
+    fn read_commands(&mut self) -> io::Result<()> {
         while let Ok(command) = self.receive_command.try_recv() {
             match command {
                 Command::NewPlane(_plane) => self.update_ui_state(),
