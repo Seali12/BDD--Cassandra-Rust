@@ -1,0 +1,10 @@
+# .dockerignore
+target
+.git
+node_modules/
+documentacion/
+.git
+# Ignorar logs y archivos temporales
+*.log
+*.tmp
+Dockerfile

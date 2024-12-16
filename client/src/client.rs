@@ -1,9 +1,8 @@
 //! A struct representing a `Client` that manages a TCP connection with a
 //! specified node, including reading and sending commands to other nodes.
 //!
-//! //only address and port are specified
+//!
 pub const MIN_CLIENT_ARGS: usize = 3;
-// user and password are specified
 pub const MAX_CLIENT_ARGS: usize = 5;
 
 use lib::account::add_user_and_password_if_existent;
@@ -13,7 +12,7 @@ use lib::flight_updater::start_flight_updates;
 
 use lib::protocols::native_protocol::{Frame, OpCode};
 use rand::{rngs::ThreadRng, seq::SliceRandom, thread_rng};
-use std::fs::OpenOptions;
+use std::fs::{File, OpenOptions};
 use std::io::Read;
 use std::net::TcpListener;
 use std::sync::mpsc::Receiver;
@@ -28,10 +27,10 @@ use std::{
     thread::{self, JoinHandle},
     time::Duration,
 };
-
+const MAX_RETRIES: u32 = 5;
+const RETRY_DELAY_MS: u64 = 1000;
 const BUFFER_SIZE: usize = 8192;
 const BASE_PORT: u16 = 8000;
-const LOCALHOST: &str = "127.0.0.1";
 /// A struct representing a `Client` that manages a TCP connection with a
 /// specified node, including reading and sending commands to other nodes.
 /// the TCPStream is for send messages, reader is for reading messages
@@ -58,12 +57,13 @@ impl Client {
     /// # Returns
     /// Returns a `Result` with an `Arc` to the `Client` instance if the connection is successful,
     /// or an `io::Error` if the connection fails.
-    pub fn new(port: u16) -> io::Result<Arc<Self>> {
-        let address: String = format!("{}:{}", LOCALHOST, port);
+    pub fn new(port: u16, local_host: String) -> io::Result<Arc<Self>> {
+        let address: String = format!("{}:{}", local_host, port);
         let stream: TcpStream = TcpStream::connect(address)?;
         let reader: BufReader<TcpStream> = BufReader::new(stream.try_clone()?);
         let current_node: u16 = port - BASE_PORT;
-        let available_nodes: Vec<u16> = vec![1, 2, 3, 4, 5, 6, 7, 8];
+        let node_count = Self::read_node_count()?;
+        let available_nodes: Vec<u16> = (1..=node_count).collect();
 
         Ok(Arc::new(Self {
             stream: Mutex::new(stream),
@@ -76,16 +76,17 @@ impl Client {
     /// Exceute the connection to the node with the specified port
     ///  and the user and password
     ///
-    pub fn connect(port: &u16) -> io::Result<()> {
-        Self::connect_with_user_and_pass(port, None, None)
+    pub fn connect(port: &u16, local_host: String) -> io::Result<()> {
+        Self::connect_with_user_and_pass(port, None, None, local_host)
     }
     /// Exceute client run with a user and password
     pub fn connect_with_user_and_pass(
         port: &u16,
         user: Option<String>,
         pass: Option<String>,
+        local_host: String,
     ) -> io::Result<()> {
-        client_run(*port, user, pass)
+        client_run(*port, user, pass, local_host)
     }
 
     fn reconnect_node(
@@ -114,28 +115,25 @@ impl Client {
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))? =
             node;
         *reconnected = true;
-
         Ok(())
     }
 
-    fn verify_reconnection(&self, nodes: Vec<u16>, reconnected: &mut bool) -> io::Result<()> {
+    fn verify_reconnection(&self, mut nodes: Vec<u16>, reconnected: &mut bool) -> io::Result<()> {
+        let current_node_count = Self::read_node_count()?;
+
+        nodes.extend((nodes.len() as u16 + 1)..=current_node_count);
+
+        println!("Nodos disponibles: {:?}", nodes);
+
         for &node in &nodes {
             if node == 1 {
                 continue;
             }
-            let port: u16 = BASE_PORT + node;
-            let address: String = format!("{}:{}", LOCALHOST, port);
+            let port: u16 = 8080 + node;
+            let address: String = format!("{}:{}", "localhost", port);
             println!("Attempting to connect to node {} at port {}", node, port);
 
-            match TcpStream::connect_timeout(
-                &address.parse().map_err(|e| {
-                    io::Error::new(
-                        io::ErrorKind::Other,
-                        format!("Address parse error: {:?}", e),
-                    )
-                })?,
-                Duration::from_secs(5),
-            ) {
+            match TcpStream::connect(address) {
                 Ok(new_stream) => {
                     println!("Successfully connected to node {} at port {}", node, port);
                     self.reconnect_node(node, port, reconnected, new_stream)?;
@@ -150,6 +148,26 @@ impl Client {
         Ok(())
     }
 
+    fn read_node_count() -> io::Result<u16> {
+        match File::open("../node/config.txt") {
+            Ok(file) => {
+                let reader = BufReader::new(file);
+                for line in reader.lines() {
+                    let line = line?;
+                    if line.starts_with("nodes=") {
+                        if let Some(count_str) = line.strip_prefix("nodes=") {
+                            if let Ok(count) = count_str.trim().parse::<u16>() {
+                                return Ok(count);
+                            }
+                        }
+                    }
+                }
+                Ok(8)
+            }
+            Err(_) => Ok(8),
+        }
+    }
+
     fn reconnect(&self) -> io::Result<()> {
         let mut rng: ThreadRng = thread_rng();
         let mut reconnected: bool = false;
@@ -159,8 +177,7 @@ impl Client {
             nodes.shuffle(&mut rng);
             self.verify_reconnection(nodes, &mut reconnected)?;
             if !reconnected {
-                println!("No available nodes. Retrying in 2 seconds...");
-                thread::sleep(Duration::from_secs(2));
+                println!("No available nodes. Retrying...");
             }
         }
         send_startup(&self.stream)
@@ -288,25 +305,28 @@ impl Client {
 ///
 /// Once all tasks are set up, it manages the closure of these threads gracefully.
 ///
-pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> io::Result<()> {
-    if port == 8001 {
+pub fn client_run(
+    port: u16,
+    user: Option<String>,
+    password: Option<String>,
+    local_host: String,
+) -> io::Result<()> {
+    if local_host == "node1" {
         start_flight_updates()?;
     }
 
-    let client: Arc<Client> = Client::new(port)?;
-    println!("Connected to server at {}:{}", LOCALHOST, port);
+    let client: Arc<Client> = Client::new(port, local_host)?;
     send_startup(&client.stream)?;
 
     let ui_port = 8998 + (port - BASE_PORT);
     let listener = TcpListener::bind(format!("127.0.0.1:{}", ui_port))?;
-      // Escribir el ui_port en el archivo puertos.txt
-      let mut file = OpenOptions::new()
-      .create(true)
-      .write(true)
-      .truncate(true)
-      .open("puertos.txt")?;
-     writeln!(file, "{}", ui_port)?;
-     
+    let mut file = OpenOptions::new()
+        .create(true)
+        .write(true)
+        .truncate(true)
+        .open("puertos.txt")?;
+    writeln!(file, "{}", ui_port)?;
+
     let (tx_auth, rx_auth) = channel::<bool>();
     let (tx_require_auth, rx_require_auth) = channel::<bool>();
     let (result_tx, result_rx) = channel();
@@ -325,8 +345,6 @@ pub fn client_run(port: u16, user: Option<String>, password: Option<String>) -> 
     Ok(())
 }
 
-const MAX_RETRIES: u32 = 5;
-const RETRY_DELAY_MS: u64 = 1000;
 fn connect_with_retry(address: &str) -> io::Result<TcpStream> {
     let mut attempts = 0;
     loop {
@@ -360,7 +378,6 @@ fn send_rows_to_ui(result_rx: Receiver<String>) -> JoinHandle<io::Result<()>> {
             match result_rx.recv() {
                 Ok(fila_leida) => {
                     if !fila_leida.is_empty() {
-                        // Agregamos el delimitador | después de la fila leída
                         let fila_con_delimitador = fila_leida.to_string();
                         let records: Vec<&str> = fila_con_delimitador.split('\n').collect();
                         for record in records {
@@ -413,7 +430,7 @@ fn handle_close_connection(
             println!("Error en thread de {name}: {e}");
         }
     }
-    println!("Conexión cerrada correctamente");
+    println!("Conexion cerrada correctamente");
     Ok(())
 }
 
@@ -506,7 +523,6 @@ fn process_encrypted_stream(
         Ok(n) if n > 0 => {
             let encrypted_data = &buffer[..n];
             let query = decrypt_message(encrypted_data);
-
             if query.to_lowercase() == "x" {
                 return Ok(());
             }
@@ -545,7 +561,7 @@ fn send_user_and_pass_for_auth(
 
     let frame: Frame = Frame::new(OpCode::AuthResponse, body);
     let frame_str = frame_to_string(&frame);
-    let encrypted_frame = encrypt_message(&frame_str); // Encriptar el string
+    let encrypted_frame = encrypt_message(&frame_str);
     stream.write_all(&encrypted_frame)?;
     stream.flush()?;
     println!("Sent AUTH RESPONSE");
@@ -639,7 +655,6 @@ fn read_input(stdin_reader: &mut io::StdinLock) -> io::Result<String> {
     }
     Ok(input.trim().to_string())
 }
-/// Envia el startup arbitrariamente cuando se inicia una conexion
 fn send_startup(stream: &Mutex<TcpStream>) -> io::Result<()> {
     let mut body: Vec<u8> = Vec::new();
     body.extend_from_slice(&(1u16).to_be_bytes());
@@ -651,9 +666,7 @@ fn send_startup(stream: &Mutex<TcpStream>) -> io::Result<()> {
     body.extend_from_slice(&(value.len() as u16).to_be_bytes());
     body.extend_from_slice(value.as_bytes());
     let frame: Frame = Frame::new(OpCode::Startup, body);
-    // Convertir Frame a string
     let frame_str = frame_to_string(&frame);
-    // Encriptar el string
     let encrypted_frame = encrypt_message(&frame_str);
 
     let mut stream_guard: MutexGuard<'_, TcpStream> = stream
@@ -675,8 +688,8 @@ fn send_query(
     let mut body: Vec<u8> = Vec::new();
     body.extend_from_slice(&(query.len() as i32).to_be_bytes());
     body.extend_from_slice(query.as_bytes());
-    body.extend_from_slice(&(0x0001u16).to_be_bytes()); // Consistencia uno
-    body.push(0); // Flags
+    body.extend_from_slice(&(0x0001u16).to_be_bytes());
+    body.push(0);
 
     add_user_and_password_if_existent(user, &mut body, password);
     let frame: Frame = Frame::new(OpCode::Query, body);
@@ -747,7 +760,7 @@ fn handle_result(body: &[u8]) -> io::Result<String> {
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Slice error: {:?}", e)))?,
     );
     match kind {
-        1 => println!("Resultado vacío"),
+        1 => println!("Resultado vacio"),
         2 => row_result = parse_rows_result(&body[4..])?,
         3 => println!("Set keyspace: {}", String::from_utf8_lossy(&body[4..])),
         4 => println!("Prepared"),
@@ -762,7 +775,6 @@ fn parse_rows_result(body: &[u8]) -> io::Result<String> {
     let mut offset = 4;
     offset += 4;
     let (columns_count, column_specs) = parse_columns(body, &mut offset)?;
-    // Sumamos 4 mas al offset antes para compensar por que ahora parse_string lo aumenta una vez
     offset += 4;
     let (rows_count, row_result) = parse_rows(body, offset, column_specs)?;
     println!(

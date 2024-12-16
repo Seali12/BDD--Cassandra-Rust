@@ -101,7 +101,6 @@ pub struct Aplication {
     n_air: String,
     permission: String,
     port_client: String,
-
 }
 impl Aplication {
     /// Create a new Aplication, load the the image ui, listen to the client
@@ -110,10 +109,9 @@ impl Aplication {
         egui_extras::install_image_loaders(&context);
         let state = Arc::new(Mutex::new(State::new_airports_origin()));
 
-
         let port = match read_first_line_from_file("../client/puertos.txt") {
             Ok(port) => {
-                println!("Segundo puerto leído: {}", port);
+                println!("Segundo puerto leido: {}", port);
                 port
             }
             Err(e) => {
@@ -127,9 +125,8 @@ impl Aplication {
         if let Err(e) = start_listening_client(state_clone) {
             eprintln!("Error starting server: {}", e);
         }
-
-        // Usar port_client.lock() para obtener el valor actual
-        if let Err(e) = read_airports_ask_for_planes("2024-10-28".to_string(), port_client.clone()) {
+        if let Err(e) = read_airports_ask_for_planes("2024-10-28".to_string(), port_client.clone())
+        {
             eprintln!("Error loading initial planes: {}", e);
         }
 
@@ -156,7 +153,6 @@ impl Aplication {
             n_air: "".to_string(),
             permission,
             port_client,
-
         }
     }
 }
@@ -171,7 +167,6 @@ fn read_first_line_from_file(file_path: &str) -> io::Result<String> {
         Err(io::Error::new(io::ErrorKind::Other, "First line not found"))
     }
 }
-
 
 fn ask_posistion_plane(port_client: String) -> io::Result<JoinHandle<()>> {
     Ok(thread::spawn(move || {
@@ -195,7 +190,7 @@ fn list(ui: &mut Ui, app: &mut Aplication) {
         .anchor(egui::Align2::CENTER_BOTTOM, [-10., -10.])
         .show(ui.ctx(), |ui| {
             render_buttons(ui, app);
-            handle_new_flight(ui,app);
+            handle_new_flight(ui, app);
             handle_new_flight_tracked(ui, app);
             handle_popup_status(ui, app);
             buttons::insert_date(ui, &mut app.open_popup_date, &mut app.air_date);
@@ -283,7 +278,6 @@ fn send_flight_query(flight: NewFlight, port_client: String) {
         flight.flight_number, flight.status, flight.origin, flight.destiny, flight.date
     );
     if let Ok(mut stream) = TcpStream::connect(port_client) {
-
         let _ = stream
             .write_all(&encrypt_message(query.as_str()))
             .and_then(|_| stream.flush());
@@ -341,7 +335,7 @@ fn handle_popup_status(ui: &mut Ui, app: &mut Aplication) {
             let _ = app.state.lock().map(|mut state| {
                 state.update_plane_status(app.p_name.as_str(), app.new_st.as_str());
             });
-            update_status(result,app.port_client.clone());
+            update_status(result, app.port_client.clone());
             reset_popup_state(app);
         }
     }
@@ -354,7 +348,7 @@ fn reset_popup_state(app: &mut Aplication) {
     app.air_date = "2024-10-28".to_string();
 }
 
-fn send_tracked_flight_query(flight: NewFlightTracked, port_client:String) {
+fn send_tracked_flight_query(flight: NewFlightTracked, port_client: String) {
     let query = format!(
         "INSERT INTO seguimientoVuelos (flight_number, fuel, speed, coordenates, origin, destiny, date) \
          VALUES ('{}', {}, {}, '{}', '{}', '{}','{}');",
@@ -362,16 +356,14 @@ fn send_tracked_flight_query(flight: NewFlightTracked, port_client:String) {
     );
 
     if let Ok(mut stream) = TcpStream::connect(port_client) {
-
         let _ = stream
             .write_all(&encrypt_message(query.as_str()))
             .and_then(|_| stream.flush());
     }
 }
 
-fn update_status(query: String, port_client:String) {
+fn update_status(query: String, port_client: String) {
     if let Ok(mut stream) = TcpStream::connect(port_client) {
-
         let encrypted_query = encrypt_message(query.as_str());
 
         if let Err(e) = stream.write_all(&encrypted_query) {
@@ -470,8 +462,9 @@ fn show_airports_list(ui: &mut Ui, airports: &[Airport], application: &mut Aplic
                             "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '{}';",
                             airport.name, application.air_date
                         );
-                        if let Ok(mut stream) = TcpStream::connect(application.port_client.clone()) {
-
+                        println!("query enviada {}", query);
+                        if let Ok(mut stream) = TcpStream::connect(application.port_client.clone())
+                        {
                             let encrypted_query = encrypt_message(query.as_str());
                             if let Err(e) = stream.write_all(&encrypted_query) {
                                 eprintln!("Error sending query: {}", e);
@@ -522,8 +515,8 @@ fn show_airports_destiny_list(ui: &mut Ui, airports: &[Airport], application: &m
                             "SELECT * FROM estadoVuelos WHERE destiny = '{}' AND date = '{}';",
                             airport.name, application.air_date
                         );
-                        if let Ok(mut stream) = TcpStream::connect(application.port_client.clone()) {
-
+                        if let Ok(mut stream) = TcpStream::connect(application.port_client.clone())
+                        {
                             let encrypted_query = encrypt_message(query.as_str());
                             if let Err(e) = stream.write_all(&encrypted_query) {
                                 eprintln!("Error sending query: {}", e);
@@ -540,7 +533,6 @@ fn show_airports_destiny_list(ui: &mut Ui, airports: &[Airport], application: &m
 }
 
 fn split_merged_records(message: &str) -> Vec<String> {
-    //  dividir por saltos de linea para separar registros
     message
         .lines()
         .filter(|line| !line.trim().is_empty())
@@ -580,7 +572,6 @@ fn handle_client_connection(mut stream: TcpStream, state: Arc<Mutex<State>>, poo
             Ok(n) => {
                 let encrypted_data = &buffer[..n];
                 let decrypted_message = decrypt_message(encrypted_data);
-
                 if !decrypted_message.is_empty() {
                     let records = split_merged_records(&decrypted_message);
 
@@ -636,8 +627,7 @@ fn parse_response_and_add_plane(parts: Vec<&str>, state: &Arc<Mutex<State>>) {
         state.info_plane(parts);
     }
 }
-fn read_airports_ask_for_planes(airport_date: String, port_client:String) -> io::Result<()> {
-
+fn read_airports_ask_for_planes(airport_date: String, port_client: String) -> io::Result<()> {
     let file = File::open("src/logic/airports_news/airportOrigin.txt")?;
     let reader = BufReader::new(file);
     let pool = ThreadPool::new(4);
@@ -652,9 +642,7 @@ fn read_airports_ask_for_planes(airport_date: String, port_client:String) -> io:
                 "SELECT * FROM estadoVuelos WHERE origin = '{}' AND date = '{}';",
                 parts[0], date
             );
-
             if let Ok(mut stream) = TcpStream::connect(port_client_clone) {
-
                 let encrypted_query = encrypt_message(query.as_str());
                 if let Err(e) = stream.write_all(&encrypted_query) {
                     eprintln!("Error sending query: {}", e);
@@ -729,8 +717,6 @@ fn show_map(ui: &mut Ui, aplication: &mut Aplication, state_guard: &State) {
             &state_guard.airports_destiny,
         ))
         .with_plugin(&mut aplication.clicks);
-
-    // Draw the map widget.
     ui.add(final_map);
 }
 
@@ -743,8 +729,6 @@ fn show_utility_windows(ui: &mut Ui, aplication: &mut Aplication) {
 
 fn show_list(ui: &mut Ui, aplication: &mut Aplication, state_guard: &State) {
     list(ui, aplication);
-
-    // Usar los métodos del state mientras tenemos el lock
     match aplication.list {
         List::Airports => list_airports(ui, &state_guard.airports(), aplication),
         List::AirportsDestiny => {

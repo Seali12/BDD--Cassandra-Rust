@@ -1,17 +1,16 @@
 //! Module for managing replication of querys between nodes and replicators
 use crate::{
     crypto::{decrypt_message, encrypt_message},
-    utils_node::execute_node_query,
+    utils_node::{execute_node_query, NodeInfo},
 };
-use std::fs::read_to_string;
 use std::{
     collections::HashMap,
-    fs::OpenOptions,
     io::{self, Error, Read, Write},
     net::TcpStream,
 };
+
 const BASE_PORT: usize = 8000;
-static BASE_IP_ADDRESS: &str = "127.0.0.1";
+static BASE_IP_ADDRESS: &str = "node";
 
 /// Handles a replicate query message, extracts and executes the query.
 /// This function processes a replicate query received from a node, reconstructs the query string,
@@ -22,18 +21,24 @@ pub fn handle_replicate(
     id: &String,
     stream: &mut TcpStream,
     table_type: i32,
+    node_info: NodeInfo,
 ) -> io::Result<()> {
     if parts.len() >= 4 {
-        let mut query: String = parts[3..].join(",");
-
+        let mut query: String = parts[3..].join("/");
         query.pop();
         query.pop();
-
-        execute_node_query(&query, node_id, id, stream, "REPLICATE", table_type)?;
+        execute_node_query(
+            &query,
+            node_id,
+            id,
+            stream,
+            "REPLICATE",
+            table_type,
+            node_info,
+        )?;
     } else {
         eprintln!("Invalid REPLICATE message format");
     }
-
     Ok(())
 }
 
@@ -50,27 +55,16 @@ pub fn replicate_query(
     for (node_id, replicators_id) in replicator_nodes {
         if node_id == id {
             for replicator in replicators_id {
-                let address: String = format!(
-                    "{}:{}",
-                    BASE_IP_ADDRESS,
-                    BASE_PORT + replicator.parse::<usize>().unwrap_or(0)
-                );
+                let direction_node = BASE_IP_ADDRESS.to_owned() + replicator.to_string().as_str();
+                let address: String = format!("{}:{}", direction_node, BASE_PORT);
                 match TcpStream::connect(address) {
                     Ok(mut stream) => {
                         let message: String =
-                            format!("{},{},REPLICATE,{},{}", id, 0, query, table_type);
+                            format!("{}/{}/REPLICATE/{}/{}", id, 0, query, table_type);
                         let encrypted_data: Vec<u8> = encrypt_message(&message);
-
                         stream.write_all(&encrypted_data)?;
                     }
                     Err(e) => {
-                        if !query.contains("SELECT") {
-                            log_query_with_rep_to_file(
-                                id.parse::<usize>().unwrap_or(0),
-                                query,
-                                replicator.parse::<usize>().unwrap_or(0),
-                            );
-                        }
                         println!("Failed to connect to replicator Node {}: {}", replicator, e);
                     }
                 }
@@ -91,15 +85,12 @@ fn send_to_replicators(
     for (node_id, replicators) in replicator_nodes {
         if *node_id == id.to_string() {
             for replicator in replicators {
-                let address: String = format!(
-                    "{}:{}",
-                    BASE_IP_ADDRESS,
-                    BASE_PORT + replicator.parse::<usize>().unwrap_or(0)
-                );
+                let direction_node = BASE_IP_ADDRESS.to_owned() + replicator.to_string().as_str();
+                let address: String = format!("{}:{}", direction_node, BASE_PORT);
                 match TcpStream::connect(address) {
                     Ok(mut stream) => {
                         let message: String =
-                            format!("{},{},QUERY,{},{}", id, 0, query, table_type);
+                            format!("{}/{}/QUERY/{}/{}", id, 0, query, table_type);
                         let encrypted_data: Vec<u8> = encrypt_message(&message);
 
                         if let Err(e) = stream.write_all(&encrypted_data) {
@@ -123,58 +114,23 @@ fn send_to_replicators(
     None
 }
 
-fn log_query_with_rep_to_file(id: usize, query: &str, rep_id: usize) {
-    let log_message = format!("{}|{}|{}\n", id, query, rep_id);
-    if let Ok(contents) = read_to_string("log.txt") {
-        if contents.contains(&log_message) {
-            return; // La línea ya existe, no hacemos nada
-        }
-    }
-    if let Err(e) = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("log.txt")
-        .and_then(|mut file| file.write_all(log_message.as_bytes()))
-    {
-        eprintln!("Failed to write to log file: {}", e);
-    }
-}
-
 /// This function recive and id and a query
 /// then write them in a file.
 /// This is what the node read to be repaired
-pub fn log_query_to_file(id: usize, query: &str) {
-    let log_message = format!("{}|{}\n", id, query);
-    if let Ok(contents) = read_to_string("log.txt") {
-        if contents.contains(&log_message) {
-            return; // La línea ya existe, no hacemos nada
-        }
-    }
-    if let Err(e) = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("log.txt")
-        .and_then(|mut file| file.write_all(log_message.as_bytes()))
-    {
-        eprintln!("Failed to write to log file: {}", e);
-    }
-}
-
 fn read_replicator_response(
     mut stream: TcpStream,
     replicator: &String,
 ) -> Option<([u8; 1024], usize)> {
     let mut buffer: [u8; 1024] = [0; 1024];
-
     let size: usize = match stream.read(&mut buffer) {
         Ok(size) if size > 0 => size,
         Ok(_) => {
             eprintln!("Connection closed by Node {}", replicator);
-            return None; //siguiente iteración si no se leyó nada
+            return None;
         }
         Err(e) => {
             eprintln!("Failed to read response from Node {}: {}", replicator, e);
-            return None; //siguiente iteración en caso de error
+            return None;
         }
     };
 
@@ -192,15 +148,11 @@ pub fn send_to_replicator(
 ) -> Option<[u8; 1024]> {
     if let Some(replicators) = replicator_nodes.get(&node_id.to_string()) {
         if replicators.contains(&replicator_id.to_string()) {
-            // Formamos la dirección para el replicador específico
-            let address: String = format!(
-                "{}:{}",
-                BASE_IP_ADDRESS,
-                BASE_PORT + replicator_id.parse::<usize>().unwrap_or(0)
-            );
+            let direction_node = BASE_IP_ADDRESS.to_owned() + replicator_id.to_string().as_str();
+            let address: String = format!("{}:{}", direction_node, BASE_PORT);
 
             if let Ok(mut stream) = TcpStream::connect(address) {
-                let message: String = format!("{},{},QUERY,{},{}", node_id, 0, query, table_type);
+                let message: String = format!("{}/{}/QUERY/{}/{}", node_id, 0, query, table_type);
 
                 if let Err(e) = stream.write_all(message.as_bytes()) {
                     eprintln!("Failed to send query to Node {}: {}", replicator_id, e);
@@ -252,7 +204,7 @@ pub fn manage_node_unavailable(
             id, e
         );
         format!(
-            "{},0,QUERY_ERROR,Failed to connect to node and replicators",
+            "{}/0/QUERY_ERROR/Failed to connect to node and replicators",
             id
         )
     }

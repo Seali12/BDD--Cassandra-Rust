@@ -6,6 +6,7 @@
 
 use crate::cql::errors::{ErrorCql, GenericResult};
 use crate::utils_node::initialize_replicators;
+use ::std::sync::{Arc, Mutex};
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs::{self, File};
@@ -245,13 +246,18 @@ fn parse_keys(
 /// If the table already exists, an error is returned. Otherwise, it creates metadata, paths for
 /// replicators, and initializes table files for each node in a distributed system.
 ///
-pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
+pub fn execute_create_table(
+    create: CreateTableCql,
+    nodes: &Arc<Mutex<usize>>,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
+) -> GenericResult<()> {
     if table_exists(&create.table_name) {
         return Err(Box::new(ErrorCql::ExistingTable) as Box<dyn std::error::Error + Send + Sync>);
     }
     let metadata_dir = Path::new("tablas").join("metadata"); // crear directorio metadata si no existe
     fs::create_dir_all(&metadata_dir)?;
-    let metadata_path = metadata_dir.join(format!("{}.meta", create.table_name)); // archivo metadata para esta tabla
+    let metadata_path: std::path::PathBuf =
+        metadata_dir.join(format!("{}.meta", create.table_name)); // archivo metadata para esta tabla
     let mut metadata_file = File::create(metadata_path)?;
     writeln!(
         metadata_file,
@@ -264,37 +270,46 @@ pub fn execute_create_table(create: CreateTableCql) -> GenericResult<()> {
         create.clustering_keys.join(",")
     )?;
 
-    let replicators = initialize_replicators();
-    add_id_to_new_table(replicators, create)?;
+    let replicators = initialize_replicators(nodes, nodes_i);
+    add_id_to_new_table(replicators, create, nodes, nodes_i)?;
     Ok(())
 }
 
 fn add_id_to_new_table(
     replicators: HashMap<String, Vec<String>>,
     create: CreateTableCql,
+    nodes: &Arc<Mutex<usize>>,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
-    for node_num in 1..=8 {
-        let node_id = node_num.to_string();
-        let replicator_ids = replicators.get(&node_id).ok_or(ErrorCql::Error)?;
-        let base_path = Path::new("tablas").join(format!("nodo{}", node_id));
-        fs::create_dir_all(&base_path)?;
-        // crear las tres tablas en el mismo directorio
-        let table_ids = std::iter::once(node_id.clone()).chain(replicator_ids.iter().cloned());
+    let nodes_count = nodes.lock().expect("Failed to lock nodes count");
+    let nodes_inactive = nodes_i.lock().expect("Failed to lock inactive nodes count");
 
-        for table_id in table_ids {
-            let table_name = format!("{}{}.csv", create.table_name, table_id);
-            let full_path = base_path.join(&table_name);
+    for node_num in 1..=*nodes_count {
+        if !nodes_inactive.contains(&node_num.to_string()) {
+            let node_id = node_num.to_string();
+            println!("REPLICATORS PARA CREATE TABLE: {:?}", replicators);
+            println!("ID QUE BUSCA EN REP: {:?}", node_id);
+            let replicator_ids = replicators.get(&node_id).ok_or(ErrorCql::Error)?;
+            let base_path = Path::new("tablas").join(format!("nodo{}", node_id));
+            fs::create_dir_all(&base_path)?;
+            // crear las tres tablas en el mismo directorio
+            let table_ids = std::iter::once(node_id.clone()).chain(replicator_ids.iter().cloned());
 
-            // se escriben los headers
-            let mut file = File::create(&full_path)?;
-            let mut headers: Vec<String> =
-                create.columns.iter().map(|col| col.name.clone()).collect();
+            for table_id in table_ids {
+                let table_name = format!("{}{}.csv", create.table_name, table_id);
+                let full_path = base_path.join(&table_name);
 
-            if !headers.contains(&"last_updated".to_string()) {
-                headers.push("last_updated".to_string());
+                // se escriben los headers
+                let mut file = File::create(&full_path)?;
+                let mut headers: Vec<String> =
+                    create.columns.iter().map(|col| col.name.clone()).collect();
+
+                if !headers.contains(&"last_updated".to_string()) {
+                    headers.push("last_updated".to_string());
+                }
+
+                writeln!(file, "{}", headers.join(","))?;
             }
-
-            writeln!(file, "{}", headers.join(","))?;
         }
     }
     Ok(())

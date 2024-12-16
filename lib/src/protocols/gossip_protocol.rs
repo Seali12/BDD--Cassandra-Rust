@@ -15,7 +15,7 @@ use std::{
 };
 
 const BASE_PORT: usize = 8000;
-static BASE_IP_ADDRESS: &str = "127.0.0.1";
+static BASE_IP_ADDRESS: &str = "node";
 
 /// Represents basic information about a remote node, including its id,
 ///  endpoint address, generation, version, last update time, and additional information.
@@ -130,7 +130,7 @@ pub fn handle_ack_message(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     message: &str,
 ) -> io::Result<()> {
-    let parts: Vec<&str> = message.split(',').collect();
+    let parts: Vec<&str> = message.split('/').collect();
 
     if parts.len() >= 4 && parts[2] == "ACK" {
         let mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> = gossip_digest
@@ -167,20 +167,18 @@ fn send_ack2(
     gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>,
     node_id: &str,
 ) {
-    ack2_gossip.pop(); // elimino '|'
+    ack2_gossip.pop();
 
     let message: String = format!(
-        "{},{},ACK2,{}",
+        "{}{}/ACK2/{}",
         id, gossip_digest_guard[id].heartbeat_state.version, ack2_gossip
     );
 
     let encrypted_data: Vec<u8> = encrypt_message(&message);
+    let direcion_node = BASE_IP_ADDRESS.to_owned() + node_id;
+    let address: String = format!("{}:{}", direcion_node, BASE_PORT);
 
-    if let Ok(mut stream) = TcpStream::connect(format!(
-        "{}:{}",
-        BASE_IP_ADDRESS,
-        BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-    )) {
+    if let Ok(mut stream) = TcpStream::connect(address) {
         if stream.write_all(&encrypted_data).is_err() {
             println!("Fallo al enviar ACK2 al nodo {}", node_id);
         }
@@ -248,26 +246,19 @@ fn send_syn_to_node(
     node_id: &str,
     serialized_gossip: &str,
 ) -> io::Result<()> {
-    let mut stream: TcpStream = TcpStream::connect_timeout(
-        &format!(
-            "{}:{}",
-            BASE_IP_ADDRESS,
-            BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-        )
-        .parse()
-        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Error parsing: {:?}", e)))?,
-        Duration::from_secs(5),
-    )?;
+    let direcion_node = BASE_IP_ADDRESS.to_owned() + node_id;
+    let address: String = format!("{}:{}", direcion_node, BASE_PORT);
+
+    let mut stream = TcpStream::connect(address)?;
     let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
         gossip_digest
             .lock()
             .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
 
     let message: String = format!(
-        "{},{},SYN,{}",
+        "{}/{}/SYN/{}",
         id, gossip_digest_guard[id].heartbeat_state.version, serialized_gossip
     );
-
     drop(gossip_digest_guard);
     let encrypted_message: Vec<u8> = encrypt_message(&message);
     stream.write_all(&encrypted_message)?;
@@ -282,6 +273,7 @@ pub fn send_syn_to_random_nodes(
     gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     id: &str,
     neighbors: &Arc<Mutex<Vec<String>>>,
+    replication_factor: &usize,
 ) -> io::Result<()> {
     let gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>> =
         gossip_digest
@@ -295,7 +287,7 @@ pub fn send_syn_to_random_nodes(
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
         .clone();
     drop(gossip_digest_guard);
-    let selected_nodes: Vec<String> = choose_nodes(neighbors, id);
+    let selected_nodes: Vec<String> = choose_nodes(neighbors, id, replication_factor);
     for node_id in selected_nodes {
         let _ = send_syn_to_node(gossip_digest, id, &node_id, &serialized_gossip);
     }
@@ -303,7 +295,7 @@ pub fn send_syn_to_random_nodes(
     Ok(())
 }
 
-fn choose_nodes(neighbors: Vec<String>, id: &str) -> Vec<String> {
+fn choose_nodes(neighbors: Vec<String>, id: &str, replication_factor: &usize) -> Vec<String> {
     let available_neighbors: Vec<String> = neighbors
         .into_iter()
         .filter(|node_id| node_id != id)
@@ -311,13 +303,15 @@ fn choose_nodes(neighbors: Vec<String>, id: &str) -> Vec<String> {
     let mut rng: ThreadRng = thread_rng();
 
     let selected_nodes: Vec<String> = available_neighbors
-        .choose_multiple(&mut rng, 3.min(available_neighbors.len()))
+        .choose_multiple(
+            &mut rng,
+            *replication_factor.min(&available_neighbors.len()),
+        )
         .cloned()
         .collect();
 
     selected_nodes
 }
-
 /// Handles a SYN gossip message received from another node.
 /// This function processes the received gossip message,
 /// updates the gossip digest with the information, and responds with an ACK message
@@ -331,7 +325,7 @@ pub fn handle_syn(
     let outdated_nodes: Vec<String> = process_gossip(gossip_digest_guard, parts[3], false);
     let ack_gossip: String = serialize_gossip_digest(gossip_digest_guard);
     let response: String = format!(
-        "{},{},ACK,{}",
+        "{}/{}/ACK/{}",
         id, gossip_digest_guard[id].heartbeat_state.version, ack_gossip
     );
 
@@ -377,8 +371,6 @@ mod tests {
     ) -> Arc<Mutex<HashMap<String, GossipDigest>>> {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::new(Mutex::new(HashMap::new()));
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         {
             let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();
@@ -398,16 +390,12 @@ mod tests {
     ) -> (Arc<Mutex<HashMap<String, GossipDigest>>>, GossipDigest) {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::new(Mutex::new(HashMap::new()));
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         {
             let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();
 
             gossip_map.insert("1".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         }
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         let initial_digest: GossipDigest = {
             let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();
@@ -428,8 +416,6 @@ mod tests {
     ) -> Arc<Mutex<HashMap<String, GossipDigest>>> {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             Arc::new(Mutex::new(HashMap::new()));
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         {
             let mut gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();
@@ -439,12 +425,10 @@ mod tests {
             gossip_map.insert("3".to_string(), GossipDigest::new("127.0.0.1".to_string()));
             gossip_map.insert("4".to_string(), GossipDigest::new("127.0.0.1".to_string()));
         }
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         let neighbors: Arc<Mutex<Vec<String>>> = { Arc::new(Mutex::new(neighbors)) };
 
         let result: Result<(), io::Error> =
-            send_syn_to_random_nodes(&gossip_digest, "1", &neighbors);
+            send_syn_to_random_nodes(&gossip_digest, "1", &neighbors, &3);
 
         assert!(result.is_ok());
 
@@ -455,8 +439,6 @@ mod tests {
     fn assert_node_handles_ack_message_and_does_not_update_gossip_digest_information() {
         let gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>> =
             assert_correct_handle_ack_message("1,30,ACK,1:192.168.1.1:Old Info:0:0:10");
-
-        // pongo en un bloque de codigo para no bloquear la ejecución del test
         {
             let gossip_map: MutexGuard<'_, HashMap<String, GossipDigest>> =
                 gossip_digest.lock().unwrap();

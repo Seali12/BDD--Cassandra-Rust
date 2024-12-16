@@ -89,7 +89,6 @@ impl State {
         status_plane: &str,
         plane_date: &str,
     ) -> Result<(), String> {
-        // se genra una sola vez
         let longitude = rand::random::<f64>() * 180.0 - 90.0;
         let latitude = rand::random::<f64>() * 360.0 - 180.0;
         let new_plane = vec![
@@ -162,11 +161,11 @@ impl State {
             .airports
             .iter()
             .position(|a| a.name == airport_name)
-            .ok_or_else(|| format!("No se encontró el aeropuerto: {}", airport_name))?;
+            .ok_or_else(|| format!("No se encontro el aeropuerto: {}", airport_name))?;
         let airport = &mut self.airports[airport_index];
         if airport.planes.iter().any(|p| p.name == plane_name) {
             return Err(format!(
-                "El avión {} ya existe en el aeropuerto {}",
+                "El avion {} ya existe en el aeropuerto {}",
                 plane_name, airport_name
             ));
         }
@@ -193,11 +192,11 @@ impl State {
             .airports_destiny
             .iter()
             .position(|a| a.name == airport_name_destiny)
-            .ok_or_else(|| format!("No se encontró el aeropuerto: {}", airport_name_destiny))?;
+            .ok_or_else(|| format!("No se encontro el aeropuerto: {}", airport_name_destiny))?;
         let airport = &mut self.airports_destiny[airport_index];
         if airport.planes.iter().any(|p| p.name == plane_name) {
             return Err(format!(
-                "El avión {} ya existe en el aeropuerto {}",
+                "El avion {} ya existe en el aeropuerto {}",
                 plane_name, airport_name_destiny
             ));
         }
@@ -219,12 +218,12 @@ impl State {
         let coordenates: Vec<&str> = parts[3].split(':').collect();
         let latitude = coordenates[0].trim().parse::<f64>().unwrap_or_else(|_| {
             eprintln!("Error: no se pudo parsear el valor a f64");
-            0.0 // Valor por defecto o maneja el error como prefieras
+            0.0
         });
 
         let longitude = coordenates[1].trim().parse::<f64>().unwrap_or_else(|_| {
             eprintln!("Error: no se pudo parsear el valor a f64");
-            0.0 // Valor por defecto o maneja el error como prefieras
+            0.0
         });
         let airport_origin = parts[4];
         let airport_destiny = parts[5];
@@ -287,6 +286,7 @@ impl State {
         }
     }
 
+    /// Updates status for origin airports, destiny airports and planes
     pub fn update_plane_status(&mut self, plane_number: &str, status: &str) {
         Self::update_status_in_airports(&mut self.airports, plane_number, status);
         Self::update_status_in_airports(&mut self.airports_destiny, plane_number, status);

@@ -5,7 +5,9 @@
 use lib::account::Account;
 use lib::configuration::Configuration;
 use lib::consistency::{get_consistency_level, ConsistencyLevel};
+use lib::dinamic_cluster::{clear_node_directories, update_config_nodes};
 use lib::hash::hashing;
+use lib::log::{handle_node_status_changes, write_to_log};
 use lib::permissions::Permissions;
 use lib::protocols::native_protocol::{handle_authentication, verify_autentication};
 use lib::protocols::{
@@ -14,6 +16,7 @@ use lib::protocols::{
     native_protocol::{handle_error, process_query_result, Frame, OpCode},
 };
 use lib::record::{parse_records, Record};
+use lib::utils_node::{handle_down_node, handle_new_node};
 use lib::{
     cql::errors::ErrorCql,
     cql::execute::execute_query,
@@ -27,20 +30,20 @@ use lib::{
 };
 use lib::{
     crypto::{decrypt_message, encrypt_message, send_encrypted_data, string_to_frame},
-    replicate_tools::{
-        handle_replicate, log_query_to_file, manage_node_unavailable, replicate_query,
-    },
+    dinamic_cluster::{notify_seed_node, update_node_files, update_replicators},
+    replicate_tools::{handle_replicate, manage_node_unavailable, replicate_query},
     utils_node::{
         check_if_flight_exist, check_value_to_hash, choose_table_type, clear_files,
-        delete_rows_from_file, execute_node_query_recovery, execute_pk_query,
-        extract_value_from_query, find_latest_records_by_flight, generate_rand_neighbors,
-        get_replicator_ids, group_records_by_hash, handle_query, handle_query_locally,
+        create_node_csv_files, create_node_directories, execute_pk_query, extract_value_from_query,
+        find_latest_records_by_flight, get_replicator_ids, group_records_by_hash, handle_query,
         initialize_replicators, initilize_node_information, is_pk_destiny_or_origin,
-        parse_client_query, read_line, replace_neighbors, values_to_hash, write_files_for_insert,
+        parse_client_query, process_sampling_iteration, query_locally, values_to_hash,
+        write_files_for_insert,
     },
 };
 use rand::Rng;
 
+use std::fs::OpenOptions;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::{
@@ -49,19 +52,17 @@ use std::{
     fs::File,
     io::{self, BufRead, BufReader, Error, ErrorKind::InvalidData, Read, Write},
     net::{TcpListener, TcpStream},
-    sync::{
-        mpsc::{channel, Sender},
-        Arc, Mutex, MutexGuard,
-    },
+    sync::{Arc, Mutex, MutexGuard},
     thread,
     time::{Duration, Instant},
 };
+type NodeInfo<'a> = (&'a Arc<Mutex<usize>>, &'a Arc<Mutex<Vec<String>>>);
 type GossipMap = HashMap<String, GossipDigest>;
 type GossipGuard<'a> = MutexGuard<'a, GossipMap>;
 type GossipArc = Arc<Mutex<GossipMap>>;
 
 const BASE_PORT: usize = 8000;
-static BASE_IP_ADDRESS: &str = "127.0.0.1";
+static BASE_IP_ADDRESS: &str = "node";
 
 /// Node structure for a single element in the cluster.
 /// id identifies the node uniquely. listener contains the ip address of
@@ -73,7 +74,6 @@ static BASE_IP_ADDRESS: &str = "127.0.0.1";
 pub struct Node {
     pub id: Arc<String>,
     pub listener: Arc<TcpListener>,
-    message_sender: Sender<(String, String)>,
     gossip_digest: Arc<Mutex<HashMap<String, GossipDigest>>>,
     is_seed_node: bool,
     neighbors: Arc<Mutex<Vec<String>>>,
@@ -81,6 +81,8 @@ pub struct Node {
     replicator_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
     pub configuration: Configuration,
     pub accounts: Option<Arc<Vec<Account>>>,
+    nodes: Arc<Mutex<usize>>,
+    inactive_nodes: Arc<Mutex<Vec<String>>>,
 }
 
 impl Node {
@@ -95,80 +97,137 @@ impl Node {
         if id.parse::<usize>().is_err() {
             return Err(Error::new(InvalidData, "Node id is not valid"));
         }
-
         let (listener, node_information_for_gossip) = initilize_node_information(&id)?;
-        let (message_sender, _) = channel();
-        let mut initial_neighbors = Vec::new();
-        let is_seed_node: bool = id == "1";
-        let mut node_connections = HashMap::new();
+        let mut init_neighs = Vec::new();
+        let seed: usize = configuration.get::<usize>("id_seed_node").unwrap_or(1);
+        let is_seed: bool = id == seed.to_string();
+        let mut node_conex = HashMap::new();
+        let nodes: usize = configuration.get::<usize>("nodes").unwrap_or(8);
 
-        for i in 1..=8 {
-            node_connections.insert(i.to_string(), Vec::new());
+        for i in 1..=nodes {
+            node_conex.insert(i.to_string(), Vec::new());
         }
+        let neigh: usize = configuration.get::<usize>("neighbors").unwrap_or(4);
+        let init_n = &mut init_neighs;
 
-        Self::initialize_neighbors(
-            is_seed_node,
-            &mut initial_neighbors,
-            &id,
-            &mut node_connections,
-        )?;
-        let replicators = initialize_replicators();
+        Self::initialize_neighbors(is_seed, init_n, &id, &mut node_conex, nodes, neigh, seed)?;
+        let replicators = initialize_replicators(
+            &Arc::new(Mutex::new(nodes)),
+            &Arc::new(Mutex::new(Vec::new())),
+        );
+        let init_file = match Self::prepare_directory(is_seed, nodes, &replicators, &configuration)
+        {
+            Ok(value) => value,
+            Err(value) => return *value,
+        };
+
         let node = Node {
             id: Arc::new(id.clone()),
             listener: Arc::new(listener),
-            message_sender,
             gossip_digest: Arc::new(Mutex::new(node_information_for_gossip)),
-            is_seed_node,
-            neighbors: Arc::new(Mutex::new(initial_neighbors)),
-            node_connections: Arc::new(Mutex::new(node_connections)),
+            is_seed_node: is_seed,
+            neighbors: Arc::new(Mutex::new(init_neighs)),
+            node_connections: Arc::new(Mutex::new(node_conex)),
             replicator_nodes: Arc::new(Mutex::new(replicators)),
             configuration: configuration.clone(),
             accounts: None,
+            nodes: Arc::new(Mutex::new(nodes)),
+            inactive_nodes: Arc::new(Mutex::new(Vec::new())),
         };
-        if is_seed_node {
-            node.initialize_with_file_data(&id)?;
+        let nodes_i = &Arc::new(Mutex::new(Vec::new()));
+        if is_seed {
+            node.init_data(&id, init_file, &Arc::new(Mutex::new(nodes)), nodes_i)?;
         }
-        // Procesar log file para recuperación
-        if let Err(e) = Self::process_log_file(&node) {
-            eprintln!("Error processing log file: {}", e);
+
+        if let Some(value) = Self::notify_new_node(nodes, id) {
+            return value;
         }
         Ok(node)
     }
 
-    pub fn process_log_file(node: &Node) -> io::Result<()> {
-        let file = match read_line() {
-            Ok(value) => value,
-            Err(value) => return value,
-        };
-        let reader = BufReader::new(file);
-        let mut r_lines = Vec::new();
-        for line in reader.lines() {
-            let line = line?;
-            let parts: Vec<&str> = line.split('|').collect();
-            match parts.len() {
-                2 => {
-                    let (node_id, query) = (parts[0], parts[1]);
-                    if let ControlFlow::Break(_) =
-                        Self::recovery_query_node(node_id, node, query, &mut r_lines, &line)
-                    {
-                        continue;
-                    }
-                }
-                3 => {
-                    let (node_id, query, rep_id) = (parts[0], parts[1], parts[2]);
-                    if let ControlFlow::Break(_) =
-                        Self::recovery_query_rep(rep_id, node, query, &mut r_lines, &line, node_id)
-                    {
-                        continue;
-                    }
-                }
-                _ => {
-                    r_lines.push(line);
-                    continue;
-                }
+    fn notify_new_node(nodes: usize, id: String) -> Option<Result<Node, Error>> {
+        if nodes < id.parse::<usize>().unwrap_or(8) {
+            if let Err(e) = notify_seed_node(&id) {
+                return Some(Err(Error::new(
+                    InvalidData,
+                    format!("Failed to notify seed node: {}", e),
+                )));
             }
         }
-        delete_rows_from_file("log.txt", r_lines)?;
+        None
+    }
+
+    fn prepare_directory(
+        is_seed_node: bool,
+        nodes: usize,
+        replicators: &HashMap<String, Vec<String>>,
+        configuration: &Configuration,
+    ) -> Result<String, Box<Result<Node, Error>>> {
+        let mut initialization_file = String::new();
+        if is_seed_node {
+            if let Err(e) = create_node_directories(nodes) {
+                return Err(Box::new(Err(Error::new(
+                    InvalidData,
+                    format!("Failed to create node directories: {}", e),
+                ))));
+            }
+            if let Err(e) = create_node_csv_files(nodes, replicators) {
+                return Err(Box::new(Err(Error::new(
+                    InvalidData,
+                    format!("Failed to create CSV files: {}", e),
+                ))));
+            }
+            initialization_file = configuration
+                .get::<String>("initialization_file")
+                .unwrap_or("initial_data.txt".to_string());
+        }
+        Ok(initialization_file)
+    }
+
+    fn execute_queries_from_file(
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        id: &String,
+        accounts: &Option<Arc<Vec<Account>>>,
+        nodes: &Arc<Mutex<usize>>,
+        node_i: &Arc<Mutex<Vec<String>>>,
+    ) -> io::Result<()> {
+        let file = File::open("queries.txt")?;
+        let reader = BufReader::new(file);
+
+        Self::clear_file_content("estadoVuelos.txt")?;
+        Self::clear_file_content("seguimientoVuelos.txt")?;
+        for (index, line) in reader.lines().enumerate() {
+            match line {
+                Ok(query) => {
+                    let query_bytes = query.into_bytes();
+                    let query_length = query_bytes.len() as i32;
+                    let mut body = query_length.to_be_bytes().to_vec();
+                    body.extend_from_slice(&query_bytes);
+
+                    match Self::handle_client_query(
+                        &body,
+                        Arc::clone(replicator_nodes),
+                        id,
+                        accounts,
+                        nodes,
+                        node_i,
+                        &true,
+                    ) {
+                        Ok(Frame {
+                            opcode: OpCode::Error,
+                            body,
+                            ..
+                        }) => {
+                            let error_message = String::from_utf8_lossy(&body);
+                            println!("Error executing query {}: {}", index + 1, error_message);
+                        }
+                        _ => println!("Query {} executed successfully", index + 1),
+                    }
+                }
+                Err(e) => println!("Error reading line {}: {}", index + 1, e),
+            }
+        }
+        println!("Finished processing all queries from queries.txt");
         Ok(())
     }
 
@@ -178,6 +237,8 @@ impl Node {
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
         accounts: &Option<Arc<Vec<Account>>>,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> Result<(), Error> {
         match initial_frame.opcode {
             OpCode::Startup => {
@@ -190,6 +251,9 @@ impl Node {
                     Arc::clone(replicator_nodes),
                     id,
                     accounts,
+                    nodes,
+                    nodes_i,
+                    &false,
                 ) {
                     Ok(response) => send_encrypted_data(response, stream)?,
                     Err(e) => {
@@ -212,6 +276,8 @@ impl Node {
         id: &String,
         stream: &mut TcpStream,
         accounts: &Option<Arc<Vec<Account>>>,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> Result<(), Error> {
         match string_to_frame(&decrypted_message) {
             Ok(frame) => match frame.opcode {
@@ -225,6 +291,9 @@ impl Node {
                         Arc::clone(replicator_nodes),
                         id,
                         accounts,
+                        nodes,
+                        nodes_i,
+                        &false,
                     ) {
                         Ok(response) => send_encrypted_data(response, stream)?,
                         Err(e) => {
@@ -252,19 +321,22 @@ impl Node {
         initial_neighbors: &mut Vec<String>,
         id: &String,
         node_connections: &mut HashMap<String, Vec<String>>,
+        nodes: usize,
+        neighbors: usize,
+        id_seed_node: usize,
     ) -> io::Result<()> {
         if is_seed_node {
-            for i in 1..=8 {
+            for i in 1..=nodes {
                 initial_neighbors.push(i.to_string());
             }
         } else {
-            initial_neighbors.push("1".to_string()); // seed
+            initial_neighbors.push(id_seed_node.to_string()); // seed
             initial_neighbors.push(id.clone()); // el mismo
             let mut rng = rand::thread_rng();
-            while initial_neighbors.len() < 4 {
-                let rand = rng.gen_range(2..=8).to_string();
+            while initial_neighbors.len() < neighbors {
+                let rand = rng.gen_range(2..=nodes).to_string();
                 if !initial_neighbors.contains(&rand)
-                    && Self::can_add_connection(&*node_connections, &rand)
+                    && Self::can_add_connection(&*node_connections, &rand, neighbors)
                 {
                     initial_neighbors.push(rand.clone());
 
@@ -281,12 +353,17 @@ impl Node {
         Ok(())
     }
 
-    fn initialize_with_file_data(&self, id: &String) -> io::Result<()> {
+    fn init_data(
+        &self,
+        id: &String,
+        initialization_file: String,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
+    ) -> io::Result<()> {
         let current_dir = env::current_dir()?;
-        let file_path = current_dir.join("initial_data.txt");
+        let file_path = current_dir.join(initialization_file);
         let file = File::open(file_path)?;
         let reader = BufReader::new(file);
-
         for (index, line) in reader.lines().enumerate() {
             match line {
                 Ok(query) => {
@@ -299,6 +376,9 @@ impl Node {
                         Arc::clone(&self.replicator_nodes),
                         id,
                         &self.accounts,
+                        nodes,
+                        nodes_i,
+                        &false,
                     ) {
                         Ok(Frame {
                             opcode: OpCode::Error,
@@ -318,10 +398,14 @@ impl Node {
         Ok(())
     }
 
-    fn can_add_connection(node_connections: &HashMap<String, Vec<String>>, node_id: &str) -> bool {
+    fn can_add_connection(
+        node_connections: &HashMap<String, Vec<String>>,
+        node_id: &str,
+        neighbors: usize,
+    ) -> bool {
         node_connections
             .get(node_id)
-            .map_or(true, |connections| connections.len() < 2)
+            .map_or(true, |connections| connections.len() < neighbors - 2)
     }
 
     /// Loads accounts from the specified file and
@@ -341,17 +425,56 @@ impl Node {
         self.start_gossip()?;
         self.start_discovery()?;
         self.start_periodic_print()?;
+        self.start_node_monitoring()?;
         self.start_sampling()?;
+        self.start_state_synchronization()?;
         self.start_connection_handler()
+    }
+
+    fn start_state_synchronization(&self) -> io::Result<()> {
+        let gossip_digest = Arc::clone(&self.gossip_digest);
+        let nodes_count = Arc::clone(&self.nodes);
+        let inactive_nodes = Arc::clone(&self.inactive_nodes);
+
+        thread::spawn(move || -> io::Result<()> {
+            loop {
+                thread::sleep(Duration::from_millis(500));
+                if let Ok(digest_guard) = gossip_digest.lock() {
+                    let total_in_digest = digest_guard.len();
+                    let inactive_in_digest: Vec<String> = digest_guard
+                        .iter()
+                        .filter(|(_, digest)| !digest.state)
+                        .map(|(id, _)| id.clone())
+                        .collect();
+
+                    if let Ok(mut nodes) = nodes_count.lock() {
+                        if *nodes != total_in_digest {
+                            *nodes = total_in_digest;
+                        }
+                    }
+
+                    if let Ok(mut inactive) = inactive_nodes.lock() {
+                        if *inactive != inactive_in_digest {
+                            *inactive = inactive_in_digest;
+                        }
+                    }
+                }
+            }
+        });
+
+        Ok(())
     }
 
     fn start_connection_handler(&self) -> io::Result<()> {
         let listener = Arc::clone(&self.listener);
         let id = Arc::clone(&self.id);
         let gossip_digest = Arc::clone(&self.gossip_digest);
-        let sender = self.message_sender.clone();
         let replicator_nodes = Arc::clone(&self.replicator_nodes);
         let accounts: Option<Arc<Vec<Account>>> = self.accounts.as_ref().map(Arc::clone);
+        let nodes = Arc::clone(&self.nodes);
+        let inactive_nodes = Arc::clone(&self.inactive_nodes);
+        let neighbors = Arc::clone(&self.neighbors);
+        let node_connections = Arc::clone(&self.node_connections);
 
         thread::spawn(move || {
             for stream in listener.incoming() {
@@ -359,13 +482,23 @@ impl Node {
                     Ok(stream) => {
                         let id = Arc::clone(&id);
                         let digest = Arc::clone(&gossip_digest);
-                        let sender = sender.clone();
                         let rep_nodes = Arc::clone(&replicator_nodes);
                         let accounts: Option<Arc<Vec<Account>>> = accounts.as_ref().map(Arc::clone);
+                        let neigh = Arc::clone(&neighbors);
+                        let node_connect = Arc::clone(&node_connections);
+                        let total_count = Arc::clone(&nodes);
+                        let inactive = Arc::clone(&inactive_nodes);
 
                         thread::spawn(move || {
+                            let node_info = (&total_count, &inactive);
                             if Self::handle_connection(
-                                stream, &digest, &id, &sender, &rep_nodes, &accounts,
+                                stream,
+                                &digest,
+                                &rep_nodes,
+                                &accounts,
+                                (node_info, &id),
+                                &neigh,
+                                &node_connect,
                             )
                             .is_err()
                             {}
@@ -405,9 +538,15 @@ impl Node {
         let gossip_digest = Arc::clone(&self.gossip_digest);
         let id = Arc::clone(&self.id);
         let neighbors = Arc::clone(&self.neighbors);
+        let configuration: &Configuration = &self.configuration;
+        let replication_factor: usize = configuration
+            .get::<usize>("replication_factor")
+            .unwrap_or(3);
+
         thread::spawn(move || loop {
             thread::sleep(Duration::from_secs(1));
-            let _ = send_syn_to_random_nodes(&gossip_digest, &id, &neighbors);
+
+            let _ = send_syn_to_random_nodes(&gossip_digest, &id, &neighbors, &replication_factor);
         });
         Ok(())
     }
@@ -417,7 +556,6 @@ impl Node {
         let id = Arc::clone(&self.id);
         let neighbors = Arc::clone(&self.neighbors);
         let node_connections = Arc::clone(&self.node_connections);
-
         thread::spawn(move || -> io::Result<()> {
             loop {
                 thread::sleep(Duration::from_secs(1));
@@ -442,32 +580,81 @@ impl Node {
         Ok(())
     }
 
+    fn start_node_monitoring(&self) -> io::Result<()> {
+        let gossip_digest = Arc::clone(&self.gossip_digest);
+        let replicator_nodes = Arc::clone(&self.replicator_nodes);
+        let node_id = Arc::clone(&self.id);
+        let last_known_inactive = Arc::new(Mutex::new(Vec::<String>::new()));
+        let node_count: Arc<Mutex<usize>> = Arc::new(Mutex::new(
+            self.configuration.get::<usize>("nodes").unwrap_or(8),
+        ));
+        let accounts = None;
+
+        thread::spawn(move || -> io::Result<()> {
+            loop {
+                thread::sleep(Duration::from_secs(3));
+
+                Self::process_monitoring_iteration(
+                    &gossip_digest,
+                    &last_known_inactive,
+                    &node_count,
+                    &replicator_nodes,
+                    &node_id,
+                    &accounts,
+                )?;
+            }
+        });
+
+        Ok(())
+    }
+
+    fn clear_file_content(file_name: &str) -> io::Result<()> {
+        let file_path = PathBuf::from("../files").join(file_name);
+
+        if !file_path.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("No se pudo encontrar el archivo {}", file_name),
+            ));
+        }
+
+        std::fs::write(&file_path, "")?;
+
+        Ok(())
+    }
+
     fn start_sampling(&self) -> io::Result<()> {
         let neighbors = Arc::clone(&self.neighbors);
         let id = Arc::clone(&self.id);
         let node_connections = Arc::clone(&self.node_connections);
         let is_seed_node = self.is_seed_node;
+        let id_seed_node: usize = self.configuration.get::<usize>("id_seed_node").unwrap_or(1);
+        let nodes = Arc::clone(&self.nodes);
+        let inactive_nodes = Arc::clone(&self.inactive_nodes);
+
+        let previous_inactive = Arc::new(Mutex::new(Vec::<String>::new()));
+        let prev_inactive_clone = Arc::clone(&previous_inactive);
+
         thread::spawn(move || -> io::Result<()> {
             let mut rng = rand::thread_rng();
             loop {
-                thread::sleep(Duration::from_secs(10));
+                thread::sleep(Duration::from_secs(8));
+
                 if is_seed_node {
-                    continue; // el nodo semilla (1) no actualiza sus vecinos, tiene a todos
+                    continue;
                 }
-                let n_guard = neighbors.lock().map_err(|e| {
-                    io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
-                })?;
-                let gard = node_connections.lock().map_err(|e| {
-                    io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
-                })?;
-                let current_neighbors: HashSet<String> = n_guard.iter().cloned().collect(); // los vecinos hasta el momento
-                let new_neigh = generate_rand_neighbors(&mut rng, &id, current_neighbors); // dos vecinos nuevos random
-                let replace: Vec<String> = n_guard // elijo que vecinos switchear
-                    .iter()
-                    .filter(|&n| *n != *id && *n != "1")
-                    .cloned()
-                    .collect();
-                replace_neighbors(replace, new_neigh, n_guard, gard, &id);
+
+                if let ControlFlow::Break(_) = process_sampling_iteration(
+                    (&nodes, &inactive_nodes),
+                    &prev_inactive_clone,
+                    &neighbors,
+                    &id,
+                    id_seed_node,
+                    &node_connections,
+                    &mut rng,
+                ) {
+                    continue;
+                }
             }
         });
         Ok(())
@@ -476,34 +663,31 @@ impl Node {
     fn handle_connection(
         mut stream: TcpStream,
         digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        id: &Arc<String>,
-        sender: &Sender<(String, String)>,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        accounts: &Option<Arc<Vec<Account>>>,
+        accnt: &Option<Arc<Vec<Account>>>,
+        node_info: (NodeInfo, &Arc<String>),
+        neigh: &Arc<Mutex<Vec<String>>>,
+        node_conex: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) -> io::Result<()> {
+        let (node_count, id) = node_info;
         let mut buffer = [0; 1024];
+        let (nodes, nodes_i) = node_count;
+        let node_i = (nodes, nodes_i);
         let size = stream.read(&mut buffer)?;
         if size == 0 {
             return Ok(());
         }
         let encrypted_data = &buffer[..size];
-        let decrypted_message = decrypt_message(encrypted_data);
-        if decrypted_message.starts_with("FRAME|") {
-            //conexion del cliente
-            match string_to_frame(&decrypted_message) {
-                Ok(frame) => {
-                    let rep_nodes_c = Arc::clone(rep_nodes);
-                    Self::handle_client_connection(&mut stream, rep_nodes_c, frame, id, accounts)
-                }
-                Err(e) => {
-                    println!("Error al convertir string a Frame: {:?}", e);
-                    Err(e)
-                }
-            }
-        } else {
-            // conexión de nodo
-            Self::handle_node_connection(&mut stream, digest, id, sender, &decrypted_message)
-        }
+        let decrypt = decrypt_message(encrypted_data);
+        Self::match_connections(
+            (decrypt, id, node_i),
+            rep_nodes,
+            stream,
+            accnt,
+            digest,
+            neigh,
+            node_conex,
+        )
     }
 
     fn handle_client_connection(
@@ -512,8 +696,10 @@ impl Node {
         frame: Frame,
         id: &String,
         accounts: &Option<Arc<Vec<Account>>>,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> io::Result<()> {
-        Self::manage_initial_frame(frame, stream, &rep_nodes, id, accounts)?;
+        Self::manage_initial_frame(frame, stream, &rep_nodes, id, accounts, nodes, nodes_i)?;
         loop {
             let mut buffer = [0; 1024];
             match stream.read(&mut buffer) {
@@ -522,7 +708,9 @@ impl Node {
                 }
                 Ok(size) => {
                     let decrypted = decrypt_message(&buffer[..size]);
-                    Self::manage_encrypted_farme(decrypted, &rep_nodes, id, stream, accounts)?;
+                    Self::manage_encrypted_farme(
+                        decrypted, &rep_nodes, id, stream, accounts, nodes, nodes_i,
+                    )?;
                 }
                 Err(e) => {
                     return Err(e);
@@ -534,11 +722,19 @@ impl Node {
     fn handle_node_connection(
         stream: &mut TcpStream,
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        id: &Arc<String>,
-        sender: &Sender<(String, String)>,
         initial_message: &str,
+        neighbors: &Arc<Mutex<Vec<String>>>,
+        node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        node_info: (NodeInfo, &Arc<String>),
     ) -> io::Result<()> {
-        Self::process_node_message(stream, gossip_digest, id, sender, initial_message)?;
+        Self::process_node_message(
+            stream,
+            gossip_digest,
+            initial_message,
+            neighbors,
+            node_connections,
+            node_info,
+        )?;
         loop {
             let mut buffer = [0; 1024];
             let size = stream.read(&mut buffer)?;
@@ -547,7 +743,14 @@ impl Node {
             }
             let encrypted_data = &buffer[..size];
             let decrypted_message = decrypt_message(encrypted_data);
-            Self::process_node_message(stream, gossip_digest, id, sender, &decrypted_message)?;
+            Self::process_node_message(
+                stream,
+                gossip_digest,
+                &decrypted_message,
+                neighbors,
+                node_connections,
+                node_info,
+            )?;
         }
         Ok(())
     }
@@ -559,41 +762,78 @@ impl Node {
     /// Returns a Frame with the query result or error message
     pub fn handle_client_query(
         body: &[u8],
-        rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
+        rep_n: Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
         accounts: &Option<Arc<Vec<Account>>>,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
+        from_queries_file: &bool,
     ) -> io::Result<Frame> {
-        let (query, table_type, permissions) = match parse_client_query(body, accounts.clone()) {
+        let (query, t_type, perms) = match parse_client_query(body, accounts.clone()) {
             Ok(value) => value,
             Err(value) => return value,
         };
         let condition: String = extract_where_clause(&query);
-        let values = extract_values_from_condition(&condition);
-
-        if query.contains("SELECT") {
-            if let Some(error_frame) = permissions.error_permissions_are_none() {
+        let val = extract_values_from_condition(&condition);
+        let node_info = (nodes, nodes_i);
+        let result = if query.contains("SELECT") {
+            if let Some(error_frame) = perms.error_permissions_are_none() {
                 return error_frame;
             }
-            Self::execute_repair(&query, &values, &rep_nodes, table_type, id)?;
-            let (result, _) = Self::execute_select(&query, &values, &rep_nodes, table_type, id)?;
+            Self::execute_repair(&query, &val, &rep_n, t_type, id, node_info)?;
+            let (result, _) =
+                Self::execute_select(&query, &val, &rep_n, t_type, id, nodes, nodes_i)?;
             Ok(result)
         } else if query.contains("INSERT") {
-            Self::process_insert_query(&permissions, &query, &rep_nodes, id)
+            Self::process_insert_query(&perms, &query, &rep_n, id, nodes, nodes_i)
         } else if query.contains("CREATE TABLE") {
-            if let Some(error_frame) = permissions.error_permissions_are_not_write() {
+            if let Some(error_frame) = perms.error_permissions_are_not_write() {
                 return error_frame;
             }
-            Ok(Self::execute_create(&query, id))
+            Ok(Self::execute_create(&query, id, nodes, nodes_i))
         } else if query.contains("DELETE") {
-            Self::process_delete_query(&permissions, &query, id, &rep_nodes, table_type, values)
+            Self::exe_delete_query(&perms, &query, id, &rep_n, t_type, val, node_info)
         } else if query.contains("UPDATE") {
-            if let Some(error_frame) = permissions.error_permissions_are_not_write() {
+            if let Some(error_frame) = perms.error_permissions_are_not_write() {
                 return error_frame;
             }
-            Ok(Self::handle_update(query, rep_nodes, table_type, id)?)
+            Ok(Self::handle_update(
+                query.clone(),
+                rep_n,
+                t_type,
+                id,
+                nodes,
+                nodes_i,
+            )?)
         } else {
             Ok(handle_error(&ErrorCql::InvalidSyntax.to_string()))
+        };
+
+        // si la query se ejecuto bien  y no es SELECT, CREATE TABLE ni son los updates del Updater, guardamos la query
+        if let Ok(frame) = &result {
+            let should_skip_logging = *from_queries_file
+                || frame.opcode == OpCode::Error
+                || query.contains("SELECT")
+                || query.contains("CREATE TABLE")
+                || (query.contains("seguimientoVuelos") && query.contains("UPDATE"));
+
+            if !should_skip_logging {
+                if let Err(e) = Self::log_query_to_file(&query) {
+                    println!("Error logging query: {}", e);
+                }
+            }
         }
+
+        result
+    }
+
+    fn log_query_to_file(query: &str) -> io::Result<()> {
+        let mut file = OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open("queries.txt")?;
+        writeln!(file, "{}", query)?;
+        Ok(())
     }
 
     fn insert_both_table(
@@ -601,6 +841,8 @@ impl Node {
         table_name: &str,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &str,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> io::Result<()> {
         let columns = vec!["flight_number", "origin", "destiny", "date"];
         let values = parse_values_from_insert(query, &columns);
@@ -611,7 +853,7 @@ impl Node {
         if !values.is_empty() {
             let sync_query = Self::generate_both_query(table_name, &values);
             if !sync_query.is_empty() {
-                Self::handle_insert(&sync_query, rep_nodes, id)?;
+                Self::handle_insert(&sync_query, rep_nodes, id, nodes, nodes_i)?;
             }
         }
         Ok(())
@@ -621,6 +863,10 @@ impl Node {
         if values.len() < 4 {
             return String::new();
         }
+        let mut rng: rand::prelude::ThreadRng = rand::thread_rng();
+        let lat: f64 = rng.gen_range(-90.0..90.0);
+        let lon: f64 = rng.gen_range(-180.0..180.0);
+
         match table_name {
             "estadoVuelos" => format!(
                 "INSERT INTO estadoVuelos (flight_number, status, origin, destiny, date) \
@@ -632,8 +878,10 @@ impl Node {
             ),
             "seguimientoVuelos" => format!(
                 "INSERT INTO seguimientoVuelos (flight_number, fuel, speed, coordenates, origin, destiny, date) \
-                 VALUES ('{}', 100, 800, '0.0:0.0', '{}', '{}', '{}')",
+                 VALUES ('{}', 100, 800, '{}:{}', '{}', '{}', '{}')",
                  values[0],
+                 lat,
+                 lon,
                  values[1],
                  values[2],
                  values[3]
@@ -649,11 +897,19 @@ impl Node {
         id: &String,
         result: &str,
         values: &[String],
+        node_info: NodeInfo,
     ) -> io::Result<()> {
         if query.contains("seguimientoVuelos") {
-            Self::handle_seguimiento_delete(result, target_table, rep_nodes, id, values)?;
+            Self::handle_seguimiento_delete(
+                result,
+                target_table,
+                rep_nodes,
+                id,
+                values,
+                node_info,
+            )?;
         } else if query.contains("estadoVuelos") {
-            Self::handle_estado_delete(target_table, rep_nodes, id, result, values)?;
+            Self::handle_estado_delete(target_table, rep_nodes, id, result, values, node_info)?;
         }
 
         Ok(())
@@ -665,6 +921,7 @@ impl Node {
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
         values: &[String],
+        node_info: NodeInfo,
     ) -> io::Result<()> {
         let lines: Vec<&str> = result.lines().collect();
         if lines.len() < 2 {
@@ -681,7 +938,15 @@ impl Node {
                     target_table, origin, date
                 );
                 let result_str = &mut result.to_string();
-                Self::handle_delete(&delete_query, rep_nodes, 0, id, values, result_str)?;
+                Self::handle_delete(
+                    &delete_query,
+                    rep_nodes,
+                    0,
+                    id,
+                    values,
+                    result_str,
+                    node_info,
+                )?;
                 Self::delete_from_file("seguimientoVuelos.txt", flight_number)?;
                 Self::delete_from_file("estadoVuelos.txt", flight_number)?;
             }
@@ -695,6 +960,7 @@ impl Node {
         id: &String,
         result: &str,
         values: &[String],
+        node_info: NodeInfo,
     ) -> io::Result<()> {
         let lines: Vec<&str> = result.lines().collect();
         if lines.len() < 2 {
@@ -710,7 +976,15 @@ impl Node {
                     target_table, flight_number
                 );
                 let result_str = &mut result.to_string();
-                Self::handle_delete(&delete_query, rep_nodes, 2, id, values, result_str)?;
+                Self::handle_delete(
+                    &delete_query,
+                    rep_nodes,
+                    2,
+                    id,
+                    values,
+                    result_str,
+                    node_info,
+                )?;
                 Self::delete_from_file("seguimientoVuelos.txt", flight_number)?;
                 Self::delete_from_file("estadoVuelos.txt", flight_number)?;
             }
@@ -742,18 +1016,22 @@ impl Node {
         query: &str,
         values: &[String],
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        table_type: i32,
+        t_type: i32,
         id: &str,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> io::Result<(Frame, String)> {
         let mut total_register_str = String::new();
-        let mut result_body = Vec::new();
+        let mut r_body = Vec::new();
         let mut combined_values = Vec::new();
         values_to_hash(values, query, &mut combined_values);
         check_value_to_hash(&mut combined_values);
 
         let mut processed_ids = HashSet::new();
         for (index, value) in combined_values.into_iter().enumerate() {
-            let id_with_data = hashing(value);
+            let id_with_data = hashing(&value, nodes, nodes_i);
+            let details = &format!("Hashing para los valores: {:?}", value);
+            write_to_log("HASH", &id_with_data.to_string(), details)?;
             if !processed_ids.insert(id_with_data) {
                 continue; //si no esta id lo inserta en el hash para ver si esta repetido
             }
@@ -766,20 +1044,26 @@ impl Node {
                 )?
                 .clone();
             let mut register = if id_with_data.to_string() == id {
-                handle_query_locally(query, &mut result_body, table_type, &id.to_string(), index).1
+                let id = id.to_string();
+                query_locally(query, &mut r_body, t_type, &id, index, nodes, nodes_i).1
             } else {
-                Self::send_query_to_node(id_with_data, query, &replicators, index, table_type)
+                Self::send_query_to_node(id_with_data, query, &replicators, index, t_type)
             };
             register.push('\n');
             total_register_str = total_register_str + &register;
         }
-        result_body = Vec::new(); // limpiamos el result para el registro total
-        result_body.extend_from_slice(&(2i32).to_be_bytes());
-        let frame_response = Self::handle_response(&total_register_str, &mut result_body);
+        r_body = Vec::new();
+        r_body.extend_from_slice(&(2i32).to_be_bytes());
+        let frame_response = Self::handle_response(&total_register_str, &mut r_body);
         Ok((frame_response, total_register_str))
     }
 
-    fn execute_create(query: &str, id: &String) -> Frame {
+    fn execute_create(
+        query: &str,
+        id: &String,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
+    ) -> Frame {
         let mut result_body = Vec::new();
         let mut modified_query = String::new();
         result_body.extend_from_slice(&(6i32).to_be_bytes());
@@ -787,7 +1071,7 @@ impl Node {
         let mut query_parts = prepare_query_for_parser(&modified_query);
 
         match parser(&mut query_parts) {
-            Ok(parsed_query) => match execute_query(parsed_query) {
+            Ok(parsed_query) => match execute_query(parsed_query, nodes, nodes_i) {
                 Ok(_) => Frame::new(OpCode::Result, result_body),
                 Err(e) => {
                     if e.to_string().contains("Existing Table") {
@@ -806,11 +1090,18 @@ impl Node {
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
         t_type: i32,
+        node_info: NodeInfo,
     ) -> io::Result<Option<Frame>> {
         let mut r_body = Vec::new();
+        let (nodes, nodes_i) = node_info;
         let frame = match extract_values_insert(query, t_type) {
             Ok(value) => {
-                let id_hash = hashing(value);
+                let id_hash = hashing(&value, nodes, nodes_i);
+                println!(
+                    "ID QUE DIO EL HASH: {:?} PARA LOS VALORES: {:?}",
+                    id_hash, value
+                );
+
                 let rep = replicator_nodes
                     .lock()
                     .map_err(|e| {
@@ -818,7 +1109,7 @@ impl Node {
                     })?
                     .clone();
                 r_body.extend_from_slice(&(5i32).to_be_bytes());
-                Self::manage_query_exe(id_hash, id, query, &mut r_body, t_type, &rep)?
+                Self::manage_query_exe(id_hash, id, query, &mut r_body, t_type, &rep, node_info)?
                     .expect("No Valid Frame, return None")
             }
             Err(e) => {
@@ -835,6 +1126,7 @@ impl Node {
         id: &String,
         values: &[String],
         table_type: i32,
+        node_info: NodeInfo,
     ) -> io::Result<Option<Frame>> {
         Self::execute_changes(
             query,
@@ -843,6 +1135,7 @@ impl Node {
             values,
             table_type,
             b"Error executing delete",
+            node_info,
         )
     }
 
@@ -852,6 +1145,7 @@ impl Node {
         id: &String,
         values: &[String],
         table_type: i32,
+        node_info: NodeInfo,
     ) -> io::Result<Option<Frame>> {
         Self::execute_changes(
             query,
@@ -860,6 +1154,7 @@ impl Node {
             values,
             table_type,
             b"Error executing update",
+            node_info,
         )
     }
 
@@ -870,16 +1165,18 @@ impl Node {
         values: &[String],
         t_type: i32,
         error_msg: &[u8],
+        node_info: NodeInfo,
     ) -> io::Result<Option<Frame>> {
         let mut r_body = Vec::new();
         let mut combined_values = Vec::new();
         let mut processed_nodes = HashSet::new();
+        let (nodes, nodes_i) = node_info;
         values_to_hash(values, query, &mut combined_values);
         check_value_to_hash(&mut combined_values);
 
         let mut frame = Frame::new(OpCode::Error, error_msg.to_vec());
         for value in combined_values {
-            let id_hash = hashing(value);
+            let id_hash = hashing(&value, nodes, nodes_i);
             if !processed_nodes.insert(id_hash) {
                 continue;
             }
@@ -888,8 +1185,9 @@ impl Node {
                 .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
                 .clone();
             r_body.extend_from_slice(&(5i32).to_be_bytes());
-            frame = Self::manage_query_exe(id_hash, id, query, &mut r_body, t_type, &rep)?
-                .expect("No Valid Frame, return None");
+            frame =
+                Self::manage_query_exe(id_hash, id, query, &mut r_body, t_type, &rep, node_info)?
+                    .expect("No Valid Frame, return None");
         }
         Ok(Some(frame))
     }
@@ -901,9 +1199,11 @@ impl Node {
         result_b: &mut Vec<u8>,
         t_type: i32,
         rep: &HashMap<String, Vec<String>>,
+        node_info: NodeInfo,
     ) -> io::Result<Option<Frame>> {
+        let (nodes, nodes_i) = node_info;
         if &id_with_data.to_string() == id {
-            let frame = handle_query_locally(query, result_b, t_type, id, 0).0; // caso de que se debe insertar el nodo en el mismo id que el hash genera
+            let frame = query_locally(query, result_b, t_type, id, 0, nodes, nodes_i).0; // caso de que se debe insertar el nodo en el mismo id que el hash genera
             replicate_query(query, rep, &id_with_data.to_string(), t_type)?;
             return Ok(Some(frame));
         }
@@ -920,29 +1220,19 @@ impl Node {
         index: usize,
         table_type: i32,
     ) -> String {
-        let address = format!("{}:{}", BASE_IP_ADDRESS, BASE_PORT + id);
+        let direction_node = BASE_IP_ADDRESS.to_owned() + id.to_string().as_str();
+        let address: String = format!("{}:{}", direction_node, BASE_PORT);
         let buffer = [0; 1024];
-        let socket_addr = match address.parse() {
-            Ok(addr) => addr,
-            Err(e) => {
-                eprintln!("Failed to parse address {}: {}", address, e);
-                return format!("{},0,QUERY_ERROR,Failed to parse address", id);
-            }
-        };
-        let stream = TcpStream::connect_timeout(&socket_addr, Duration::from_millis(100));
+        let stream = TcpStream::connect(address);
         match stream {
             Ok(mut stream) => {
-                stream
-                    .set_write_timeout(Some(Duration::from_millis(100)))
-                    .ok();
-                stream
-                    .set_read_timeout(Some(Duration::from_millis(100)))
-                    .ok();
-                let message = format!("{},{},QUERY,{},{}", id, 0, query, table_type);
+                stream.set_write_timeout(Some(Duration::from_secs(2))).ok();
+                stream.set_read_timeout(Some(Duration::from_secs(2))).ok();
+                let message = format!("{}/{}/QUERY/{}/{}", id, 0, query, table_type);
                 let encrypted_data: Vec<u8> = encrypt_message(&message);
                 if let Err(e) = stream.write_all(&encrypted_data) {
                     eprintln!("Failed to send query to Node {}: {}", id, e);
-                    return format!("{},0,QUERY_ERROR,Failed to send query", id);
+                    return format!("{}/0/QUERY_ERROR/Failed to send query", id);
                 }
                 Self::read_response(stream, buffer, id, index)
             }
@@ -951,7 +1241,7 @@ impl Node {
     }
 
     fn handle_response(response: &str, result_body: &mut Vec<u8>) -> Frame {
-        let parts: Vec<&str> = response.split(',').collect();
+        let parts: Vec<&str> = response.split('/').collect();
         if parts.is_empty() || (parts.len() == 1 && parts[0].is_empty()) {
             return handle_error(&ErrorCql::InvalidSyntax.to_string());
         }
@@ -959,11 +1249,11 @@ impl Node {
             return handle_error(&format!("Invalid response format: {:?}", parts));
         }
         if parts[2] == "QUERY_RESULT" {
-            let result = parts[3..].join(",");
+            let result = parts[3..].join("/");
             process_query_result(&result, result_body)
         } else {
             let error_msg = if parts.len() > 3 {
-                parts[3..].join(",")
+                parts[3..].join("/")
             } else {
                 "Unknown error".to_string()
             };
@@ -974,11 +1264,13 @@ impl Node {
     fn process_node_message(
         stream: &mut TcpStream,
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        id: &String,
-        _sender: &Sender<(String, String)>,
         message: &str,
+        neighbors: &Arc<Mutex<Vec<String>>>,
+        node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        node_count: (NodeInfo, &Arc<String>),
     ) -> io::Result<()> {
-        let parts: Vec<&str> = message.split(',').collect();
+        let (node_info, id) = node_count;
+        let parts: Vec<&str> = message.split('/').collect();
         if parts.len() >= 4 {
             let node_id = parts[0].to_string();
             let message_type = parts[2];
@@ -996,6 +1288,9 @@ impl Node {
                 (node_id, id),
                 (stream, table_type),
                 (gossip_digest_guard, gossip_digest),
+                neighbors,
+                node_connections,
+                node_info,
             )?;
         }
         Ok(())
@@ -1005,34 +1300,38 @@ impl Node {
         id: &String,
         query: &str,
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        node_info: NodeInfo,
     ) -> io::Result<Frame> {
+        let (nodes, nodes_i) = node_info;
         let result_b = &mut Vec::new();
         result_b.extend_from_slice(&(5i32).to_be_bytes());
         let mut frame = Frame::new(OpCode::Result, result_b.to_vec());
         let rep = replicator_nodes
             .lock()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
-            .clone();
-
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
         let (pk_origin, pk_destiny) = match is_pk_destiny_or_origin(query) {
             Ok(value) => value,
             Err(value) => return value,
         };
-        for node_id in 1..=8 {
-            let table_types = match (pk_origin, pk_destiny) {
-                (true, false) => vec![0],   // Solo origen
-                (false, true) => vec![1],   // Solo destino
-                (false, false) => vec![2],  // Ni origen ni destino
-                (true, true) => vec![0, 1], // Ambos
-            };
-            for t_type in table_types {
-                if let Some(new_frame) =
-                    Self::manage_query_exe(node_id, id, query, result_b, t_type, &rep)?
-                {
-                    frame = new_frame;
-                }
-            }
-        }
+
+        let nodes_count = nodes
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
+        let inactive_nodes = nodes_i
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
+        let id_info = (pk_origin, pk_destiny, id);
+        let guard_node_count = (nodes_count, inactive_nodes);
+        Self::query_for_pk(
+            guard_node_count,
+            id_info,
+            query,
+            result_b,
+            rep,
+            node_info,
+            &mut frame,
+        )?;
+
         if let Err(e) = clear_files("../files") {
             return Ok(handle_error(&e.to_string()));
         }
@@ -1045,11 +1344,20 @@ impl Node {
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
         id: &str,
+        node_info: NodeInfo,
     ) -> Result<(), Error> {
         let query_select = query_to_select(query);
+        let (nodes, nodes_i) = node_info;
 
-        let select_result_frame =
-            Self::execute_select(&query_select, &*values, replicator_nodes, table_type, id);
+        let select_result_frame = Self::execute_select(
+            &query_select,
+            &*values,
+            replicator_nodes,
+            table_type,
+            id,
+            nodes,
+            nodes_i,
+        );
         let result_str = clear_data(&select_result_frame?.1);
         let values_hash = if query.contains("origin") {
             extract_unique_column_values(&result_str, "destiny")
@@ -1065,32 +1373,35 @@ impl Node {
 
     fn handle_delete(
         query: &str,
-        rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        reps: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
         id: &String,
         values: &[String],
         result: &mut String,
+        node_info: NodeInfo,
     ) -> Result<Frame, Error> {
         let query_select = query_to_select(query);
-        Self::look_both_tables(query, result, query_select, values.to_vec(), rep_nodes, id)?;
+        let val = values.to_vec();
+        Self::look_both_tables(query, result, query_select, val, reps, id, node_info)?;
 
         let condition = extract_where_clause(query);
         let mut values = extract_values_from_condition(&condition);
         if table_type == 1 || table_type == 0 {
-            Self::look_for_register(query, &mut values, rep_nodes, table_type, id)?;
+            Self::look_for_register(query, &mut values, reps, table_type, id, node_info)?;
         }
         let (pk_origin, pk_destiny) = match is_pk_destiny_or_origin(query) {
             Ok(value) => value,
             Err(value) => return value,
         };
+        let pk_info = (pk_origin, pk_destiny);
         let frame = execute_pk_query(
             query,
-            rep_nodes,
+            reps,
             id,
             &values,
-            pk_origin,
-            pk_destiny,
             Self::execute_delete,
+            pk_info,
+            node_info,
         )?;
         Ok(frame)
     }
@@ -1100,25 +1411,29 @@ impl Node {
         rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
         id: &String,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> Result<Frame, Error> {
+        let node_info = (nodes, nodes_i);
         let condition = extract_where_clause(&query);
         let mut values = extract_values_from_condition(&condition);
         if table_type == 1 || table_type == 0 {
-            Self::look_for_register(&query, &mut values, &rep_nodes, table_type, id)?;
+            Self::look_for_register(&query, &mut values, &rep_nodes, table_type, id, node_info)?;
         }
 
         let (pk_origin, pk_destiny) = match is_pk_destiny_or_origin(&query) {
             Ok(value) => value,
             Err(value) => return value,
         };
+        let pk_info = (pk_origin, pk_destiny);
         let frame = execute_pk_query(
             &query,
             &rep_nodes,
             id,
             &values,
-            pk_origin,
-            pk_destiny,
             Self::execute_update,
+            pk_info,
+            node_info,
         )?;
         Ok(frame)
     }
@@ -1127,12 +1442,14 @@ impl Node {
         query: &str,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &str,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> Result<Frame, Error> {
         let table_types = match Self::validate_insert(query)? {
             Ok(data) => data,
             Err(error_frame) => return Ok(error_frame),
         };
-        Self::execute_insert_process(query, rep_nodes, id, table_types)
+        Self::execute_insert_process(query, rep_nodes, id, table_types, nodes, nodes_i)
     }
 
     fn validate_insert(query: &str) -> Result<Result<Vec<i32>, Frame>, Error> {
@@ -1176,11 +1493,14 @@ impl Node {
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &str,
         table_types: Vec<i32>,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> Result<Frame, Error> {
+        let node_info = (nodes, nodes_i);
         let mut frame = Frame::new(OpCode::Error, b"Error executing insert".to_vec());
         for table_type in table_types {
             if let Ok(Some(new_frame)) =
-                Self::execute_insert(query, rep_nodes, &id.to_string(), table_type)
+                Self::execute_insert(query, rep_nodes, &id.to_string(), table_type, node_info)
             {
                 frame = new_frame;
             }
@@ -1194,26 +1514,36 @@ impl Node {
         }
     }
 
-    fn process_delete_query(
+    fn exe_delete_query(
         permissions: &Permissions,
         query: &str,
         id: &String,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
         values: Vec<String>,
+        node_info: NodeInfo,
     ) -> Result<Frame, Error> {
+        let (nodes, nodes_i) = node_info;
         if let Some(error_frame) = permissions.error_permissions_are_not_write() {
             return error_frame;
         }
-        if let Some(value) = Self::handle_clear_db(query, id, rep_nodes) {
+        if let Some(value) = Self::handle_clear_db(query, id, rep_nodes, nodes, nodes_i) {
             return value;
         }
         let mut result = String::new();
-        let frame = Self::handle_delete(query, rep_nodes, table_type, id, &values, &mut result)?;
+        let frame = Self::handle_delete(
+            query,
+            rep_nodes,
+            table_type,
+            id,
+            &values,
+            &mut result,
+            node_info,
+        )?;
         if frame.opcode == OpCode::Error {
             return Ok(frame);
         }
-        Self::delete_both_tables(query, rep_nodes, id, result, &values)?;
+        Self::delete_both_tables(query, rep_nodes, id, result, &values, nodes, nodes_i)?;
         Ok(frame)
     }
 
@@ -1222,18 +1552,20 @@ impl Node {
         query: &str,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &str,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> Result<Frame, Error> {
         if let Some(error_frame) = permissions.error_permissions_are_not_write() {
             return error_frame;
         }
-        let frame = Self::handle_insert(query, rep_nodes, id)?;
+        let frame = Self::handle_insert(query, rep_nodes, id, nodes, nodes_i)?;
         if frame.opcode == OpCode::Error {
             return Ok(frame);
         }
         if query.contains("seguimientoVuelos") {
-            Self::insert_both_table(query, "estadoVuelos", rep_nodes, id)?;
+            Self::insert_both_table(query, "estadoVuelos", rep_nodes, id, nodes, nodes_i)?;
         } else if query.contains("estadoVuelos") {
-            Self::insert_both_table(query, "seguimientoVuelos", rep_nodes, id)?;
+            Self::insert_both_table(query, "seguimientoVuelos", rep_nodes, id, nodes, nodes_i)?;
         }
         Ok(frame)
     }
@@ -1248,15 +1580,22 @@ impl Node {
         id: &String,
         node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     ) -> io::Result<()> {
-        let neighbors = neighbors
-            .lock()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?
-            .clone();
-        let node_connections = node_connections
-            .lock()
-            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
-        println!("Node {} neighbors: {:?}", id, neighbors);
-        Self::connect_neighbors(neighbors, id, gossip_digest, node_connections)?;
+        let neighbors_copy = {
+            let guard = neighbors.lock().map_err(|e| {
+                io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+            })?;
+            guard.clone()
+        };
+
+        let connections_copy = {
+            let guard = node_connections.lock().map_err(|e| {
+                io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
+            })?;
+            guard.clone()
+        };
+
+        println!("Node {} neighbors: {:?}", id, neighbors_copy);
+        Self::connect_neighbors(neighbors_copy, id, gossip_digest, connections_copy)?;
         Ok(())
     }
 
@@ -1264,20 +1603,12 @@ impl Node {
         node_id: &str,
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
     ) -> io::Result<()> {
-        let address = format!(
-            "{}:{}",
-            BASE_IP_ADDRESS,
-            BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-        );
-        match TcpStream::connect_timeout(
-            &address.parse().map_err(|e| {
-                io::Error::new(io::ErrorKind::Other, format!("Error parsing: {:?}", e))
-            })?,
-            Duration::from_micros(1),
-        ) {
+        let direction_node = BASE_IP_ADDRESS.to_owned() + node_id;
+        let address = format!("{}:{}", direction_node, BASE_PORT);
+        match TcpStream::connect(address) {
             Ok(stream) => {
-                stream.set_read_timeout(Some(Duration::from_micros(1)))?;
-                stream.set_write_timeout(Some(Duration::from_micros(1)))?;
+                stream.set_read_timeout(Some(Duration::from_secs(1)))?;
+                stream.set_write_timeout(Some(Duration::from_secs(1)))?;
                 if let Ok(mut gossip_map) = gossip_digest.lock() {
                     if let Some(digest) = gossip_map.get_mut(node_id) {
                         digest.state = true;
@@ -1286,9 +1617,11 @@ impl Node {
                 Ok(())
             }
             Err(e) => {
-                if let Ok(mut gossip_map) = gossip_digest.lock() {
-                    if let Some(digest) = gossip_map.get_mut(node_id) {
-                        digest.state = false;
+                if node_id != "1" {
+                    if let Ok(mut gossip_map) = gossip_digest.lock() {
+                        if let Some(digest) = gossip_map.get_mut(node_id) {
+                            digest.state = false;
+                        }
                     }
                 }
                 Err(e)
@@ -1357,32 +1690,36 @@ impl Node {
         neighbors: Vec<String>,
         id: &str,
         gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
-        mut node_connections: MutexGuard<'_, HashMap<String, Vec<String>>>,
+        mut node_connections: HashMap<String, Vec<String>>,
     ) -> Result<(), Error> {
         for node_id in neighbors.iter() {
-            if Self::attempt_connection(node_id, gossip_digest).is_ok() && node_id != id {
-                let mut gossip_digest_guard = gossip_digest.lock().map_err(|e| {
-                    io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e))
-                })?;
-
-                let entry = gossip_digest_guard
-                    .entry(node_id.clone())
-                    .or_insert_with(|| {
-                        GossipDigest::new(format!(
-                            "{}:{}",
-                            BASE_IP_ADDRESS,
-                            BASE_PORT + node_id.parse::<usize>().unwrap_or(0)
-                        ))
-                    });
-                entry.last_updated = Instant::now();
-                node_connections
-                    .entry(id.to_string())
-                    .or_default()
-                    .push(node_id.clone());
-                node_connections
-                    .entry(node_id.clone())
-                    .or_default()
-                    .push(id.to_string());
+            if node_id == id {
+                if let Ok(mut gossip_map) = gossip_digest.lock() {
+                    if let Some(digest) = gossip_map.get_mut(node_id) {
+                        digest.state = true;
+                    }
+                }
+                continue;
+            }
+            if Self::attempt_connection(node_id, gossip_digest).is_ok() {
+                let mut updated = false;
+                if let Ok(mut gossip_digest_guard) = gossip_digest.lock() {
+                    if let Some(entry) = gossip_digest_guard.get_mut(node_id) {
+                        entry.last_updated = Instant::now();
+                        updated = true;
+                    }
+                }
+                if updated {
+                    // Actualizar las conexiones localmente
+                    node_connections
+                        .entry(id.to_string())
+                        .or_default()
+                        .push(node_id.clone());
+                    node_connections
+                        .entry(node_id.clone())
+                        .or_default()
+                        .push(id.to_string());
+                }
             }
         }
         Ok(())
@@ -1397,7 +1734,7 @@ impl Node {
         match stream.read(&mut buffer) {
             Ok(0) => {
                 eprintln!("Connection closed by Node {}", id);
-                format!("{},0,QUERY_ERROR,Connection closed", id)
+                format!("{}/0/QUERY_ERROR/Connection closed", id)
             }
             Ok(size) => {
                 let encrypted_data = &buffer[..size];
@@ -1416,7 +1753,7 @@ impl Node {
             }
             Err(e) => {
                 eprintln!("Failed to read response from Node {}: {}", id, e);
-                format!("{},0,QUERY_ERROR,Failed to read response", id)
+                format!("{}/0/QUERY_ERROR/Failed to read response", id)
             }
         }
     }
@@ -1426,27 +1763,37 @@ impl Node {
         ids: (String, &String),
         shared_resources: (&mut TcpStream, i32),
         gossip_data: (GossipGuard<'_>, &GossipArc),
+        neighbors: &Arc<Mutex<Vec<String>>>,
+        node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        node_info: NodeInfo,
     ) -> Result<(), Error> {
         let (message_type, parts, message) = message_info;
         let (node_id, id) = ids;
         let (stream, table_type) = shared_resources;
+        let (_nodes, nodes_i) = node_info;
         let (mut gossip_digest_guard, gossip_digest) = gossip_data;
 
         match message_type {
             "REPLICATE" => {
-                handle_replicate(parts, &node_id, id, stream, table_type)?;
+                handle_replicate(parts, &node_id, id, stream, table_type, node_info)?;
             }
             "SYN" => {
                 handle_syn(id, &mut gossip_digest_guard, parts, stream, gossip_digest)?;
             }
             "ACK" => {
-                let _ = handle_ack_message(gossip_digest, message);
+                handle_ack_message(gossip_digest, message)?;
             }
             "ACK2" => {
                 process_gossip(&mut gossip_digest_guard, parts[3], true);
             }
             "QUERY" => {
-                handle_query(parts, &node_id, id, stream, table_type)?;
+                handle_query(parts, &node_id, id, stream, table_type, node_info)?;
+            }
+            "NEW_NODE" => {
+                handle_new_node(id, &node_id, neighbors, node_connections)?;
+            }
+            "DEAD_NODE" => {
+                handle_down_node(&node_id, nodes_i, gossip_digest_guard);
             }
             _ => {
                 println!(
@@ -1456,6 +1803,21 @@ impl Node {
             }
         };
         Ok(())
+    }
+
+    /// Extracts and clear the value associated to a key
+    pub fn extract_and_clear_key(
+        log_queries: &Arc<Mutex<HashMap<String, String>>>,
+        id_to_recover: &str,
+    ) -> String {
+        if let Ok(mut map) = log_queries.lock() {
+            if let Some(existing_value) = map.get_mut(id_to_recover) {
+                let extracted_value = existing_value.clone();
+                existing_value.clear();
+                return extracted_value;
+            }
+        }
+        String::new()
     }
 
     // *******************************************************************************************************************************************************************************
@@ -1468,6 +1830,7 @@ impl Node {
         id: usize,
         query: &str,
         t_type: i32,
+        node_info: NodeInfo,
     ) -> io::Result<()> {
         let rep_ids = match get_replicator_ids(rep_nodes, id)? {
             Some(ids) => ids,
@@ -1487,25 +1850,29 @@ impl Node {
         };
         Self::process_records(
             &rep_ids,
-            id,
             query,
             (table_name.as_str(), t_type),
             &mut records,
             rep_nodes.clone(),
             headers,
+            (node_info, id),
         )
     }
 
     fn process_records(
         rep_ids: &[String],
-        node_id: usize,
         query: &str,
         table_data: (&str, i32),
         p_rec: &mut HashMap<String, Record>,
         data: Arc<Mutex<HashMap<String, Vec<String>>>>,
         hdrs: Vec<&str>,
+        node_count: (NodeInfo, usize),
     ) -> Result<(), Error> {
+        let (node_info, node_id) = node_count;
         let (table_name, table_type) = table_data;
+        let table_info = (hdrs, table_name);
+        let (nodes, node_i) = node_info;
+        let info = (nodes, node_i);
         let consistency = get_consistency_level(table_name);
         match consistency {
             ConsistencyLevel::Strong => {
@@ -1515,8 +1882,8 @@ impl Node {
                     table_type,
                     p_rec,
                     &data,
-                    &hdrs,
-                    table_name,
+                    table_info,
+                    info,
                 )?;
             }
             ConsistencyLevel::Weak => {
@@ -1527,15 +1894,17 @@ impl Node {
     }
 
     fn repair_replicator(
-        node_info: (&[String], usize),
+        id_info: (&[String], usize),
         query: &str,
         table_type: i32,
         p_rec: &mut HashMap<String, Record>,
         data: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-        headers: &[&str],
-        table_name: &str,
+        table_info: (Vec<&str>, &str),
+        node_info: NodeInfo,
     ) -> Result<(), Error> {
-        let (rep_ids, node_id) = node_info;
+        let (rep_ids, node_id) = id_info;
+        let (nodes, nodes_i) = node_info;
+        let (headers, table_name) = table_info;
         Self::collect_records_from_replicators(rep_ids, node_id, query, table_type, p_rec)?;
         let headers_str = headers.join(",");
         let latest_records = find_latest_records_by_flight(p_rec);
@@ -1546,6 +1915,8 @@ impl Node {
                 (&table_name.to_string(), &headers_str),
                 data,
                 node_id,
+                nodes,
+                nodes_i,
             )?;
         }
         Ok(())
@@ -1559,14 +1930,11 @@ impl Node {
         p_rec: &mut HashMap<String, Record>,
     ) -> Result<(), Error> {
         for replicator_id in rep_ids {
-            if let Ok(mut stream) = TcpStream::connect(format!(
-                "{}:{}",
-                BASE_IP_ADDRESS,
-                BASE_PORT + replicator_id.parse::<usize>().unwrap_or(0)
-            )) {
-                let message = format!("{},{},QUERY,{},{}", node_id, 0, query, table_type);
+            let direction_node = BASE_IP_ADDRESS.to_owned() + replicator_id;
+            let address = format!("{}:{}", direction_node, BASE_PORT);
+            if let Ok(mut stream) = TcpStream::connect(address) {
+                let message = format!("{}/{}/QUERY/{}/{}", node_id, 0, query, table_type);
                 let encrypted_data = encrypt_message(&message);
-
                 if stream.write_all(&encrypted_data).is_ok() {
                     let mut buffer = [0; 1024];
                     if let Ok(size) = stream.read(&mut buffer) {
@@ -1586,11 +1954,13 @@ impl Node {
         table_data: (&String, &str),
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         node_id: usize,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> Result<(), Error> {
         let (table_name, headers) = table_data;
 
         let set_clause = headers
-            .split(',') // Dividimos el str por comas
+            .split(',')
             .enumerate()
             .map(|(i, header)| format!("{} = '{}'", header.trim(), record.values[i]))
             .collect::<Vec<String>>()
@@ -1600,8 +1970,8 @@ impl Node {
             format!(
                 "origin = '{}' AND date = '{}' AND flight_number = '{}'",
                 record.values[2], // origin
-                record.values[4],
-                record.values[0] // date
+                record.values[4], // date
+                record.values[0]  // flight_number
             )
         } else {
             format!(
@@ -1613,7 +1983,7 @@ impl Node {
             "UPDATE {} SET {} WHERE {}",
             table_name, set_clause, where_clause
         );
-        Self::send_repair(update_query, replicator_nodes, node_id)?;
+        Self::send_repair(update_query, replicator_nodes, node_id, nodes, nodes_i)?;
         Ok(())
     }
 
@@ -1621,6 +1991,8 @@ impl Node {
         update_query: String,
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         node_id: usize,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> Result<(), Error> {
         if update_query != "up to date" {
             let query_bytes = update_query.as_bytes();
@@ -1633,6 +2005,9 @@ impl Node {
                 replicator_nodes.clone(),
                 &node_id.to_string(),
                 &None,
+                nodes,
+                nodes_i,
+                &false,
             )?;
         }
         Ok(())
@@ -1644,14 +2019,23 @@ impl Node {
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         table_type: i32,
         id: &str,
+        node_info: NodeInfo,
     ) -> Result<Frame, Error> {
-        let (frame, primary_data) = Self::execute_select(query, values, rep_nodes, table_type, id)?;
+        let (nodes, nodes_i) = node_info;
+        let (frame, primary_data) =
+            Self::execute_select(query, values, rep_nodes, table_type, id, nodes, nodes_i)?;
         if frame.opcode == OpCode::Error {
             return Ok(frame);
         }
 
-        let records_by_hash = group_records_by_hash(&primary_data, values, query)?;
-        Self::process_repair_for_hashes(records_by_hash, rep_nodes.clone(), query, table_type)?;
+        let records_by_hash = group_records_by_hash(&primary_data, values, query, nodes, nodes_i)?;
+        Self::process_repair_for_hashes(
+            records_by_hash,
+            rep_nodes.clone(),
+            query,
+            table_type,
+            node_info,
+        )?;
         Ok(frame)
     }
 
@@ -1660,9 +2044,10 @@ impl Node {
         rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>>,
         query: &str,
         table_type: i32,
+        node_info: NodeInfo,
     ) -> Result<(), Error> {
         for (id_hash, records) in records_by_hash {
-            Self::handle_read_repair(&records, &rep_nodes, id_hash, query, table_type)?;
+            Self::handle_read_repair(&records, &rep_nodes, id_hash, query, table_type, node_info)?;
         }
         Ok(())
     }
@@ -1673,11 +2058,30 @@ impl Node {
         id: &String,
         result: String,
         values: &[String],
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> Result<(), Error> {
+        let node_info = (nodes, nodes_i);
         if query.contains("seguimientoVuelos") {
-            Self::delete_from_table(query, "estadoVuelos", rep_nodes, id, &result, values)?;
+            Self::delete_from_table(
+                query,
+                "estadoVuelos",
+                rep_nodes,
+                id,
+                &result,
+                values,
+                node_info,
+            )?;
         } else if query.contains("estadoVuelos") {
-            Self::delete_from_table(query, "seguimientoVuelos", rep_nodes, id, &result, values)?;
+            Self::delete_from_table(
+                query,
+                "seguimientoVuelos",
+                rep_nodes,
+                id,
+                &result,
+                values,
+                node_info,
+            )?;
         };
         Ok(())
     }
@@ -1689,12 +2093,24 @@ impl Node {
         values: Vec<String>,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &str,
+        node_info: NodeInfo,
     ) -> Result<(), Error> {
+        let (nodes, nodes_i) = node_info;
         if query.contains("seguimientoVuelos") {
-            *result = Self::execute_select(&query_select, &values, rep_nodes, 2, id)?.1;
+            *result =
+                Self::execute_select(&query_select, &values, rep_nodes, 2, id, nodes, nodes_i)?.1;
         } else if query.contains("estadoVuelos") {
             let table_type = if query.contains("origin") { 0 } else { 1 };
-            *result = Self::execute_select(&query_select, &values, rep_nodes, table_type, id)?.1;
+            *result = Self::execute_select(
+                &query_select,
+                &values,
+                rep_nodes,
+                table_type,
+                id,
+                nodes,
+                nodes_i,
+            )?
+            .1;
         };
         Ok(())
     }
@@ -1703,7 +2119,10 @@ impl Node {
         query: &str,
         id: &String,
         rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        nodes: &Arc<Mutex<usize>>,
+        nodes_i: &Arc<Mutex<Vec<String>>>,
     ) -> Option<Result<Frame, Error>> {
+        let node_info = (nodes, nodes_i);
         if !query.contains("WHERE") {
             let parts: Vec<&str> = query.split_whitespace().collect();
             if let Some(from_index) = parts.iter().position(|&x| x.eq_ignore_ascii_case("FROM")) {
@@ -1713,7 +2132,7 @@ impl Node {
                     }
                 }
             }
-            return Some(Self::clear_db(id, query, rep_nodes));
+            return Some(Self::clear_db(id, query, rep_nodes, node_info));
         }
         None
     }
@@ -1726,111 +2145,188 @@ impl Node {
         e: Error,
         index: usize,
     ) -> String {
-        if !query.contains("SELECT") {
-            log_query_to_file(id, query);
-        }
         if !query.contains("INSERT") {
             manage_node_unavailable(replicator_nodes, id, query, table_type, e, index)
         } else {
-            format!("{},{},QUERY_RESULT,{}", id, 0, "Executed on Replicators")
+            format!("{}/{}/QUERY_RESULT/{}", id, 0, "Executed on Replicators")
         }
     }
-
-    fn recovery_query_node(
-        node_id: &str,
-        node: &Node,
-        query: &str,
-        remaining_lines: &mut Vec<String>,
-        line: &String,
-    ) -> ControlFlow<()> {
-        if node_id == node.id.as_str() {
-            let (pk_origin, pk_destiny) = match is_pk_destiny_or_origin(query) {
-                Ok(value) => value,
-                Err(_) => {
-                    remaining_lines.push(line.to_string());
-                    return ControlFlow::Break(());
-                }
-            };
-
-            let table_types = match (pk_origin, pk_destiny) {
-                (true, false) => vec![0],
-                (false, true) => vec![1],
-                (false, false) => vec![2],
-                (true, true) => vec![0, 1],
-            };
-            let mut flag = true;
-            for table_type in table_types {
-                if query.contains("INSERT") {
-                    let value = extract_values_insert(query, table_type).unwrap_or_default();
-                    let id_hash = hashing(value);
-                    flag = id_hash.to_string() == node_id;
-                }
-                if flag
-                    && execute_node_query_recovery(
-                        query,
-                        &node.id.to_string(),
-                        &node.id.to_string(),
-                        table_type,
+    fn match_connections(
+        connect_info: (String, &Arc<String>, NodeInfo),
+        rep_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        mut stream: TcpStream,
+        accounts: &Option<Arc<Vec<Account>>>,
+        digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
+        neighbors: &Arc<Mutex<Vec<String>>>,
+        node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+    ) -> Result<(), Error> {
+        let (decrypt_data, id, node_info) = connect_info;
+        let (nodes, nodes_i) = node_info;
+        if decrypt_data.starts_with("FRAME|") {
+            //conexion del cliente
+            match string_to_frame(&decrypt_data) {
+                Ok(frame) => {
+                    let rep_nodes_c = Arc::clone(rep_nodes);
+                    Self::handle_client_connection(
+                        &mut stream,
+                        rep_nodes_c,
+                        frame,
+                        id,
+                        accounts,
+                        nodes,
+                        nodes_i,
                     )
-                    .is_err()
-                {
-                    remaining_lines.push(line.clone());
-                    break;
+                }
+                Err(e) => {
+                    println!("Error al convertir string a Frame: {:?}", e);
+                    Err(e)
                 }
             }
         } else {
-            remaining_lines.push(line.to_string());
+            // conexión de nodo
+            Self::handle_node_connection(
+                &mut stream,
+                digest,
+                &decrypt_data,
+                neighbors,
+                node_connections,
+                (node_info, id),
+            )
         }
-        ControlFlow::Continue(())
     }
-    fn recovery_query_rep(
-        rep_id: &str,
-        node: &Node,
+
+    fn query_for_pk(
+        guard_node_count: (MutexGuard<'_, usize>, MutexGuard<'_, Vec<String>>),
+        id_info: (bool, bool, &String),
         query: &str,
-        r_lines: &mut Vec<String>,
-        line: &String,
-        node_id: &str,
-    ) -> ControlFlow<()> {
-        if rep_id == node.id.as_str() {
-            let (pk_origin, pk_destiny) = match is_pk_destiny_or_origin(query) {
-                Ok(value) => value,
-                Err(_) => {
-                    r_lines.push(line.to_string());
-                    return ControlFlow::Break(());
-                }
-            };
-
-            let table_types = match (pk_origin, pk_destiny) {
-                (true, false) => vec![0],
-                (false, true) => vec![1],
-                (false, false) => vec![2],
-                (true, true) => vec![0, 1],
-            };
-
-            let mut flag = true;
-            for table_type in table_types {
-                if query.contains("INSERT") {
-                    let value = extract_values_insert(query, table_type).unwrap_or_default();
-                    let id_hash = hashing(value);
-                    flag = id_hash.to_string() == node_id;
-                }
-                if flag
-                    && execute_node_query_recovery(
-                        query,
-                        &node_id.to_string(),
-                        &rep_id.to_string(),
-                        table_type,
-                    )
-                    .is_err()
-                {
-                    r_lines.push(line.clone());
-                    break;
+        result_b: &mut Vec<u8>,
+        rep: MutexGuard<'_, HashMap<String, Vec<String>>>,
+        node_info: NodeInfo,
+        frame: &mut Frame,
+    ) -> Result<(), Error> {
+        let (nodes_count, inactive_nodes) = guard_node_count;
+        let (pk_origin, pk_destiny, id) = id_info;
+        for node_id in 1..=*nodes_count {
+            if !inactive_nodes.contains(&node_id.to_string()) {
+                let table_types = match (pk_origin, pk_destiny) {
+                    (true, false) => vec![0],   // Solo origen
+                    (false, true) => vec![1],   // Solo destino
+                    (false, false) => vec![2],  // Ni origen ni destino
+                    (true, true) => vec![0, 1], // Ambos
+                };
+                for t_type in table_types {
+                    if let Some(new_frame) = Self::manage_query_exe(
+                        node_id, id, query, result_b, t_type, &rep, node_info,
+                    )? {
+                        *frame = new_frame;
+                    }
                 }
             }
-        } else {
-            r_lines.push(line.to_string());
         }
-        ControlFlow::Continue(())
+        Ok(())
+    }
+
+    /// Handles a new node joining the network
+    pub fn handle_new_node(
+        id: &String,
+        node_id: &str,
+        neighbors: &Arc<Mutex<Vec<String>>>,
+        node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+    ) -> Result<(), Error> {
+        if *id == "1" {
+            let new_node_id = node_id;
+            if let Ok(mut neighbors) = neighbors.lock() {
+                if !neighbors.contains(&new_node_id.to_owned()) {
+                    if let Err(e) = update_config_nodes(new_node_id) {
+                        eprintln!("Error updating config.txt: {}", e);
+                    }
+
+                    neighbors.push(new_node_id.to_owned());
+                    write_to_log("NODE_UP", new_node_id, "New node joined the network")?;
+
+                    if let Ok(mut connections) = node_connections.lock() {
+                        connections
+                            .entry(new_node_id.to_owned())
+                            .or_insert_with(Vec::new)
+                            .push("1".to_string());
+
+                        if let Some(conns) = connections.get_mut("1") {
+                            conns.push(new_node_id.to_owned());
+                        }
+                    }
+                }
+            }
+        };
+        Ok(())
+    }
+
+    fn process_monitoring_iteration(
+        gossip_digest: &Arc<Mutex<HashMap<String, GossipDigest>>>,
+        last_known_inactive: &Arc<Mutex<Vec<String>>>,
+        node_count: &Arc<Mutex<usize>>,
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        node_id: &Arc<String>,
+        accounts: &Option<Arc<Vec<Account>>>,
+    ) -> Result<(), Error> {
+        let digest_guard = gossip_digest
+            .lock()
+            .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
+        let total_nodes: usize = digest_guard.len();
+        let new_inactive_nodes: Vec<String> = digest_guard
+            .iter()
+            .filter(|(id, digest)| !digest.state && *id != "1")
+            .map(|(id, _)| id.clone())
+            .collect();
+        if let Ok(mut last_inactive) = last_known_inactive.lock() {
+            if let Ok(mut last_nodes_count) = node_count.lock() {
+                if *last_inactive != new_inactive_nodes || *last_nodes_count < total_nodes {
+                    update_replicators(replicator_nodes, &new_inactive_nodes, total_nodes)?;
+                    if **node_id == "1" {
+                        handle_node_status_changes(
+                            &new_inactive_nodes,
+                            &last_inactive,
+                            &digest_guard,
+                        )?;
+
+                        last_inactive.clone_from(&new_inactive_nodes);
+                        *last_nodes_count = total_nodes;
+
+                        Self::update_node_state(
+                            node_id,
+                            new_inactive_nodes,
+                            replicator_nodes,
+                            total_nodes,
+                            accounts,
+                        )?;
+                    }
+                }
+            }
+        }
+        drop(digest_guard);
+        Ok(())
+    }
+
+    fn update_node_state(
+        node_id: &Arc<String>,
+        new_inactive_nodes: Vec<String>,
+        replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+        total_nodes: usize,
+        accounts: &Option<Arc<Vec<Account>>>,
+    ) -> Result<(), Error> {
+        clear_node_directories(node_id, &new_inactive_nodes)?;
+        update_node_files(node_id, &new_inactive_nodes, replicator_nodes)?;
+        let temp_nodes = Arc::new(Mutex::new(total_nodes));
+        let temp_inactive = Arc::new(Mutex::new(new_inactive_nodes.clone()));
+        if let Err(e) = Self::execute_queries_from_file(
+            replicator_nodes,
+            node_id,
+            accounts,
+            &temp_nodes,
+            &temp_inactive,
+        ) {
+            println!("Error executing queries from file: {}", e);
+        };
+        Ok(())
     }
 }
 
@@ -1938,21 +2434,6 @@ mod tests {
     }
 
     #[test]
-    fn assert_non_seed_node_is_created_successfully() {
-        let id: usize = 3;
-
-        let node: Node = assert_node_is_created_with_valid_id(id);
-
-        assert_eq!(*node.id, id.to_string());
-        assert_node_has_correct_ip_address(&node, id);
-        assert!(!node.is_seed_node);
-        assert_node_has_correct_gossip_digest(&node, id);
-        assert_non_seed_node_has_correct_neighbors(&node, id);
-        assert_non_seed_node_has_correct_node_connections(&node, id);
-        assert_node_has_correct_replicators(node);
-    }
-
-    #[test]
     fn assert_node_is_not_created_with_invalid_id() {
         let result: Result<Node, Error> = Node::new("-1".to_string(), Configuration::new());
         assert!(result.is_err());
@@ -1964,19 +2445,13 @@ mod tests {
     }
 
     #[test]
-    fn assert_node_with_existing_id_is_not_created() {
-        let node: Result<Node, Error> = Node::new("7".to_string(), Configuration::new());
-
-        let duplicated_node: Result<Node, Error> = Node::new("7".to_string(), Configuration::new());
-
-        assert!(node.is_ok());
-        assert!(duplicated_node.is_err());
-    }
-
-    #[test]
     fn test_hashing() {
         let value = "test_key".to_string();
-        let result = hashing(value);
+        let result = hashing(
+            &value,
+            &Arc::new(Mutex::new(8)),
+            &Arc::new(Mutex::new(Vec::new())),
+        );
         assert!(result >= 1 && result <= 8);
     }
 

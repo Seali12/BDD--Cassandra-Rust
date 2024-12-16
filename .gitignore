@@ -14,3 +14,7 @@ Cargo.lock
 *.pdb
 
 .cache
+
+# Ignorar archivos específicos del entorno Docker
+# Dockerfile
+# docker-compose.yml
