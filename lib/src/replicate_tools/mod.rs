@@ -117,7 +117,6 @@ fn send_to_replicators(
 /// This function recive and id and a query
 /// then write them in a file.
 /// This is what the node read to be repaired
-
 fn read_replicator_response(
     mut stream: TcpStream,
     replicator: &String,

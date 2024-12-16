@@ -14,7 +14,9 @@ use crate::{
         },
     },
     crypto::encrypt_message,
+    dinamic_cluster::update_config_nodes,
     hash::hashing,
+    log::write_to_log,
     permissions::Permissions,
     protocols::native_protocol::{handle_error, process_query_result, Frame, OpCode},
     record::Record,
@@ -23,8 +25,9 @@ use rand::Rng;
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
-    io::{self, Write},
+    io::{self, Error, Write},
     net::{SocketAddr, TcpListener, TcpStream},
+    ops::ControlFlow,
     path::PathBuf,
     str::Lines,
     sync::{Arc, Mutex, MutexGuard},
@@ -407,20 +410,56 @@ pub fn handle_query(
     Ok(())
 }
 
-/// This function processes a log message received from a node, receive
-/// a query to log it for the dead node
-pub fn handle_log(parts: &[&str], log_queries: &Arc<Mutex<HashMap<String, String>>>) {
-    let id = parts[1];
-    let query_log = parts[3];
-    if let Ok(mut map) = log_queries.lock() {
-        if let Some(value) = map.get_mut(id) {
-            value.push_str(query_log);
-        } else {
-            map.insert(id.to_string(), query_log.to_string());
+pub fn handle_down_node(
+    node_id: &str,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
+    mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>,
+) {
+    let dead_node_id = node_id.to_owned();
+
+    if let Ok(mut inactive) = nodes_i.lock() {
+        if !inactive.contains(&dead_node_id) {
+            inactive.push(dead_node_id.clone());
+            if let Some(digest) = gossip_digest_guard.get_mut(&dead_node_id) {
+                digest.state = false;
+            }
         }
-    } else {
-        eprintln!("Failed to lock the mutex.");
     }
+}
+
+/// The seed node update the new node with the actual information in the cluster
+/// write the message in the file logs
+pub fn handle_new_node(
+    id: &String,
+    node_id: &str,
+    neighbors: &Arc<Mutex<Vec<String>>>,
+    node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+) -> Result<(), Error> {
+    if *id == "1" {
+        let new_node_id = node_id;
+        if let Ok(mut neighbors) = neighbors.lock() {
+            if !neighbors.contains(&new_node_id.to_owned()) {
+                if let Err(e) = update_config_nodes(new_node_id) {
+                    eprintln!("Error updating config.txt: {}", e);
+                }
+
+                neighbors.push(new_node_id.to_owned());
+                write_to_log("NODE_UP", new_node_id, "New node joined the network")?;
+
+                if let Ok(mut connections) = node_connections.lock() {
+                    connections
+                        .entry(new_node_id.to_owned())
+                        .or_insert_with(Vec::new)
+                        .push("1".to_string());
+
+                    if let Some(conns) = connections.get_mut("1") {
+                        conns.push(new_node_id.to_owned());
+                    }
+                }
+            }
+        }
+    };
+    Ok(())
 }
 
 /// Processes and executes a query on the local node, returning both a Frame response and formatted result string.
@@ -781,4 +820,84 @@ pub fn create_node_csv_files(
         }
     }
     Ok(())
+}
+
+pub fn process_sampling_iteration(
+    node_info: NodeInfo,
+    prev_inactive_clone: &Arc<Mutex<Vec<String>>>,
+    neighbors: &Arc<Mutex<Vec<String>>>,
+    id: &Arc<String>,
+    id_seed_node: usize,
+    node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+    rng: &mut rand::prelude::ThreadRng,
+) -> ControlFlow<()> {
+    let (nodes, inactive_nodes) = node_info;
+    let total_nodes = match nodes.lock() {
+        Ok(guard) => *guard,
+        Err(_) => return ControlFlow::Break(()),
+    };
+    let inactive = match inactive_nodes.lock() {
+        Ok(guard) => guard.clone(),
+        Err(_) => return ControlFlow::Break(()),
+    };
+    let mut prev_inactive_guard = match prev_inactive_clone.lock() {
+        Ok(guard) => guard,
+        Err(_) => return ControlFlow::Break(()),
+    };
+    let new_inactive: Vec<String> = inactive
+        .iter()
+        .filter(|node| !prev_inactive_guard.contains(node))
+        .cloned()
+        .collect();
+    *prev_inactive_guard = inactive.clone();
+    drop(prev_inactive_guard);
+    let replace = {
+        match neighbors.lock() {
+            Ok(n_guard) => n_guard
+                .iter()
+                .filter(|&n| *n != **id && *n != id_seed_node.to_string())
+                .cloned()
+                .collect::<Vec<String>>(),
+            Err(_) => return ControlFlow::Break(()),
+        }
+    };
+
+    handle_inactive_nodes(
+        new_inactive,
+        replace,
+        neighbors,
+        node_connections,
+        id,
+        rng,
+        (total_nodes, inactive),
+    );
+    ControlFlow::Continue(())
+}
+
+pub fn handle_inactive_nodes(
+    new_inactive: Vec<String>,
+    replace: Vec<String>,
+    neighbors: &Arc<Mutex<Vec<String>>>,
+    node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+    id: &Arc<String>,
+    rng: &mut rand::prelude::ThreadRng,
+    node_info: (usize, Vec<String>),
+) {
+    let (total_nodes, inactive) = node_info;
+    if !new_inactive.is_empty() {
+        let mut current_neighbors = replace.clone();
+        if !current_neighbors.is_empty() && !new_inactive.is_empty() {
+            *current_neighbors.last_mut().unwrap() = new_inactive[0].clone();
+        }
+
+        if let (Ok(n_guard), Ok(gard)) = (neighbors.lock(), node_connections.lock()) {
+            replace_neighbors(replace, current_neighbors, n_guard, gard, id);
+        }
+    } else {
+        let new_neigh = generate_rand_neighbors(rng, id, &total_nodes, &inactive);
+
+        if let (Ok(n_guard), Ok(gard)) = (neighbors.lock(), node_connections.lock()) {
+            replace_neighbors(replace, new_neigh, n_guard, gard, id);
+        }
+    }
 }

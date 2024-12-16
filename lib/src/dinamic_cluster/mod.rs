@@ -1,12 +1,11 @@
-use crate::crypto::encrypt_message;
+use crate::{crypto::encrypt_message, protocols::gossip_digest::GossipDigest};
 use std::{
     collections::{HashMap, HashSet},
-    fs::{File, OpenOptions},
-    io::{self, BufRead, BufReader, Error, Write},
+    fs::OpenOptions,
+    io::{self, Error, Write},
     net::TcpStream,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::{SystemTime, UNIX_EPOCH},
 };
 
 const BASE_PORT: usize = 8000;
@@ -163,88 +162,33 @@ pub fn notify_seed_node(new_node_id: &str) -> io::Result<()> {
         )),
     }
 }
-/// The seed node update the new node with the actual information in the cluster
-/// write the message in the file logs
-pub fn handle_new_node(
-    id: &String,
-    node_id: &str,
-    neighbors: &Arc<Mutex<Vec<String>>>,
-    node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-) -> Result<(), Error> {
-    if *id == "1" {
-        let new_node_id = node_id;
-        if let Ok(mut neighbors) = neighbors.lock() {
-            if !neighbors.contains(&new_node_id.to_owned()) {
-                if let Err(e) = update_config_nodes(new_node_id) {
-                    eprintln!("Error updating config.txt: {}", e);
-                }
 
-                neighbors.push(new_node_id.to_owned());
-                write_to_log("NODE_UP", new_node_id, "New node joined the network")?;
-
-                if let Ok(mut connections) = node_connections.lock() {
-                    connections
-                        .entry(new_node_id.to_owned())
-                        .or_insert_with(Vec::new)
-                        .push("1".to_string());
-
-                    if let Some(conns) = connections.get_mut("1") {
-                        conns.push(new_node_id.to_owned());
-                    }
+pub fn notify_dead_node(
+    dead_node: &str,
+    gossip_digest: &HashMap<String, GossipDigest>,
+) -> io::Result<()> {
+    for (node_id, digest) in gossip_digest.iter() {
+        let direction_node = BASE_IP_ADDRESS.to_owned() + node_id;
+        let address = format!("{}:{}", direction_node, BASE_PORT);
+        if digest.state && node_id != "1" {
+            if let Ok(mut stream) = TcpStream::connect(address) {
+                let message = format!("{}/1/DEAD_NODE/0", dead_node);
+                let encrypted_data = encrypt_message(&message);
+                if let Err(e) = stream.write_all(&encrypted_data) {
+                    eprintln!("Failed to notify node {} about dead node: {}", node_id, e);
                 }
             }
         }
-    };
+    }
     Ok(())
 }
 
-fn check_last_state(node_id: &str, event_type: &str) -> io::Result<bool> {
-    let file = match File::open("log.txt") {
-        Ok(file) => file,
-        Err(_) => return Ok(true),
-    };
-
-    let reader = BufReader::new(file);
-    let lines: Vec<String> = reader.lines().collect::<Result<_, _>>()?;
-
-    for line in lines.iter().rev() {
-        if line.contains(&format!("Nodo: {}", node_id)) {
-            return Ok(!line.contains(event_type));
-        }
-    }
-
-    Ok(true)
-}
-
-fn write_to_log(event_type: &str, node_id: &str, details: &str) -> io::Result<()> {
-    if (event_type == "NODE_DOWN" || event_type == "NODE_UP")
-        && !check_last_state(node_id, event_type)?
-    {
-        return Ok(());
-    }
-    let timestamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
-
-    let log_message = format!(
-        "[{}] {} - Nodo: {} - {}\n",
-        timestamp, event_type, node_id, details
-    );
-    let mut file = OpenOptions::new()
-        .create(true)
-        .append(true)
-        .open("log.txt")?;
-
-    file.write_all(log_message.as_bytes())
-}
-
-fn update_config_nodes(new_node_id: &str) -> io::Result<()> {
+pub fn update_config_nodes(new_node_id: &str) -> io::Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
         .truncate(true)
         .create(true)
-        .open("../node/config.txt")?;
+        .open("config.txt")?;
 
     writeln!(file, "nodes={}", new_node_id)?;
     Ok(())
@@ -275,4 +219,30 @@ pub fn info_inactive(
     *prev_inactive_guard = inactive.clone();
     drop(prev_inactive_guard);
     Some((total_nodes, inactive, new_inactive))
+}
+
+pub fn clear_node_directories(node_id: &str, _inactive_nodes: &[String]) -> io::Result<()> {
+    if node_id == "1" {
+        let base_path = PathBuf::from("tablas");
+        if base_path.exists() {
+            println!("Borrando directorios de nodos para recreación");
+
+            let temp_path = base_path.with_extension("temp");
+            if temp_path.exists() {
+                std::fs::remove_dir_all(&temp_path)?;
+            }
+            std::fs::create_dir_all(&temp_path)?;
+
+            for entry in (std::fs::read_dir(&base_path)?).flatten() {
+                if let Some(dir_name) = entry.file_name().to_str() {
+                    if dir_name.starts_with("nodo") {
+                        std::fs::remove_dir_all(entry.path())?;
+                    }
+                }
+            }
+
+            std::fs::remove_dir_all(&temp_path)?;
+        }
+    }
+    Ok(())
 }

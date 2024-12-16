@@ -7,6 +7,7 @@ pub mod dinamic_cluster;
 pub mod flight_selecter;
 pub mod flight_updater;
 pub mod hash;
+pub mod log;
 pub mod permissions;
 pub mod record;
 pub mod replicate_tools;
