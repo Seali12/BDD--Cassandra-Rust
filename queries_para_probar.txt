@@ -1,0 +1,73 @@
+
+DELETE FROM seguimientoVuelos
+
+DELETE FROM estadoVuelos
+
+DELETE FROM estadoVuelos WHERE origin = 'Yokohama' AND date = '2024-10-28'
+
+DELETE FROM estadoVuelos WHERE origin = 'Canberra' AND date = '2024-10-28'
+
+DELETE FROM estadoVuelos WHERE destiny = 'Rome' AND date = '2024-10-28'
+
+DELETE FROM estadoVuelos WHERE (origin = 'Melbourne' AND date = '2024-10-28') OR (origin = 'Canberra' AND date = '2024-10-28')
+
+DELETE FROM seguimientoVuelos WHERE flight_number = 'TT220';
+
+DELETE FROM seguimientoVuelos WHERE flight_number = 'PP716' OR flight_number = 'FF606';
+
+INSERT INTO estadoVuelos (flight_number,status,origin,destiny,date) VALUES ('9999', 'flying', 'Bolivia', 'Peru', '2024-10-28');
+
+DELETE FROM estadoVuelos WHERE origin = 'Bolivia' AND date = '2024-10-28'
+
+UPDATE estadoVuelos SET status = 'delayed' WHERE origin = 'Dublin' AND date = '2024-10-28';
+
+UPDATE estadoVuelos SET status = 'canceled' WHERE destiny = 'Sydney' AND date = '2024-10-28';
+
+UPDATE seguimientoVuelos SET fuel = 90, speed = 750, coordenates = '35.000000:7.000000', date = '2024-11-27', last_updated = '1732759200000000000' WHERE flight_number = 'TT220';
+
+CREATE TABLE estadoVuelos (flight_number text, status text, origin text, destiny text, date text, PRIMARY KEY ((origin, date), status)); 
+
+CREATE TABLE estadoVuelos (flight_number text, status text, origin text, destiny text, date text, PRIMARY KEY ((destiny, date), status)); 
+
+CREATE TABLE seguimientoVuelos (flight_number text, fuel int, speed int, coordenates text, origin text, destiny text, date text, PRIMARY KEY ((flight_number), fuel));
+
+SELECT * FROM estadoVuelos WHERE origin = 'Utrecht' AND date = '2024-10-28';
+
+SELECT * FROM seguimientoVuelos WHERE flight_number = 'GG707';
+
+SELECT * FROM estadoVuelos WHERE (origin = 'Utrecht' AND date = '2024-10-28') OR (origin = 'Ezeiza' AND date = '2024-10-28');
+
+SELECT * FROM seguimientoVuelos WHERE flight_number = 'TT220' OR flight_number = 'ZZ827';
+
+SELECT * FROM estadoVuelos WHERE (origin = 'Utrecht' AND date = '2024-10-28') OR (origin = 'Ezeiza' AND date = '2024-10-28') OR (origin = 'Yokohama' AND date = '2024-10-28') OR (origin = 'Dublin' AND date = '2024-10-28');
+
+corrida codigo
+
+cargo run node_id=numero accounts_file=accounts.txt config=config.txt
+
+cargo run localhost 8002 admin admin1234
+
+docker run -d \
+  --name node9 \
+  --network node_network \
+  -p 8089:8000 \
+  -v ${PWD}/node/accounts.txt:/app/node/accounts.txt \
+  -v ${PWD}/node/config.txt:/app/node/config.txt \
+  -v ${PWD}/node/tablas:/app/node/tablas \
+  -v ${PWD}/files:/app/files \
+  -v ${PWD}/node/queries.txt:/app/node/queries.txt \
+  24c2-mani-manito-node2:latest \
+  cargo run -- node_id=9 accounts_file=accounts.txt config=config.txt
+
+docker run -d \
+  --name node10 \
+  --network node_network \
+  -p 8090:8000 \
+  -v ${PWD}/node/accounts.txt:/app/node/accounts.txt \
+  -v ${PWD}/node/config.txt:/app/node/config.txt \
+  -v ${PWD}/node/tablas:/app/node/tablas \
+  -v ${PWD}/files:/app/files \
+  -v ${PWD}/node/queries.txt:/app/node/queries.txt \
+  24c2-mani-manito-node2:latest \
+  cargo run -- node_id=10 accounts_file=accounts.txt config=config.txt
+

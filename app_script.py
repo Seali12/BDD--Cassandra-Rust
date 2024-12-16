@@ -1,6 +1,5 @@
 import yaml
 
-# Lee el número de nodos desde el archivo
 config_file = "node/config.txt"
 def get_node_count(file_path):
     with open(file_path, "r") as file:
@@ -10,7 +9,6 @@ def get_node_count(file_path):
     raise ValueError("No se encontró la configuración de 'nodes' en el archivo.")
 
 def generate_docker_compose(node_count):
-    # Estructura base del docker-compose
     docker_compose = {
         "services": {},
         "networks": {
@@ -21,7 +19,6 @@ def generate_docker_compose(node_count):
         }
     }
 
-    # Configuración específica para node1
     docker_compose["services"]["node1"] = {
         "build": {
             "context": ".",
@@ -43,7 +40,6 @@ def generate_docker_compose(node_count):
         ]
     }
 
-    # Generar nodos adicionales
     for i in range(2, node_count + 1):
         node_name = f"node{i}"
         docker_compose["services"][node_name] = {
@@ -64,7 +60,6 @@ def generate_docker_compose(node_count):
             ]
         }
 
-    # Agregar cliente
     docker_compose["services"]["client1"] = {
         "build": {
             "context": ".",
@@ -83,7 +78,6 @@ def generate_docker_compose(node_count):
 
     return docker_compose
 
-# Generar el archivo docker-compose.yml
 def save_docker_compose(file_path, compose_content):
     with open(file_path, "w") as file:
         yaml.dump(compose_content, file, default_flow_style=False)

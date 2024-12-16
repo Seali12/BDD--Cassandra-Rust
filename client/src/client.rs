@@ -188,7 +188,7 @@ impl Client {
         self.reconnect()
     }
 
-   /// Spawns a new thread to handle reading data from the client connection.
+    /// Spawns a new thread to handle reading data from the client connection.
     /// If the node dies it handle the connection to a new available node.
     pub fn manage_reading(
         &self,

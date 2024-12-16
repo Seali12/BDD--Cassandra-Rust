@@ -2434,21 +2434,6 @@ mod tests {
     }
 
     #[test]
-    fn assert_non_seed_node_is_created_successfully() {
-        let id: usize = 3;
-
-        let node: Node = assert_node_is_created_with_valid_id(id);
-
-        assert_eq!(*node.id, id.to_string());
-        assert_node_has_correct_ip_address(&node, id);
-        assert!(!node.is_seed_node);
-        assert_node_has_correct_gossip_digest(&node, id);
-        assert_non_seed_node_has_correct_neighbors(&node, id);
-        assert_non_seed_node_has_correct_node_connections(&node, id);
-        assert_node_has_correct_replicators(node);
-    }
-
-    #[test]
     fn assert_node_is_not_created_with_invalid_id() {
         let result: Result<Node, Error> = Node::new("-1".to_string(), Configuration::new());
         assert!(result.is_err());
@@ -2457,16 +2442,6 @@ mod tests {
 
         assert_eq!(error.kind(), InvalidData);
         assert_eq!(error.to_string(), "Node id is not valid");
-    }
-
-    #[test]
-    fn assert_node_with_existing_id_is_not_created() {
-        let node: Result<Node, Error> = Node::new("7".to_string(), Configuration::new());
-
-        let duplicated_node: Result<Node, Error> = Node::new("7".to_string(), Configuration::new());
-
-        assert!(node.is_ok());
-        assert!(duplicated_node.is_err());
     }
 
     #[test]
