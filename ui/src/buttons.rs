@@ -154,6 +154,7 @@ fn create_action_buttons(
     });
 }
 
+/// Shows a dialog to add a new flight and manage user input
 pub fn insert_flight_dialog(
     ui: &Ui,
     show_dialog: &mut bool,
@@ -227,6 +228,7 @@ fn create_flight_action_buttons(
     });
 }
 
+/// Shows a dialog to add a tracked flight and manage user input
 pub fn insert_tracked_flight(
     ui: &Ui,
     show_dialog: &mut bool,

@@ -410,6 +410,7 @@ pub fn handle_query(
     Ok(())
 }
 
+/// Updates the list of inactive nodes and adjusts node gossip digest state
 pub fn handle_down_node(
     node_id: &str,
     nodes_i: &Arc<Mutex<Vec<String>>>,
@@ -775,6 +776,7 @@ pub fn execute_node_query_recovery(
     }
 }
 
+/// Creates directories for nodes inside the "tablas" directory.
 pub fn create_node_directories(nodes: usize) -> io::Result<()> {
     let base_path = PathBuf::from("tablas");
     if !base_path.exists() {
@@ -791,6 +793,7 @@ pub fn create_node_directories(nodes: usize) -> io::Result<()> {
     Ok(())
 }
 
+/// Creates CSV files for each node and its replicators inside their respective directory
 pub fn create_node_csv_files(
     nodes: usize,
     replicators: &HashMap<String, Vec<String>>,
@@ -822,6 +825,7 @@ pub fn create_node_csv_files(
     Ok(())
 }
 
+/// Makes a sampling interating to manage active and inactive nodes
 pub fn process_sampling_iteration(
     node_info: NodeInfo,
     prev_inactive_clone: &Arc<Mutex<Vec<String>>>,
@@ -849,7 +853,7 @@ pub fn process_sampling_iteration(
         .filter(|node| !prev_inactive_guard.contains(node))
         .cloned()
         .collect();
-    *prev_inactive_guard = inactive.clone();
+    prev_inactive_guard.clone_from(&inactive);
     drop(prev_inactive_guard);
     let replace = {
         match neighbors.lock() {
@@ -874,6 +878,7 @@ pub fn process_sampling_iteration(
     ControlFlow::Continue(())
 }
 
+/// Manages inactives nodes and updates connections and neighbors
 pub fn handle_inactive_nodes(
     new_inactive: Vec<String>,
     replace: Vec<String>,
@@ -887,7 +892,9 @@ pub fn handle_inactive_nodes(
     if !new_inactive.is_empty() {
         let mut current_neighbors = replace.clone();
         if !current_neighbors.is_empty() && !new_inactive.is_empty() {
-            *current_neighbors.last_mut().unwrap() = new_inactive[0].clone();
+            if let Some(last) = current_neighbors.last_mut() {
+                last.clone_from(&new_inactive[0]);
+            }
         }
 
         if let (Ok(n_guard), Ok(gard)) = (neighbors.lock(), node_connections.lock()) {

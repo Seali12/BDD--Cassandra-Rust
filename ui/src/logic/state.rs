@@ -286,6 +286,7 @@ impl State {
         }
     }
 
+    /// Updates status for origin airports, destiny airports and planes
     pub fn update_plane_status(&mut self, plane_number: &str, status: &str) {
         Self::update_status_in_airports(&mut self.airports, plane_number, status);
         Self::update_status_in_airports(&mut self.airports_destiny, plane_number, status);

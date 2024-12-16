@@ -7,6 +7,7 @@ use std::{
     time::{SystemTime, UNIX_EPOCH},
 };
 
+/// Handles node status changes and registers events in a log file and notifies about dead nodes
 pub fn handle_node_status_changes(
     new_inactive_nodes: &Vec<String>,
     last_inactive: &MutexGuard<'_, Vec<String>>,
@@ -26,6 +27,7 @@ pub fn handle_node_status_changes(
     Ok(())
 }
 
+/// Writes a message ina log file, if the event has not been registered recently
 pub fn write_to_log(event_type: &str, node_id: &str, details: &str) -> io::Result<()> {
     if (event_type == "NODE_DOWN" || event_type == "NODE_UP")
         && !check_last_state(node_id, event_type)?
@@ -34,7 +36,7 @@ pub fn write_to_log(event_type: &str, node_id: &str, details: &str) -> io::Resul
     }
     let timestamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .unwrap()
+        .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Timestamp error: {:?}", e)))?
         .as_secs();
 
     let log_message = format!(

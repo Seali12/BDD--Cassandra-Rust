@@ -1805,6 +1805,7 @@ impl Node {
         Ok(())
     }
 
+    /// Extracts and clear the value associated to a key
     pub fn extract_and_clear_key(
         log_queries: &Arc<Mutex<HashMap<String, String>>>,
         id_to_recover: &str,
@@ -2224,6 +2225,8 @@ impl Node {
         }
         Ok(())
     }
+
+    /// Handles a new node joining the network
     pub fn handle_new_node(
         id: &String,
         node_id: &str,
@@ -2285,7 +2288,7 @@ impl Node {
                             &digest_guard,
                         )?;
 
-                        *last_inactive = new_inactive_nodes.clone();
+                        last_inactive.clone_from(&new_inactive_nodes);
                         *last_nodes_count = total_nodes;
 
                         Self::update_node_state(

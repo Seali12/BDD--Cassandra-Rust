@@ -85,6 +85,7 @@ fn find_next_active_node(
     next
 }
 
+/// Updates replicators for active nodes
 pub fn update_replicators(
     replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
     inactive_nodes: &[String],
@@ -163,6 +164,7 @@ pub fn notify_seed_node(new_node_id: &str) -> io::Result<()> {
     }
 }
 
+/// Notifies about active nodes on a down node
 pub fn notify_dead_node(
     dead_node: &str,
     gossip_digest: &HashMap<String, GossipDigest>,
@@ -183,6 +185,7 @@ pub fn notify_dead_node(
     Ok(())
 }
 
+/// Updates the configuration file with the id of a new node
 pub fn update_config_nodes(new_node_id: &str) -> io::Result<()> {
     let mut file = OpenOptions::new()
         .write(true)
@@ -194,6 +197,7 @@ pub fn update_config_nodes(new_node_id: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Gets information about inactive nodes and new inactive nodes from the previous state
 pub fn info_inactive(
     nodes: &Arc<Mutex<usize>>,
     inactive_nodes: &Arc<Mutex<Vec<String>>>,
@@ -216,11 +220,12 @@ pub fn info_inactive(
         .filter(|node| !prev_inactive_guard.contains(node))
         .cloned()
         .collect();
-    *prev_inactive_guard = inactive.clone();
+    prev_inactive_guard.clone_from(&inactive);
     drop(prev_inactive_guard);
     Some((total_nodes, inactive, new_inactive))
 }
 
+/// Deletes directories associated to the nodes and recreates their structure
 pub fn clear_node_directories(node_id: &str, _inactive_nodes: &[String]) -> io::Result<()> {
     if node_id == "1" {
         let base_path = PathBuf::from("tablas");
