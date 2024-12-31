@@ -7,7 +7,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.client
-    command: sh -c "sleep 10 && cargo run node1 8000 admin admin1234"
+    command: sh -c "sleep 10 && /app/target/release/client node1 8000 admin admin1234"
     container_name: client1
     depends_on:
     - node1
@@ -21,7 +21,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: sh -c "sleep 10 && cargo run -- node_id=1 accounts_file=accounts.txt config=config.txt"
+    command: sh -c "sleep 10 && /app/target/release/node -- node_id=1 accounts_file=accounts.txt config=config.txt"
     container_name: node1
     depends_on:
     - node2
@@ -38,7 +38,7 @@ services:
     volumes:
     - ./node/accounts.txt:/app/node/accounts.txt
     - ./node/config.txt:/app/node/config.txt
-    - ./node/tablas:/app/node/tablas
+    - ./node/tablas/nodo1:/app/node/tablas/nodo1
     - ./files:/app/files
     - ./node/initial_data.txt:/app/node/initial_data.txt
     - ./node/queries.txt:/app/node/queries.txt
@@ -47,7 +47,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: cargo run -- node_id=2 accounts_file=accounts.txt config=config.txt
+    command: /app/target/release/node -- node_id=2 accounts_file=accounts.txt config=config.txt
     container_name: node2
     networks:
     - node_network
@@ -56,7 +56,7 @@ services:
     volumes:
     - ./node/accounts.txt:/app/node/accounts.txt
     - ./node/config.txt:/app/node/config.txt
-    - ./node/tablas:/app/node/tablas
+    - ./node/tablas/nodo2:/app/node/tablas/nodo2
     - ./files:/app/files
     - ./node/queries.txt:/app/node/queries.txt
 
@@ -64,7 +64,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: cargo run -- node_id=3 accounts_file=accounts.txt config=config.txt
+    command: /app/target/release/node -- node_id=3 accounts_file=accounts.txt config=config.txt
     container_name: node3
     networks:
     - node_network
@@ -73,7 +73,7 @@ services:
     volumes:
     - ./node/accounts.txt:/app/node/accounts.txt
     - ./node/config.txt:/app/node/config.txt
-    - ./node/tablas:/app/node/tablas
+    - ./node/tablas/nodo3:/app/node/tablas/nodo3
     - ./files:/app/files
     - ./node/queries.txt:/app/node/queries.txt
 
@@ -81,7 +81,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: cargo run -- node_id=4 accounts_file=accounts.txt config=config.txt
+    command: /app/target/release/node -- node_id=4 accounts_file=accounts.txt config=config.txt
     container_name: node4
     networks:
     - node_network
@@ -90,7 +90,7 @@ services:
     volumes:
     - ./node/accounts.txt:/app/node/accounts.txt
     - ./node/config.txt:/app/node/config.txt
-    - ./node/tablas:/app/node/tablas
+    - ./node/tablas/nodo4:/app/node/tablas/nodo4
     - ./files:/app/files
     - ./node/queries.txt:/app/node/queries.txt
 
@@ -98,7 +98,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: cargo run -- node_id=5 accounts_file=accounts.txt config=config.txt
+    command: /app/target/release/node -- node_id=5 accounts_file=accounts.txt config=config.txt
     container_name: node5
     networks:
     - node_network
@@ -107,7 +107,7 @@ services:
     volumes:
     - ./node/accounts.txt:/app/node/accounts.txt
     - ./node/config.txt:/app/node/config.txt
-    - ./node/tablas:/app/node/tablas
+    - ./node/tablas/nodo5:/app/node/tablas/nodo5
     - ./files:/app/files
     - ./node/queries.txt:/app/node/queries.txt
 
@@ -115,7 +115,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: cargo run -- node_id=6 accounts_file=accounts.txt config=config.txt
+    command: /app/target/release/node -- node_id=6 accounts_file=accounts.txt config=config.txt
     container_name: node6
     networks:
     - node_network
@@ -124,7 +124,7 @@ services:
     volumes:
     - ./node/accounts.txt:/app/node/accounts.txt
     - ./node/config.txt:/app/node/config.txt
-    - ./node/tablas:/app/node/tablas
+    - ./node/tablas/nodo6:/app/node/tablas/nodo6
     - ./files:/app/files
     - ./node/queries.txt:/app/node/queries.txt
 
@@ -132,7 +132,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: cargo run -- node_id=7 accounts_file=accounts.txt config=config.txt
+    command: /app/target/release/node -- node_id=7 accounts_file=accounts.txt config=config.txt
     container_name: node7
     networks:
     - node_network
@@ -141,7 +141,7 @@ services:
     volumes:
     - ./node/accounts.txt:/app/node/accounts.txt
     - ./node/config.txt:/app/node/config.txt
-    - ./node/tablas:/app/node/tablas
+    - ./node/tablas/nodo7:/app/node/tablas/nodo7
     - ./files:/app/files
     - ./node/queries.txt:/app/node/queries.txt
 
@@ -149,7 +149,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: cargo run -- node_id=8 accounts_file=accounts.txt config=config.txt
+    command: /app/target/release/node -- node_id=8 accounts_file=accounts.txt config=config.txt
     container_name: node8
     networks:
     - node_network
@@ -158,7 +158,7 @@ services:
     volumes:
     - ./node/accounts.txt:/app/node/accounts.txt
     - ./node/config.txt:/app/node/config.txt
-    - ./node/tablas:/app/node/tablas
+    - ./node/tablas/nodo8:/app/node/tablas/nodo8
     - ./files:/app/files
     - ./node/queries.txt:/app/node/queries.txt
 

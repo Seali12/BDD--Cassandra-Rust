@@ -32,7 +32,7 @@ def generate_docker_compose(node_count):
         "volumes": [
             "./node/accounts.txt:/app/node/accounts.txt",
             "./node/config.txt:/app/node/config.txt",
-            "./node/tablas:/app/node/tablas",
+            "./node/tablas/nodo{i}:/app/node/tablas/nodo{i}",
             "./files:/app/files",
             "./node/initial_data.txt:/app/node/initial_data.txt",
             "./node/queries.txt:/app/node/queries.txt",
@@ -54,7 +54,7 @@ def generate_docker_compose(node_count):
             "volumes": [
                 "./node/accounts.txt:/app/node/accounts.txt",
                 "./node/config.txt:/app/node/config.txt",
-                "./node/tablas:/app/node/tablas",
+                "./node/tablas/nodo{i}:/app/node/tablas/nodo{i}",
                 "./files:/app/files",
                 "./node/queries.txt:/app/node/queries.txt"
             ]

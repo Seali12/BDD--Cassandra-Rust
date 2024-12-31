@@ -287,8 +287,6 @@ fn add_id_to_new_table(
     for node_num in 1..=*nodes_count {
         if !nodes_inactive.contains(&node_num.to_string()) {
             let node_id = node_num.to_string();
-            println!("REPLICATORS PARA CREATE TABLE: {:?}", replicators);
-            println!("ID QUE BUSCA EN REP: {:?}", node_id);
             let replicator_ids = replicators.get(&node_id).ok_or(ErrorCql::Error)?;
             let base_path = Path::new("tablas").join(format!("nodo{}", node_id));
             fs::create_dir_all(&base_path)?;

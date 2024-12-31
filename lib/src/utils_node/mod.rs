@@ -14,7 +14,7 @@ use crate::{
         },
     },
     crypto::encrypt_message,
-    dinamic_cluster::update_config_nodes,
+    dinamic_cluster::{clear_node_directory, update_config_nodes, update_node_files},
     hash::hashing,
     log::write_to_log,
     permissions::Permissions,
@@ -195,6 +195,7 @@ pub fn execute_node_query(
 
                 stream.write_all(&encrypted_data)?;
             }
+
             Err(e) => {
                 eprintln!("Error executing query from Node {}: {}", node_id, e);
 
@@ -396,10 +397,8 @@ pub fn handle_query(
 ) -> io::Result<()> {
     if parts.len() >= 4 {
         let mut query: String = parts[3..].join("/");
-
         query.pop();
         query.pop();
-
         execute_node_query(&query, node_id, id, stream, "QUERY", table_type, node_info)?;
     } else {
         eprintln!("Invalid QUERY message format from Node {}", node_id);
@@ -415,7 +414,9 @@ pub fn handle_down_node(
     node_id: &str,
     nodes_i: &Arc<Mutex<Vec<String>>>,
     mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>,
-) {
+    own_id: &String,
+    nodes: &Arc<Mutex<usize>>,
+) -> io::Result<()> {
     let dead_node_id = node_id.to_owned();
 
     if let Ok(mut inactive) = nodes_i.lock() {
@@ -426,6 +427,7 @@ pub fn handle_down_node(
             }
         }
     }
+    Ok(())
 }
 
 /// The seed node update the new node with the actual information in the cluster
@@ -435,7 +437,9 @@ pub fn handle_new_node(
     node_id: &str,
     neighbors: &Arc<Mutex<Vec<String>>>,
     node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-) -> Result<(), Error> {
+    nodes: &Arc<Mutex<usize>>,
+    nodes_i: &Arc<Mutex<Vec<String>>>,
+) -> io::Result<()> {
     if *id == "1" {
         let new_node_id = node_id;
         if let Ok(mut neighbors) = neighbors.lock() {
@@ -459,8 +463,56 @@ pub fn handle_new_node(
                 }
             }
         }
-    };
+    }
     Ok(())
+}
+
+fn calculate_replicators(
+    nodes_count: usize,
+    inactive_nodes: &[String],
+) -> HashMap<String, Vec<String>> {
+    let mut replicators_map = HashMap::new();
+    let inactive_set: HashSet<String> = inactive_nodes.iter().cloned().collect();
+
+    for i in 1..=nodes_count {
+        let current = i.to_string();
+        if !inactive_set.contains(&current) {
+            let mut rep_list = Vec::new();
+
+            let mut next = i + 1;
+            if next > nodes_count {
+                next = 1;
+            }
+            while inactive_set.contains(&next.to_string()) {
+                next += 1;
+                if next > nodes_count {
+                    next = 1;
+                }
+                if next == i {
+                    break;
+                }
+            }
+
+            let mut prev = if i == 1 { nodes_count } else { i - 1 };
+            while inactive_set.contains(&prev.to_string()) {
+                prev = if prev == 1 { nodes_count } else { prev - 1 };
+                if prev == i {
+                    break;
+                }
+            }
+
+            if prev != i {
+                rep_list.push(prev.to_string());
+            }
+            if next != i && next != prev {
+                rep_list.push(next.to_string());
+            }
+
+            replicators_map.insert(current, rep_list);
+        }
+    }
+
+    replicators_map
 }
 
 /// Processes and executes a query on the local node, returning both a Frame response and formatted result string.
@@ -777,7 +829,7 @@ pub fn execute_node_query_recovery(
 }
 
 /// Creates directories for nodes inside the "tablas" directory.
-pub fn create_node_directories(nodes: usize) -> io::Result<()> {
+pub fn create_node_directory(node_id: &str) -> io::Result<()> {
     let base_path = PathBuf::from("tablas");
     if !base_path.exists() {
         return Err(io::Error::new(
@@ -785,41 +837,41 @@ pub fn create_node_directories(nodes: usize) -> io::Result<()> {
             "El directorio '../tablas' no existe",
         ));
     }
-    for i in 1..=nodes {
-        let dir_path = base_path.join(format!("nodo{}", i));
-        std::fs::create_dir_all(dir_path)?;
-    }
+    let dir_path = base_path.join(format!("nodo{}", node_id));
+    std::fs::create_dir_all(dir_path)?;
 
     Ok(())
 }
 
 /// Creates CSV files for each node and its replicators inside their respective directory
-pub fn create_node_csv_files(
-    nodes: usize,
+pub fn create_node_csv_files_for_node(
+    node_id: &str,
+    nodes: &usize,
     replicators: &HashMap<String, Vec<String>>,
 ) -> io::Result<()> {
     let seguimiento_header =
         "flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated\n";
     let estado_header = "flight_number,status,origin,destiny,date,last_updated\n";
-    for node_id in 1..=nodes {
-        let id = node_id.to_string();
-        let base_path = PathBuf::from("tablas").join(format!("nodo{}", id));
+    if let Ok(node_id_num) = node_id.parse::<usize>() {
+        if node_id_num <= *nodes {
+            let base_path = PathBuf::from("tablas").join(format!("nodo{}", node_id));
 
-        let rep_ids = replicators.get(&id).ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::NotFound,
-                format!("No se encontraron replicadores para el nodo {}", id),
-            )
-        })?;
-        let mut ids_to_process = vec![id.clone()];
-        ids_to_process.extend(rep_ids.iter().cloned());
-        for node_id in ids_to_process {
-            let seguimiento = base_path.join(format!("seguimientoVuelos{}.csv", node_id));
-            std::fs::write(seguimiento, seguimiento_header)?;
-            let estado_origen = base_path.join(format!("estadoVuelosOrigen{}.csv", node_id));
-            std::fs::write(estado_origen, estado_header)?;
-            let estado_destino = base_path.join(format!("estadoVuelosDestino{}.csv", node_id));
-            std::fs::write(estado_destino, estado_header)?;
+            let rep_ids = replicators.get(node_id).ok_or_else(|| {
+                io::Error::new(
+                    io::ErrorKind::NotFound,
+                    format!("No se encontraron replicadores para el nodo {}", node_id),
+                )
+            })?;
+            let mut ids_to_process = vec![node_id.to_string()];
+            ids_to_process.extend(rep_ids.iter().cloned());
+            for id in ids_to_process {
+                let seguimiento = base_path.join(format!("seguimientoVuelos{}.csv", id));
+                std::fs::write(seguimiento, seguimiento_header)?;
+                let estado_origen = base_path.join(format!("estadoVuelosOrigen{}.csv", id));
+                std::fs::write(estado_origen, estado_header)?;
+                let estado_destino = base_path.join(format!("estadoVuelosDestino{}.csv", id));
+                std::fs::write(estado_destino, estado_header)?;
+            }
         }
     }
     Ok(())

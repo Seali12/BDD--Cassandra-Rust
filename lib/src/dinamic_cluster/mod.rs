@@ -15,31 +15,46 @@ static BASE_IP_ADDRESS: &str = "node";
 /// and creates new directories for the node, with the header of the files
 pub fn update_node_files(
     node_id: &String,
-    _inactive_nodes: &[String],
     replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
 ) -> io::Result<()> {
-    if node_id != "1" {
-        return Ok(());
-    }
     let seguimiento_header =
         "flight_number,fuel,speed,coordenates,origin,destiny,date,last_updated\n";
     let state_header = "flight_number,status,origin,destiny,date,last_updated\n";
+
     let replicators = replicator_nodes
         .lock()
         .map_err(|e| io::Error::new(io::ErrorKind::Other, format!("Lock error: {:?}", e)))?;
-    let base_path = PathBuf::from("tablas");
-    std::fs::create_dir_all(&base_path)?;
-    for (node_id, rep_ids) in replicators.iter() {
-        let node_path = base_path.join(format!("nodo{}", node_id));
-        std::fs::create_dir_all(&node_path)?;
 
+    let base_path = PathBuf::from("tablas");
+    let node_path = base_path.join(format!("nodo{}", node_id));
+
+    // Buscar las réplicas asociadas al nodo actual
+    if let Some(rep_ids) = replicators.get(node_id) {
+        // Crear vector con el ID del nodo actual y sus réplicas
         let mut ids_to_process = vec![node_id.clone()];
         ids_to_process.extend(rep_ids.iter().cloned());
 
-        create_new_directories(ids_to_process, node_path, seguimiento_header, state_header)?;
+        // Crear archivos para el nodo actual y sus réplicas
+        for id in ids_to_process {
+            // Crear archivos CSV
+            let seguimiento = node_path.join(format!("seguimientoVuelos{}.csv", id));
+            std::fs::write(seguimiento, seguimiento_header)?;
+
+            let estado_origen = node_path.join(format!("estadoVuelosOrigen{}.csv", id));
+            std::fs::write(estado_origen, state_header)?;
+
+            let estado_destino = node_path.join(format!("estadoVuelosDestino{}.csv", id));
+            std::fs::write(estado_destino, state_header)?;
+        }
+
+        println!("Archivos recreados exitosamente para el nodo {}", node_id);
+    } else {
+        println!(
+            "No se encontraron configuraciones de réplica para el nodo {}",
+            node_id
+        );
     }
 
-    println!("Directorios y archivos recreados exitosamente");
     Ok(())
 }
 
@@ -226,28 +241,90 @@ pub fn info_inactive(
 }
 
 /// Deletes directories associated to the nodes and recreates their structure
-pub fn clear_node_directories(node_id: &str, _inactive_nodes: &[String]) -> io::Result<()> {
-    if node_id == "1" {
-        let base_path = PathBuf::from("tablas");
-        if base_path.exists() {
-            println!("Borrando directorios de nodos para recreación");
+pub fn clear_node_directory(node_id: &str) -> io::Result<()> {
+    let base_path = PathBuf::from("tablas");
+    let node_dir = format!("nodo{}", node_id);
+    let node_path = base_path.join(&node_dir);
 
-            let temp_path = base_path.with_extension("temp");
-            if temp_path.exists() {
-                std::fs::remove_dir_all(&temp_path)?;
-            }
-            std::fs::create_dir_all(&temp_path)?;
+    // Verificar si existe el directorio base
+    if base_path.exists() {
+        println!("Borrando directorio del nodo {} para recreación", node_id);
 
-            for entry in (std::fs::read_dir(&base_path)?).flatten() {
-                if let Some(dir_name) = entry.file_name().to_str() {
-                    if dir_name.starts_with("nodo") {
-                        std::fs::remove_dir_all(entry.path())?;
-                    }
+        // Verificar si existe el directorio específico del nodo
+        if node_path.exists() {
+            // Borrar solo el contenido del directorio
+            for entry in std::fs::read_dir(&node_path)? {
+                let entry = entry?;
+                let path = entry.path();
+                if path.is_file() {
+                    std::fs::remove_file(path)?;
                 }
             }
+        } else {
+            // Si no existe, crear el directorio
+            std::fs::create_dir_all(&node_path)?;
+        }
+    } else {
+        std::fs::create_dir_all(&base_path)?;
+        std::fs::create_dir_all(&node_path)?;
+    }
 
-            std::fs::remove_dir_all(&temp_path)?;
+    Ok(())
+}
+
+pub fn reorganize_directories(new_inactive_nodes: &Vec<String>, replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>, total_nodes: usize) {
+    let mut available_nodes = Vec::new();
+    for i in 1..=total_nodes {
+        let node_id_str = i.to_string();
+        if !new_inactive_nodes.contains(&node_id_str) {
+            available_nodes.push(node_id_str);
         }
     }
+    let replicator_string = {
+        let replicator_data = replicator_nodes.lock().unwrap();
+        let mut replicator_string = String::new();
+        for (key, values) in replicator_data.iter() {
+            replicator_string.push_str(&format!("{}:[{}];", key, values.join(",")));
+        }
+        replicator_string 
+    };
+    for node in available_nodes.iter() {
+        if node != "1" {
+            let direction_node = BASE_IP_ADDRESS.to_owned() + node;
+            let address = format!("{}:{}", direction_node, BASE_PORT);
+
+            if let Ok(mut stream) = TcpStream::connect(address) {
+                let message = format!("{}/{}/REORGANIZE/1", node, replicator_string);
+                let encrypted_data = encrypt_message(&message);
+                if let Err(e) = stream.write_all(&encrypted_data) {
+                    eprintln!("Failed to send REORGANIZE message to node {}: {}", node, e);
+                }
+            }
+        }
+    }
+}
+
+pub fn handle_reorganize_msg(parts: Vec<&str>) -> Result<(), Error> {
+    let node_id = parts[0];
+    let replicator_str = parts[1];
+    let mut replicator_nodes = HashMap::new();
+    for entry in replicator_str.split(';') {
+        if !entry.is_empty() {
+            if let Some((key, values_str)) = entry.split_once(':') {
+                let values = values_str
+                    .trim_start_matches('[')
+                    .trim_end_matches(']')
+                    .split(',')
+                    .map(|s| s.to_string())
+                    .collect();
+
+                replicator_nodes.insert(key.to_string(), values);
+            }
+        }
+    }
+    let rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>> =
+        Arc::new(Mutex::new(replicator_nodes));
+    clear_node_directory(node_id)?;
+    update_node_files(&node_id.to_string(), &rep_nodes)?;
     Ok(())
 }

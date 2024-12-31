@@ -5,7 +5,6 @@
 use lib::account::Account;
 use lib::configuration::Configuration;
 use lib::consistency::{get_consistency_level, ConsistencyLevel};
-use lib::dinamic_cluster::{clear_node_directories, update_config_nodes};
 use lib::hash::hashing;
 use lib::log::{handle_node_status_changes, write_to_log};
 use lib::permissions::Permissions;
@@ -30,15 +29,18 @@ use lib::{
 };
 use lib::{
     crypto::{decrypt_message, encrypt_message, send_encrypted_data, string_to_frame},
-    dinamic_cluster::{notify_seed_node, update_node_files, update_replicators},
+    dinamic_cluster::{
+        clear_node_directory, notify_seed_node, update_config_nodes, update_node_files,
+        update_replicators, handle_reorganize_msg, reorganize_directories
+    },
     replicate_tools::{handle_replicate, manage_node_unavailable, replicate_query},
     utils_node::{
         check_if_flight_exist, check_value_to_hash, choose_table_type, clear_files,
-        create_node_csv_files, create_node_directories, execute_pk_query, extract_value_from_query,
-        find_latest_records_by_flight, get_replicator_ids, group_records_by_hash, handle_query,
-        initialize_replicators, initilize_node_information, is_pk_destiny_or_origin,
-        parse_client_query, process_sampling_iteration, query_locally, values_to_hash,
-        write_files_for_insert,
+        create_node_csv_files_for_node, create_node_directory, execute_pk_query,
+        extract_value_from_query, find_latest_records_by_flight, get_replicator_ids,
+        group_records_by_hash, handle_query, initialize_replicators, initilize_node_information,
+        is_pk_destiny_or_origin, parse_client_query, process_sampling_iteration, query_locally,
+        values_to_hash, write_files_for_insert,
     },
 };
 use rand::Rng;
@@ -56,6 +58,8 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
+
+use crate::node;
 type NodeInfo<'a> = (&'a Arc<Mutex<usize>>, &'a Arc<Mutex<Vec<String>>>);
 type GossipMap = HashMap<String, GossipDigest>;
 type GossipGuard<'a> = MutexGuard<'a, GossipMap>;
@@ -102,8 +106,7 @@ impl Node {
         let seed: usize = configuration.get::<usize>("id_seed_node").unwrap_or(1);
         let is_seed: bool = id == seed.to_string();
         let mut node_conex = HashMap::new();
-        let nodes: usize = configuration.get::<usize>("nodes").unwrap_or(8);
-
+        let mut nodes: usize = configuration.get::<usize>("nodes").unwrap_or(8);
         for i in 1..=nodes {
             node_conex.insert(i.to_string(), Vec::new());
         }
@@ -115,12 +118,11 @@ impl Node {
             &Arc::new(Mutex::new(nodes)),
             &Arc::new(Mutex::new(Vec::new())),
         );
-        let init_file = match Self::prepare_directory(is_seed, nodes, &replicators, &configuration)
-        {
-            Ok(value) => value,
-            Err(value) => return *value,
-        };
-
+        let init_file =
+            match Self::prepare_node_directory(&id, &nodes, &replicators, &configuration) {
+                Ok(value) => value,
+                Err(value) => return *value,
+            };
         let node = Node {
             id: Arc::new(id.clone()),
             listener: Arc::new(listener),
@@ -157,26 +159,27 @@ impl Node {
         None
     }
 
-    fn prepare_directory(
-        is_seed_node: bool,
-        nodes: usize,
+    fn prepare_node_directory(
+        node_id: &str,
+        nodes: &usize,
         replicators: &HashMap<String, Vec<String>>,
         configuration: &Configuration,
     ) -> Result<String, Box<Result<Node, Error>>> {
         let mut initialization_file = String::new();
-        if is_seed_node {
-            if let Err(e) = create_node_directories(nodes) {
-                return Err(Box::new(Err(Error::new(
-                    InvalidData,
-                    format!("Failed to create node directories: {}", e),
-                ))));
-            }
-            if let Err(e) = create_node_csv_files(nodes, replicators) {
-                return Err(Box::new(Err(Error::new(
-                    InvalidData,
-                    format!("Failed to create CSV files: {}", e),
-                ))));
-            }
+
+        if let Err(e) = create_node_directory(node_id) {
+            return Err(Box::new(Err(Error::new(
+                InvalidData,
+                format!("Failed to create node directory: {}", e),
+            ))));
+        }
+        if let Err(e) = create_node_csv_files_for_node(node_id, &nodes, replicators) {
+            return Err(Box::new(Err(Error::new(
+                InvalidData,
+                format!("Failed to create CSV files: {}", e),
+            ))));
+        }
+        if node_id == "1" {
             initialization_file = configuration
                 .get::<String>("initialization_file")
                 .unwrap_or("initial_data.txt".to_string());
@@ -203,7 +206,6 @@ impl Node {
                     let query_length = query_bytes.len() as i32;
                     let mut body = query_length.to_be_bytes().to_vec();
                     body.extend_from_slice(&query_bytes);
-
                     match Self::handle_client_query(
                         &body,
                         Arc::clone(replicator_nodes),
@@ -589,10 +591,9 @@ impl Node {
             self.configuration.get::<usize>("nodes").unwrap_or(8),
         ));
         let accounts = None;
-
         thread::spawn(move || -> io::Result<()> {
             loop {
-                thread::sleep(Duration::from_secs(3));
+                thread::sleep(Duration::from_secs(2));
 
                 Self::process_monitoring_iteration(
                     &gossip_digest,
@@ -1770,7 +1771,7 @@ impl Node {
         let (message_type, parts, message) = message_info;
         let (node_id, id) = ids;
         let (stream, table_type) = shared_resources;
-        let (_nodes, nodes_i) = node_info;
+        let (nodes, nodes_i) = node_info;
         let (mut gossip_digest_guard, gossip_digest) = gossip_data;
 
         match message_type {
@@ -1790,10 +1791,13 @@ impl Node {
                 handle_query(parts, &node_id, id, stream, table_type, node_info)?;
             }
             "NEW_NODE" => {
-                handle_new_node(id, &node_id, neighbors, node_connections)?;
+                handle_new_node(id, &node_id, neighbors, node_connections, nodes, nodes_i)?;
             }
             "DEAD_NODE" => {
-                handle_down_node(&node_id, nodes_i, gossip_digest_guard);
+                handle_down_node(&node_id, nodes_i, gossip_digest_guard, id, nodes);
+            }
+            "REORGANIZE" => {
+                handle_reorganize_msg(parts)?;
             }
             _ => {
                 println!(
@@ -2280,20 +2284,18 @@ impl Node {
         if let Ok(mut last_inactive) = last_known_inactive.lock() {
             if let Ok(mut last_nodes_count) = node_count.lock() {
                 if *last_inactive != new_inactive_nodes || *last_nodes_count < total_nodes {
-                    update_replicators(replicator_nodes, &new_inactive_nodes, total_nodes)?;
+                    update_replicators(replicator_nodes, &new_inactive_nodes, total_nodes)?; // Actualiza replicadores con nodos inactivos
                     if **node_id == "1" {
                         handle_node_status_changes(
                             &new_inactive_nodes,
                             &last_inactive,
                             &digest_guard,
                         )?;
-
                         last_inactive.clone_from(&new_inactive_nodes);
                         *last_nodes_count = total_nodes;
-
                         Self::update_node_state(
                             node_id,
-                            new_inactive_nodes,
+                            new_inactive_nodes.clone(),
                             replicator_nodes,
                             total_nodes,
                             accounts,
@@ -2313,8 +2315,9 @@ impl Node {
         total_nodes: usize,
         accounts: &Option<Arc<Vec<Account>>>,
     ) -> Result<(), Error> {
-        clear_node_directories(node_id, &new_inactive_nodes)?;
-        update_node_files(node_id, &new_inactive_nodes, replicator_nodes)?;
+        clear_node_directory(node_id)?;
+        update_node_files(node_id, replicator_nodes)?;
+        reorganize_directories(&new_inactive_nodes, replicator_nodes, total_nodes);
         let temp_nodes = Arc::new(Mutex::new(total_nodes));
         let temp_inactive = Arc::new(Mutex::new(new_inactive_nodes.clone()));
         if let Err(e) = Self::execute_queries_from_file(
@@ -2326,9 +2329,13 @@ impl Node {
         ) {
             println!("Error executing queries from file: {}", e);
         };
+
         Ok(())
     }
 }
+
+
+
 
 // *************************************************************************************************************************************************************************************
 #[cfg(test)]
