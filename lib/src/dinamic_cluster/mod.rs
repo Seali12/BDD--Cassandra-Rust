@@ -135,31 +135,6 @@ pub fn update_replicators(
     Ok(())
 }
 
-fn create_new_directories(
-    ids_to_process: Vec<String>,
-    node_path: PathBuf,
-    seguimiento_header: &str,
-    estado_header: &str,
-) -> Result<(), Error> {
-    for id in ids_to_process {
-        create_file_with_header(
-            &node_path,
-            &format!("seguimientoVuelos{}.csv", id),
-            seguimiento_header,
-        )?;
-        create_file_with_header(
-            &node_path,
-            &format!("estadoVuelosOrigen{}.csv", id),
-            estado_header,
-        )?;
-        create_file_with_header(
-            &node_path,
-            &format!("estadoVuelosDestino{}.csv", id),
-            estado_header,
-        )?;
-    }
-    Ok(())
-}
 /// sends a message TCP to the seed node indicating that there is a new node in the cluster
 pub fn notify_seed_node(new_node_id: &str) -> io::Result<()> {
     let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
@@ -244,7 +219,7 @@ pub fn info_inactive(
 pub fn clear_node_directory(node_id: &str) -> io::Result<()> {
     let base_path = PathBuf::from("tablas");
     let node_dir = format!("nodo{}", node_id);
-    let node_path = base_path.join(&node_dir);
+    let node_path = base_path.join(node_dir);
 
     // Verificar si existe el directorio base
     if base_path.exists() {
@@ -272,7 +247,11 @@ pub fn clear_node_directory(node_id: &str) -> io::Result<()> {
     Ok(())
 }
 
-pub fn reorganize_directories(new_inactive_nodes: &Vec<String>, replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>, total_nodes: usize) {
+pub fn reorganize_directories(
+    new_inactive_nodes: &[String],
+    replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
+    total_nodes: usize,
+) {
     let mut available_nodes = Vec::new();
     for i in 1..=total_nodes {
         let node_id_str = i.to_string();
@@ -286,7 +265,7 @@ pub fn reorganize_directories(new_inactive_nodes: &Vec<String>, replicator_nodes
         for (key, values) in replicator_data.iter() {
             replicator_string.push_str(&format!("{}:[{}];", key, values.join(",")));
         }
-        replicator_string 
+        replicator_string
     };
     for node in available_nodes.iter() {
         if node != "1" {

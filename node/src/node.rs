@@ -30,8 +30,8 @@ use lib::{
 use lib::{
     crypto::{decrypt_message, encrypt_message, send_encrypted_data, string_to_frame},
     dinamic_cluster::{
-        clear_node_directory, notify_seed_node, update_config_nodes, update_node_files,
-        update_replicators, handle_reorganize_msg, reorganize_directories
+        clear_node_directory, handle_reorganize_msg, notify_seed_node, reorganize_directories,
+        update_config_nodes, update_node_files, update_replicators,
     },
     replicate_tools::{handle_replicate, manage_node_unavailable, replicate_query},
     utils_node::{
@@ -50,7 +50,6 @@ use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::{
     collections::{HashMap, HashSet},
-    env,
     fs::File,
     io::{self, BufRead, BufReader, Error, ErrorKind::InvalidData, Read, Write},
     net::{TcpListener, TcpStream},
@@ -58,8 +57,6 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-
-use crate::node;
 type NodeInfo<'a> = (&'a Arc<Mutex<usize>>, &'a Arc<Mutex<Vec<String>>>);
 type GossipMap = HashMap<String, GossipDigest>;
 type GossipGuard<'a> = MutexGuard<'a, GossipMap>;
@@ -106,7 +103,7 @@ impl Node {
         let seed: usize = configuration.get::<usize>("id_seed_node").unwrap_or(1);
         let is_seed: bool = id == seed.to_string();
         let mut node_conex = HashMap::new();
-        let mut nodes: usize = configuration.get::<usize>("nodes").unwrap_or(8);
+        let nodes: usize = configuration.get::<usize>("nodes").unwrap_or(8);
         for i in 1..=nodes {
             node_conex.insert(i.to_string(), Vec::new());
         }
@@ -118,11 +115,10 @@ impl Node {
             &Arc::new(Mutex::new(nodes)),
             &Arc::new(Mutex::new(Vec::new())),
         );
-        let init_file =
-            match Self::prepare_node_directory(&id, &nodes, &replicators, &configuration) {
-                Ok(value) => value,
-                Err(value) => return *value,
-            };
+        match Self::prepare_node_directory(&id, &nodes, &replicators) {
+            Ok(value) => value,
+            Err(value) => return *value,
+        }
         let node = Node {
             id: Arc::new(id.clone()),
             listener: Arc::new(listener),
@@ -136,11 +132,6 @@ impl Node {
             nodes: Arc::new(Mutex::new(nodes)),
             inactive_nodes: Arc::new(Mutex::new(Vec::new())),
         };
-        let nodes_i = &Arc::new(Mutex::new(Vec::new()));
-        if is_seed {
-            node.init_data(&id, init_file, &Arc::new(Mutex::new(nodes)), nodes_i)?;
-        }
-
         if let Some(value) = Self::notify_new_node(nodes, id) {
             return value;
         }
@@ -163,28 +154,21 @@ impl Node {
         node_id: &str,
         nodes: &usize,
         replicators: &HashMap<String, Vec<String>>,
-        configuration: &Configuration,
-    ) -> Result<String, Box<Result<Node, Error>>> {
-        let mut initialization_file = String::new();
-
+    ) -> Result<(), Box<Result<Node, Error>>> {
         if let Err(e) = create_node_directory(node_id) {
             return Err(Box::new(Err(Error::new(
                 InvalidData,
                 format!("Failed to create node directory: {}", e),
             ))));
         }
-        if let Err(e) = create_node_csv_files_for_node(node_id, &nodes, replicators) {
+        if let Err(e) = create_node_csv_files_for_node(node_id, nodes, replicators) {
             return Err(Box::new(Err(Error::new(
                 InvalidData,
                 format!("Failed to create CSV files: {}", e),
             ))));
         }
-        if node_id == "1" {
-            initialization_file = configuration
-                .get::<String>("initialization_file")
-                .unwrap_or("initial_data.txt".to_string());
-        }
-        Ok(initialization_file)
+
+        Ok(())
     }
 
     fn execute_queries_from_file(
@@ -352,51 +336,6 @@ impl Node {
                 }
             }
         }
-        Ok(())
-    }
-
-    fn init_data(
-        &self,
-        id: &String,
-        initialization_file: String,
-        nodes: &Arc<Mutex<usize>>,
-        nodes_i: &Arc<Mutex<Vec<String>>>,
-    ) -> io::Result<()> {
-        let current_dir = env::current_dir()?;
-        let file_path = current_dir.join(initialization_file);
-        let file = File::open(file_path)?;
-        let reader = BufReader::new(file);
-        for (index, line) in reader.lines().enumerate() {
-            match line {
-                Ok(query) => {
-                    let query_bytes = query.into_bytes();
-                    let query_length = query_bytes.len() as i32;
-                    let mut body = query_length.to_be_bytes().to_vec();
-                    body.extend_from_slice(&query_bytes);
-                    match Self::handle_client_query(
-                        &body,
-                        Arc::clone(&self.replicator_nodes),
-                        id,
-                        &self.accounts,
-                        nodes,
-                        nodes_i,
-                        &false,
-                    ) {
-                        Ok(Frame {
-                            opcode: OpCode::Error,
-                            body,
-                            ..
-                        }) => {
-                            let error_message = String::from_utf8_lossy(&body);
-                            println!("Error executing query {}: {}", index + 1, error_message);
-                        }
-                        _ => println!(),
-                    }
-                }
-                Err(e) => println!("Error reading line {}: {}", index + 1, e),
-            }
-        }
-        println!("Finished processing all queries");
         Ok(())
     }
 
@@ -1771,7 +1710,7 @@ impl Node {
         let (message_type, parts, message) = message_info;
         let (node_id, id) = ids;
         let (stream, table_type) = shared_resources;
-        let (nodes, nodes_i) = node_info;
+        let (_, nodes_i) = node_info;
         let (mut gossip_digest_guard, gossip_digest) = gossip_data;
 
         match message_type {
@@ -1791,10 +1730,10 @@ impl Node {
                 handle_query(parts, &node_id, id, stream, table_type, node_info)?;
             }
             "NEW_NODE" => {
-                handle_new_node(id, &node_id, neighbors, node_connections, nodes, nodes_i)?;
+                handle_new_node(id, &node_id, neighbors, node_connections)?;
             }
             "DEAD_NODE" => {
-                handle_down_node(&node_id, nodes_i, gossip_digest_guard, id, nodes);
+                handle_down_node(&node_id, nodes_i, gossip_digest_guard)?;
             }
             "REORGANIZE" => {
                 handle_reorganize_msg(parts)?;
@@ -2333,9 +2272,6 @@ impl Node {
         Ok(())
     }
 }
-
-
-
 
 // *************************************************************************************************************************************************************************************
 #[cfg(test)]

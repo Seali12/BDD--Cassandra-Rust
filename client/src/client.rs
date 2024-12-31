@@ -77,7 +77,7 @@ impl Client {
     ///  and the user and password
     ///
     pub fn connect(port: &u16, local_host: String) -> io::Result<()> {
-        Self::connect_with_user_and_pass(port, None, None, local_host)
+        Self::connect_with_user_and_pass(port, None, None, local_host, None)
     }
     /// Exceute client run with a user and password
     pub fn connect_with_user_and_pass(
@@ -85,8 +85,9 @@ impl Client {
         user: Option<String>,
         pass: Option<String>,
         local_host: String,
+        initial_data: Option<String>,
     ) -> io::Result<()> {
-        client_run(*port, user, pass, local_host)
+        client_run(*port, user, pass, local_host, initial_data)
     }
 
     fn reconnect_node(
@@ -272,10 +273,7 @@ impl Client {
                 }
                 Ok(())
             }
-            Err(e) => {
-                eprintln!("Error decodificando frame: {}", e);
-                Err(io::Error::new(io::ErrorKind::InvalidData, e))
-            }
+            Err(e) => Err(io::Error::new(io::ErrorKind::InvalidData, e)),
         }
     }
 
@@ -310,6 +308,7 @@ pub fn client_run(
     user: Option<String>,
     password: Option<String>,
     local_host: String,
+    initial_data: Option<String>,
 ) -> io::Result<()> {
     if local_host == "node1" {
         start_flight_updates()?;
@@ -337,10 +336,39 @@ pub fn client_run(
         manage_command_sending_from_ui(&client, listener, user.clone(), password.clone());
     let (tx, rx) = channel();
     let recv_handle = client.manage_reading(recv_client, tx, tx_auth, tx_require_auth, result_tx);
-    let stdin_handle = manage_command_sending(client, user, password, rx_auth, rx_require_auth);
+    let stdin_handle = manage_command_sending(
+        client.clone(),
+        user.clone(),
+        password.clone(),
+        rx_auth,
+        rx_require_auth,
+    );
     let handle_ui = send_rows_to_ui(result_rx);
 
+    if let Some(filepath) = initial_data {
+        process_initial_data(&client, &filepath, &user, &password)?; // por si el usuario quiere inicializar datos
+    }
     handle_close_connection(rx, recv_handle, socket_handle, stdin_handle, handle_ui)?;
+
+    Ok(())
+}
+
+fn process_initial_data(
+    client: &Arc<Client>,
+    filepath: &str,
+    user: &Option<String>,
+    password: &Option<String>,
+) -> io::Result<()> {
+    let file = File::open(filepath)?;
+    let reader = BufReader::new(file);
+
+    for line in reader.lines() {
+        let query = line?;
+        if !query.trim().is_empty() {
+            Client::send_command(client, &query, user, password)?;
+            thread::sleep(Duration::from_millis(150));
+        }
+    }
 
     Ok(())
 }

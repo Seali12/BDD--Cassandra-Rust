@@ -39,6 +39,7 @@ Para el cliente2:
 
 - Esto debe ser ejecutado una vez compilado la ui pero antes de escribir el usuario y la clave en la misma.
 - Parado en la carpeta client ejecutar lo siguiente: cargo run localhost 808{id} admin admin1234, por ejemplo si te queres conectar al nodo 2 haces cargo run localhost 8082 admin admin1234 o cargo run localhost 8090 admin admin1234 si te queres conectar al nodo 10.
+- Si se quiere inicializar la aplicacion con datos correr con la linea cargo run localhost 808{id} admin admin1234 initial_data.txt.
 
 ## Como usar en terminal (SIN DOCKER)
 

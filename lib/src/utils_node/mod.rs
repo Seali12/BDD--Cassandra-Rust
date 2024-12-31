@@ -14,7 +14,7 @@ use crate::{
         },
     },
     crypto::encrypt_message,
-    dinamic_cluster::{clear_node_directory, update_config_nodes, update_node_files},
+    dinamic_cluster::update_config_nodes,
     hash::hashing,
     log::write_to_log,
     permissions::Permissions,
@@ -25,7 +25,7 @@ use rand::Rng;
 use std::{
     collections::{HashMap, HashSet},
     fs::{self, File, OpenOptions},
-    io::{self, Error, Write},
+    io::{self, Write},
     net::{SocketAddr, TcpListener, TcpStream},
     ops::ControlFlow,
     path::PathBuf,
@@ -414,8 +414,6 @@ pub fn handle_down_node(
     node_id: &str,
     nodes_i: &Arc<Mutex<Vec<String>>>,
     mut gossip_digest_guard: MutexGuard<'_, HashMap<String, GossipDigest>>,
-    own_id: &String,
-    nodes: &Arc<Mutex<usize>>,
 ) -> io::Result<()> {
     let dead_node_id = node_id.to_owned();
 
@@ -437,8 +435,6 @@ pub fn handle_new_node(
     node_id: &str,
     neighbors: &Arc<Mutex<Vec<String>>>,
     node_connections: &Arc<Mutex<HashMap<String, Vec<String>>>>,
-    nodes: &Arc<Mutex<usize>>,
-    nodes_i: &Arc<Mutex<Vec<String>>>,
 ) -> io::Result<()> {
     if *id == "1" {
         let new_node_id = node_id;
@@ -465,54 +461,6 @@ pub fn handle_new_node(
         }
     }
     Ok(())
-}
-
-fn calculate_replicators(
-    nodes_count: usize,
-    inactive_nodes: &[String],
-) -> HashMap<String, Vec<String>> {
-    let mut replicators_map = HashMap::new();
-    let inactive_set: HashSet<String> = inactive_nodes.iter().cloned().collect();
-
-    for i in 1..=nodes_count {
-        let current = i.to_string();
-        if !inactive_set.contains(&current) {
-            let mut rep_list = Vec::new();
-
-            let mut next = i + 1;
-            if next > nodes_count {
-                next = 1;
-            }
-            while inactive_set.contains(&next.to_string()) {
-                next += 1;
-                if next > nodes_count {
-                    next = 1;
-                }
-                if next == i {
-                    break;
-                }
-            }
-
-            let mut prev = if i == 1 { nodes_count } else { i - 1 };
-            while inactive_set.contains(&prev.to_string()) {
-                prev = if prev == 1 { nodes_count } else { prev - 1 };
-                if prev == i {
-                    break;
-                }
-            }
-
-            if prev != i {
-                rep_list.push(prev.to_string());
-            }
-            if next != i && next != prev {
-                rep_list.push(next.to_string());
-            }
-
-            replicators_map.insert(current, rep_list);
-        }
-    }
-
-    replicators_map
 }
 
 /// Processes and executes a query on the local node, returning both a Frame response and formatted result string.
