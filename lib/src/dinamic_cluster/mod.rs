@@ -1,3 +1,5 @@
+use crate::protocols::native_protocol::Frame;
+use crate::protocols::native_protocol::OpCode;
 use crate::{crypto::encrypt_message, protocols::gossip_digest::GossipDigest};
 use std::{
     collections::{HashMap, HashSet},
@@ -306,4 +308,29 @@ pub fn handle_reorganize_msg(parts: Vec<&str>) -> Result<(), Error> {
     clear_node_directory(node_id)?;
     update_node_files(&node_id.to_string(), &rep_nodes)?;
     Ok(())
+}
+
+fn log_query_to_file(query: &str) -> io::Result<()> {
+    let mut file = OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open("queries.txt")?;
+    writeln!(file, "{}", query)?;
+    Ok(())
+}
+
+pub fn write_log(from_queries_file: &bool, query: String, result: &Result<Frame, Error>) {
+    if let Ok(frame) = result {
+        let should_skip_logging = *from_queries_file
+            || frame.opcode == OpCode::Error
+            || query.contains("SELECT")
+            || query.contains("CREATE TABLE")
+            || (query.contains("seguimientoVuelos") && query.contains("UPDATE"));
+
+        if !should_skip_logging {
+            if let Err(e) = log_query_to_file(&query) {
+                println!("Error logging query: {}", e);
+            }
+        }
+    }
 }

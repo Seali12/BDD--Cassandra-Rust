@@ -49,9 +49,7 @@ pub fn take_ip_address_from_socket(listener: &TcpListener) -> io::Result<String>
 
 /// Initializes a node's listener on a specific port based on its id
 /// and assign a gossip_digest
-pub fn initilize_node_information(
-    id: &str,
-) -> io::Result<(TcpListener, HashMap<String, GossipDigest>)> {
+pub fn init_node_gossip(id: &str) -> io::Result<(TcpListener, HashMap<String, GossipDigest>)> {
     let port: usize = BASE_PORT;
     let direction_node = BASE_IP_ADDRESS.to_owned() + id;
     let listener: TcpListener = TcpListener::bind(format!("{}:{}", direction_node, port))?;

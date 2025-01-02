@@ -27,8 +27,12 @@ Para los nodos y cliente1:
 - Para matar nodos utiliza el comando docker kill node{id}
 - Para cortar la ejecución ejecuta docker-compose down
 - En el caso de haber agregado nodos que no estan en el docker compose, hacer un docker kill node{id} y posteriormente ejecutar docker remove node{id} para poder hacer una corrida nueva.
-- Para agregar nuevos nodos (por ejemploel nodo 9) a la corrida se deberia ejecutar lo siguiente en el directorio del proyecto: 
- docker run -d `  --name node9 `  --network node_network `  -p 8089:8000 `  -v ${PWD}/node/accounts.txt:/app/node/accounts.txt `  -v ${PWD}/node/config.txt:/app/node/config.txt `  -v ${PWD}/node/tablas:/app/node/tablas `  -v ${PWD}/files:/app/files `  -v ${PWD}/node/queries.txt:/app/node/queries.txt `  24c2-mani-manito-node2:latest `  cargo run -- node_id=9 accounts_file=accounts.txt config=config.txt
+- Para agregar nuevos nodos (por ejemplo el nodo 9) a la corrida se deberia ejecutar lo siguiente en el directorio del proyecto: 
+ docker run -d `  --name node9 `  --network node_network `  -p 8089:8000 `  -v ${PWD}/node/accounts.txt:/app/node/accounts.txt `  -v ${PWD}/node/config.txt:/app/node/config.txt `  -v ${PWD}/node/tablas/nodo9:/app/node/tablas/nodo9 `  -v ${PWD}/files:/app/files `  -v ${PWD}/node/queries.txt:/app/node/queries.txt `  24c2-mani-manito-node2:latest `  /app/target/release/node -- node_id=9 accounts_file=/app/node/accounts.txt config=/app/node/config.txt
+
+ Si se quiere agregar un decimo nodo (nodo 10): 
+ docker run -d `  --name node10 `  --network node_network `  -p 8090:8000 `  -v ${PWD}/node/accounts.txt:/app/node/accounts.txt `  -v ${PWD}/node/config.txt:/app/node/config.txt `  -v ${PWD}/node/tablas/nodo10:/app/node/tablas/nodo10 `  -v ${PWD}/files:/app/files `  -v ${PWD}/node/queries.txt:/app/node/queries.txt `  24c2-mani-manito-node2:latest `  /app/target/release/node -- node_id=10 accounts_file=/app/node/accounts.txt config=/app/node/config.txt
+
 
 Para la UI:
 
