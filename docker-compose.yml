@@ -7,7 +7,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.client
-    command: sh -c "sleep 10 && /app/target/release/client node1 8000 admin admin1234"
+    command: /app/target/release/client node1 8000 admin admin1234
     container_name: client1
     depends_on:
     - node1
@@ -21,7 +21,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: sh -c "sleep 10 && /app/target/release/node -- node_id=1 accounts_file=accounts.txt config=config.txt"
+    command: /app/target/release/node -- node_id=1 accounts_file=accounts.txt config=config.txt
     container_name: node1
     depends_on:
     - node2
@@ -40,7 +40,6 @@ services:
     - ./node/config.txt:/app/node/config.txt
     - ./node/tablas/nodo1:/app/node/tablas/nodo1
     - ./files:/app/files
-    - ./node/initial_data.txt:/app/node/initial_data.txt
     - ./node/queries.txt:/app/node/queries.txt
     - ./node/log.txt:/app/node/log.txt
   node2:
