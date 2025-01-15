@@ -45,7 +45,9 @@ corrida codigo
 
 cargo run node_id=numero accounts_file=accounts.txt config=config.txt
 
-cargo run localhost 8002 admin admin1234
+cargo run localhost 8083 admin admin1234
+cargo run localhost 8083 admin admin1234 initial_data.txt
+
 
 docker run -d \
   --name node9 \
