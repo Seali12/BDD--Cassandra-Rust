@@ -36,6 +36,5 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     client_run(port, user, password, local_ip, initial_data)?;
-
     Ok(())
 }

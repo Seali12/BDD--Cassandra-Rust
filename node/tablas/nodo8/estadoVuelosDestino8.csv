@@ -1,0 +1,4 @@
+flight_number,status,origin,destiny,date,last_updated
+CC303,boarding,Canberra,New York,2024-10-28,1738193335680728350
+NN514,boarding,Jorge Newbery,Amsterdam,2024-10-28,1738193335945148788
+TT220,boarding,Tokyo,Los Angeles,2024-10-28,1738193336093559128

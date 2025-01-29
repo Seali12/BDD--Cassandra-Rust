@@ -1,0 +1,8 @@
+flight_number,status,origin,destiny,date,last_updated
+BB202,delayed,Barcelona,Gran Canaria,2024-10-28,1738194165666710967
+DD404,flying,Dublin,Paris,2024-10-28,1738194165723739661
+EE505,landed,Edinburgh,Rome,2024-10-28,1738194165745029594
+FF606,delayed,Frankfurt,Sydney,2024-10-28,1738194165762945633
+MM413,flying,Melbourne,Dubai,2024-10-28,1738194165888521562
+OO615,on time,Oslo,Singapore,2024-10-28,1738194165994120873
+SS119,landed,Gran Canaria,Seoul,2024-10-28,1738194166068943257

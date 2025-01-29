@@ -1,0 +1,10 @@
+flight_number,status,origin,destiny,date,last_updated
+DD404,flying,Dublin,Paris,2024-10-28,1738194165713328626
+EE505,landed,Edinburgh,Rome,2024-10-28,1738194165735977906
+HH808,boarding,Helsinki,Berlin,2024-10-28,1738194165791378279
+II909,flying,Istanbul,Madrid,2024-10-28,1738194165808362293
+JJ110,delayed,Jakarta,Cairo,2024-10-28,1738194165825728217
+KK211,on time,Kyoto,Moscow,2024-10-28,1738194165843722940
+NN514,boarding,Jorge Newbery,Amsterdam,2024-10-28,1738194165899007961
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-28,1738194166040806703
+ZZ826,landed,Brasil,San Francisco,2024-10-28,1738194166267192706

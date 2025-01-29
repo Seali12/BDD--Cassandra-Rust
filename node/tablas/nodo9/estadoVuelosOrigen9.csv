@@ -1,0 +1,9 @@
+flight_number,status,origin,destiny,date,last_updated
+FF606,delayed,Frankfurt,Sydney,2024-10-28,1738193937213564076
+GG707,on time,Geneva,Jorge Newbery,2024-10-28,1738193937232753287
+KK211,on time,Kyoto,Moscow,2024-10-28,1738193937315072412
+NN514,boarding,Jorge Newbery,Amsterdam,2024-10-28,1738193937373883630
+YY725,boarding,Yokohama,Lisbon,2024-10-28,1738193937671390219
+ZZ823,landed,Zurich,San Francisco,2024-10-28,1738193937692949980
+ZZ826,landed,Brasil,San Francisco,2024-10-28,1738193937755233468
+ZZ827,landed,Ezeiza,San Francisco,2024-10-28,1738193937776415054

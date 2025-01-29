@@ -1,0 +1,4 @@
+flight_number,status,origin,destiny,date,last_updated
+MM413,flying,Melbourne,Dubai,2024-10-28,1738194166446160282
+PP716,delayed,Prague,Hong Kong,2024-10-28,1738194166461882154
+PP000,AYUDA,Brasil,Paris,2024-10-29,1738194166500910272

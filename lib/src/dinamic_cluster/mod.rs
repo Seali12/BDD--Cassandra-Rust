@@ -319,7 +319,7 @@ fn log_query_to_file(query: &str) -> io::Result<()> {
     Ok(())
 }
 
-pub fn write_log(from_queries_file: &bool, query: String, result: &Result<Frame, Error>) {
+pub fn write_log(from_queries_file: &bool, query: String, result: &Result<Frame, Error>, id: &String) {
     if let Ok(frame) = result {
         let should_skip_logging = *from_queries_file
             || frame.opcode == OpCode::Error
@@ -328,9 +328,33 @@ pub fn write_log(from_queries_file: &bool, query: String, result: &Result<Frame,
             || (query.contains("seguimientoVuelos") && query.contains("UPDATE"));
 
         if !should_skip_logging {
-            if let Err(e) = log_query_to_file(&query) {
-                println!("Error logging query: {}", e);
+            if *id == "1".to_string() {
+                if let Err(e) = log_query_to_file(&query) {
+                    println!("Error logging query: {}", e);
+                }
+            }
+            else {
+                let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
+                let address = format!("{}:{}", direction_node, BASE_PORT);
+                let stream = TcpStream::connect(address.clone());
+                match stream {
+                    Ok(mut stream) => {
+                        let message = format!("{}/0/LOG/0", query);
+                        let encrypted_data = encrypt_message(&message);
+                        if let Err(e) = stream.write_all(&encrypted_data) {
+                            println!("Error writing to stream: {}", e);
+                        }
+                    }
+                    Err(e) => {
+                        println!("Failed to connect to seed node: {}", e);
+                    }
+                }
             }
         }
     }
+}
+
+pub fn handle_log_msg(parts: Vec<&str>) -> Result<(), Error> {
+    let query = parts[0];
+    log_query_to_file(query)
 }

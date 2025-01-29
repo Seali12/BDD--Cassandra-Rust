@@ -31,7 +31,7 @@ use lib::{
     crypto::{decrypt_message, encrypt_message, send_encrypted_data, string_to_frame},
     dinamic_cluster::{
         clear_node_directory, handle_reorganize_msg, notify_seed_node, reorganize_directories,
-        update_config_nodes, update_node_files, update_replicators, write_log,
+        update_config_nodes, update_node_files, update_replicators, write_log, handle_log_msg
     },
     replicate_tools::{handle_replicate, manage_node_unavailable, replicate_query},
     utils_node::{
@@ -746,7 +746,7 @@ impl Node {
         } else {
             Ok(handle_error(&ErrorCql::InvalidSyntax.to_string()))
         };
-        write_log(from_queries_file, query, &result); // si la query se ejecuto bien  y no es SELECT, CREATE TABLE ni son los updates del Updater, guardamos la query
+        write_log(from_queries_file, query, &result, id); // si la query se ejecuto bien  y no es SELECT, CREATE TABLE ni son los updates del Updater, guardamos la query
         result
     }
 
@@ -1628,9 +1628,9 @@ impl Node {
                     node_connections
                         .entry(id.to_string())
                         .or_default()
-                        .push(node_id.clone());
+                        .push(node_id.to_string());
                     node_connections
-                        .entry(node_id.clone())
+                        .entry(node_id.to_string())
                         .or_default()
                         .push(id.to_string());
                 }
@@ -1711,6 +1711,9 @@ impl Node {
             }
             "REORGANIZE" => {
                 handle_reorganize_msg(parts)?;
+            }
+            "LOG" => {
+                handle_log_msg(parts)?;
             }
             _ => {
                 println!(

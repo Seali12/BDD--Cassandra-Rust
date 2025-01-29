@@ -1,0 +1,4 @@
+flight_number,status,origin,destiny,date,last_updated
+II909,flying,Istanbul,Madrid,2024-10-28,1738192821070660637
+RR918,flying,Rio de Janeiro,Mumbai,2024-10-28,1738192822425288013
+YY725,boarding,Yokohama,Lisbon,2024-10-28,1738192823777912736

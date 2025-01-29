@@ -57,7 +57,6 @@ services:
     - ./node/config.txt:/app/node/config.txt
     - ./node/tablas/nodo2:/app/node/tablas/nodo2
     - ./files:/app/files
-    - ./node/queries.txt:/app/node/queries.txt
 
   node3:
     build:
@@ -74,7 +73,6 @@ services:
     - ./node/config.txt:/app/node/config.txt
     - ./node/tablas/nodo3:/app/node/tablas/nodo3
     - ./files:/app/files
-    - ./node/queries.txt:/app/node/queries.txt
 
   node4:
     build:
@@ -91,7 +89,6 @@ services:
     - ./node/config.txt:/app/node/config.txt
     - ./node/tablas/nodo4:/app/node/tablas/nodo4
     - ./files:/app/files
-    - ./node/queries.txt:/app/node/queries.txt
 
   node5:
     build:
@@ -108,7 +105,6 @@ services:
     - ./node/config.txt:/app/node/config.txt
     - ./node/tablas/nodo5:/app/node/tablas/nodo5
     - ./files:/app/files
-    - ./node/queries.txt:/app/node/queries.txt
 
   node6:
     build:
@@ -125,7 +121,6 @@ services:
     - ./node/config.txt:/app/node/config.txt
     - ./node/tablas/nodo6:/app/node/tablas/nodo6
     - ./files:/app/files
-    - ./node/queries.txt:/app/node/queries.txt
 
   node7:
     build:
@@ -142,7 +137,6 @@ services:
     - ./node/config.txt:/app/node/config.txt
     - ./node/tablas/nodo7:/app/node/tablas/nodo7
     - ./files:/app/files
-    - ./node/queries.txt:/app/node/queries.txt
 
   node8:
     build:
@@ -159,5 +153,4 @@ services:
     - ./node/config.txt:/app/node/config.txt
     - ./node/tablas/nodo8:/app/node/tablas/nodo8
     - ./files:/app/files
-    - ./node/queries.txt:/app/node/queries.txt
 

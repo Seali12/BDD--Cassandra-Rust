@@ -13,7 +13,6 @@ pub fn hashing(
     println!("VALUE QUE SE VA A HASHEAR: {}",value);
     const BASE_NODES: usize = 100;
     let base_node = (hash_value % BASE_NODES) + 1;
-    println!("VALOR BASE QUE DIO HASHING: {}", base_node);
     let target_node = ((base_node - 1) % *nodes_count) + 1;
     println!("TARGET NODE QUE DIO: {}", target_node);
 
