@@ -1,5 +1,4 @@
 use murmur3::murmur3_32;
-use std::collections::{HashMap, HashSet};
 use std::io::{self, Cursor};
 use std::sync::{Arc, Mutex};
 
@@ -51,49 +50,6 @@ fn get_node_replicators(target: usize, nodes: &usize, inactive_nodes: &[String])
     }
 
     (prev, next)
-}
-
-fn calculate_replicators(nodes: &usize, inactive_nodes: &[String]) -> HashMap<String, Vec<String>> {
-    let mut replicators_map = HashMap::new();
-    let inactive_set: HashSet<String> = inactive_nodes.iter().cloned().collect();
-
-    for i in 1..=*nodes {
-        let current = i.to_string();
-        if !inactive_set.contains(&current) {
-            let mut rep_list = Vec::new();
-            let mut next = i + 1;
-            if next > *nodes {
-                next = 1;
-            }
-            while inactive_set.contains(&next.to_string()) {
-                next += 1;
-                if next > *nodes {
-                    next = 1;
-                }
-                if next == i {
-                    break;
-                }
-            }
-            let mut prev = if i == 1 { *nodes } else { i - 1 };
-            while inactive_set.contains(&prev.to_string()) {
-                prev = if prev == 1 { *nodes } else { prev - 1 };
-                if prev == i {
-                    break;
-                }
-            }
-
-            if prev != i {
-                rep_list.push(prev.to_string());
-            }
-            if next != i && next != prev {
-                rep_list.push(next.to_string());
-            }
-
-            replicators_map.insert(current, rep_list);
-        }
-    }
-
-    replicators_map
 }
 
 pub fn hash_key(key: &str) -> io::Result<usize> {

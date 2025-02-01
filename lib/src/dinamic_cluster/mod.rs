@@ -1,6 +1,10 @@
 use crate::protocols::native_protocol::Frame;
 use crate::protocols::native_protocol::OpCode;
-use crate::{crypto::encrypt_message, protocols::gossip_digest::GossipDigest};
+use crate::{
+    crypto::{decrypt_message, encrypt_message},
+    protocols::gossip_digest::GossipDigest,
+};
+use std::io::Read;
 use std::{
     collections::{HashMap, HashSet},
     fs::OpenOptions,
@@ -9,7 +13,6 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
 };
-
 const BASE_PORT: usize = 8000;
 static BASE_IP_ADDRESS: &str = "node";
 
@@ -228,15 +231,14 @@ pub fn clear_node_directory(node_id: &str) -> io::Result<()> {
             for entry in std::fs::read_dir(&node_path)? {
                 let entry = entry?;
                 let path = entry.path();
-                if path.is_file() {
-                    if !path
+                if path.is_file()
+                    && !path
                         .file_name()
                         .and_then(|n| n.to_str())
                         .map(|name| name == queries_file)
                         .unwrap_or(false)
-                    {
-                        std::fs::remove_file(path)?;
-                    }
+                {
+                    std::fs::remove_file(path)?;
                 }
             }
         } else {
@@ -280,11 +282,9 @@ pub fn reorganize_directories(
             let address = format!("{}:{}", direction_node, BASE_PORT);
 
             if let Ok(mut stream) = TcpStream::connect(address) {
-                let message = format!("{}/{}/REORGANIZE/{}/{}/", 
-                    node, 
-                    replicator_string,
-                    inactive_string,
-                    total_nodes,
+                let message = format!(
+                    "{}/{}/REORGANIZE/{}/{}/",
+                    node, replicator_string, inactive_string, total_nodes,
                 );
                 let encrypted_data = encrypt_message(&message);
                 if let Err(e) = stream.write_all(&encrypted_data) {
@@ -343,4 +343,76 @@ pub fn write_log(
 pub fn handle_log_msg(parts: Vec<&str>, id: &String) -> Result<(), Error> {
     let query = parts[0];
     log_query_to_file(query, id)
+}
+
+pub fn handle_data_message(
+    parts: Vec<&str>,
+    id: &String,
+    stream: &mut TcpStream,
+) -> Option<Result<(), Error>> {
+    if parts.len() > 3 {
+        let mut full_message = String::new();
+
+        full_message.push_str(&parts[3..].join("/"));
+
+        let mut buffer = [0; 8192];
+        loop {
+            match stream.read(&mut buffer) {
+                Ok(0) => break,
+                Ok(n) => {
+                    let chunk = decrypt_message(&buffer[..n]);
+                    if !chunk.is_empty() {
+                        if let Some(content) = chunk.split("/").last() {
+                            full_message.push_str(content);
+                        }
+                    }
+                    if n < 8192 {
+                        break;
+                    }
+                }
+                Err(e) => {
+                    println!("Error leyendo stream: {:?}", e);
+                    break;
+                }
+            }
+        }
+
+        if let Some(value) = update_queries_file(id, full_message) {
+            return value;
+        }
+    }
+    None
+}
+
+fn update_queries_file(id: &String, full_message: String) -> Option<Option<Result<(), Error>>> {
+    let path = PathBuf::from("tablas")
+        .join(format!("nodo{}", id))
+        .join(format!("queries{}.txt", id));
+    if let Err(e) = std::fs::write(&path, "") {
+        println!("Error limpiando archivo: {:?}", e);
+        return Some(Some(Ok(())));
+    }
+
+
+    if let Err(e) = std::fs::write(path, full_message) {
+        println!("Error escribiendo queries: {:?}", e);
+    } else {
+        println!("Archivo actualizado exitosamente");
+    }
+    None
+}
+
+pub fn handle_respond_data(node_id: &str, id: &String) {
+    let path = PathBuf::from("tablas").join("nodo1").join("queries1.txt");
+    if let Ok(content) = std::fs::read_to_string(path) {
+        let direction_node = BASE_IP_ADDRESS.to_owned() + node_id;
+        let address = format!("{}:{}", direction_node, BASE_PORT);
+        if let Ok(mut node_stream) = TcpStream::connect(address) {
+            let message = format!("{}/0/RESPOND_DATA/{}", id, content);
+            let encrypted_data = encrypt_message(&message);
+            if let Err(e) = node_stream.write_all(&encrypted_data) {
+                println!("Error enviando RESPOND_DATA: {:?}", e);
+            }
+        }
+    }
 }
