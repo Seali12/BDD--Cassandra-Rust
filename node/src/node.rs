@@ -251,7 +251,7 @@ impl Node {
         Ok(())
     }
 
-    fn execute_queries_from_file(
+    fn exe_from_file(
         replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
         id: &String,
         accounts: &Option<Arc<Vec<Account>>>,
@@ -2279,7 +2279,6 @@ impl Node {
     fn handle_reorganize_msg(parts: Vec<&str>) -> Result<(), Error> {
         let node_id = parts[0];
         let replicator_str = parts[1];
-
         let mut replicator_nodes = HashMap::new();
         for entry in replicator_str.split(';') {
             if !entry.is_empty() {
@@ -2305,19 +2304,13 @@ impl Node {
         };
         clear_node_directory(node_id)?;
 
-        let rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>> =
+        let rep_n: Arc<Mutex<HashMap<String, Vec<String>>>> =
             Arc::new(Mutex::new(replicator_nodes));
         let inactive: Arc<Mutex<Vec<String>>> = Arc::new(Mutex::new(inactive_nodes));
         let nodes: Arc<Mutex<usize>> = Arc::new(Mutex::new(total_nodes));
-
-        update_node_files(&node_id.to_string(), &rep_nodes)?;
-        if let Err(e) = Self::execute_queries_from_file(
-            &rep_nodes,
-            &node_id.to_string(),
-            &None,
-            &nodes,
-            &inactive,
-        ) {
+        update_node_files(&node_id.to_string(), &rep_n)?;
+        if let Err(e) = Self::exe_from_file(&rep_n, &node_id.to_string(), &None, &nodes, &inactive)
+        {
             println!("Error executing queries from file: {}", e);
         };
         Ok(())

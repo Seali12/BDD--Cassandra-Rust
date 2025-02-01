@@ -192,33 +192,6 @@ pub fn update_config_nodes(new_node_id: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// Gets information about inactive nodes and new inactive nodes from the previous state
-pub fn info_inactive(
-    nodes: &Arc<Mutex<usize>>,
-    inactive_nodes: &Arc<Mutex<Vec<String>>>,
-    prev_inactive_clone: &Arc<Mutex<Vec<String>>>,
-) -> Option<(usize, Vec<String>, Vec<String>)> {
-    let total_nodes = match nodes.lock() {
-        Ok(guard) => *guard,
-        Err(_) => return None,
-    };
-    let inactive = match inactive_nodes.lock() {
-        Ok(guard) => guard.clone(),
-        Err(_) => return None,
-    };
-    let mut prev_inactive_guard = match prev_inactive_clone.lock() {
-        Ok(guard) => guard,
-        Err(_) => return None,
-    };
-    let new_inactive: Vec<String> = inactive
-        .iter()
-        .filter(|node| !prev_inactive_guard.contains(node))
-        .cloned()
-        .collect();
-    prev_inactive_guard.clone_from(&inactive);
-    drop(prev_inactive_guard);
-    Some((total_nodes, inactive, new_inactive))
-}
 
 /// Clears a node directory by removing all files except its queries file, creating necessary directories if they don't exist
 pub fn clear_node_directory(node_id: &str) -> io::Result<()> {
@@ -266,7 +239,6 @@ pub fn reorganize_directories(
             available_nodes.push(node_id_str);
         }
     }
-
     let replicator_string = {
         let replicator_data = replicator_nodes.lock().unwrap();
         let mut replicator_string = String::new();
@@ -277,7 +249,6 @@ pub fn reorganize_directories(
     };
 
     let inactive_string = new_inactive_nodes.join(";");
-
     for node in available_nodes.iter() {
         if node != "1" {
             let direction_node = BASE_IP_ADDRESS.to_owned() + node;
@@ -357,9 +328,7 @@ pub fn handle_data_message(
 ) -> Option<Result<(), Error>> {
     if parts.len() > 3 {
         let mut full_message = String::new();
-
         full_message.push_str(&parts[3..].join("/"));
-
         let mut buffer = [0; 8192];
         loop {
             match stream.read(&mut buffer) {
@@ -397,8 +366,6 @@ fn update_queries_file(id: &String, full_message: String) -> Option<Option<Resul
         println!("Error limpiando archivo: {:?}", e);
         return Some(Some(Ok(())));
     }
-
-
     if let Err(e) = std::fs::write(path, full_message) {
         println!("Error escribiendo queries: {:?}", e);
     } else {

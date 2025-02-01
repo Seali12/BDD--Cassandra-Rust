@@ -1,8 +1,0 @@
-[1738421468] NODE_DOWN - Nodo: 2 - El nodo se cayó
-[1738435643] NODE_UP - Nodo: 9 - New node joined the network
-[1738435734] NODE_DOWN - Nodo: 7 - El nodo se cayó
-[1738436849] NODE_UP - Nodo: 2 - El nodo se levantó
-[1738436973] NODE_DOWN - Nodo: 8 - El nodo se cayó
-[1738436981] NODE_UP - Nodo: 8 - El nodo se levantó
-[1738437541] NODE_UP - Nodo: 7 - El nodo se levantó
-[1738437707] NODE_DOWN - Nodo: 5 - El nodo se cayó
