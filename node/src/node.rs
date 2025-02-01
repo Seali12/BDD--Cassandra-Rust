@@ -27,10 +27,11 @@ use lib::{
         query_to_select, read_table_type,
     },
 };
+use std::fs::OpenOptions;
 use lib::{
     crypto::{decrypt_message, encrypt_message, send_encrypted_data, string_to_frame},
     dinamic_cluster::{
-        clear_node_directory, handle_log_msg, handle_reorganize_msg, notify_seed_node,
+        clear_node_directory, handle_log_msg, notify_seed_node,
         reorganize_directories, update_config_nodes, update_node_files, update_replicators,
         write_log,
     },
@@ -199,15 +200,17 @@ impl Node {
     fn create_queries_file(node_id: &str) -> io::Result<()> {
         let base_path = PathBuf::from("tablas");
         let dir_path = base_path.join(format!("nodo{}", node_id));
-
-        // Asegurarnos de que el directorio existe
+    
         fs::create_dir_all(&dir_path)?;
-
+    
         let file_path = dir_path.join(format!("queries{}.txt", node_id));
 
-        // Crear el archivo
-        File::create(file_path)?;
-
+        OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(file_path)?;
+    
         Ok(())
     }
 
@@ -1737,10 +1740,80 @@ impl Node {
                 handle_down_node(&node_id, nodes_i, gossip_digest_guard)?;
             }
             "REORGANIZE" => {
-                handle_reorganize_msg(parts)?;
+                Self::handle_reorganize_msg(parts)?;
             }
             "LOG" => {
                 handle_log_msg(parts, id)?;
+            }
+            "DATA" => {
+                println!("RECIBI DATAAAAAAAAAAAAAAAAA");
+                // El nodo 1 recibe el mensaje DATA
+                let path = PathBuf::from("tablas").join("nodo1").join("queries1.txt");
+                if let Ok(content) = std::fs::read_to_string(path) {
+                    // Enviamos RESPOND_DATA al nodo que solicitó las queries
+                    let direction_node = BASE_IP_ADDRESS.to_owned() + &node_id;
+                    let address = format!("{}:{}", direction_node, BASE_PORT);
+                    if let Ok(mut node_stream) = TcpStream::connect(address) {
+                        
+                        let message = format!("{}/0/RESPOND_DATA/{}", id, content);
+                        println!("ENVIO RESPOND_DATA: {:?}",message);
+                        let encrypted_data = encrypt_message(&message);
+                        if let Err(e) = node_stream.write_all(&encrypted_data) {
+                            println!("Error enviando RESPOND_DATA: {:?}", e);
+                        }
+                    }
+                }
+            }
+            "RESPOND_DATA" => {
+                println!("RECIBI RESPOND_DATA!");
+                if parts.len() > 3 {
+                    let mut full_message = String::new();
+                    let mut is_first = true;
+                    
+                    // Para el primer mensaje que ya recibimos
+                    if is_first {
+                        full_message.push_str(&parts[3..].join("/"));
+                        is_first = false;
+                    }
+
+                    // Seguimos leyendo mientras haya datos
+                    let mut buffer = [0; 8192];
+                    loop {
+                        match stream.read(&mut buffer) {
+                            Ok(0) => break, // No más datos
+                            Ok(n) => {
+                                let chunk = decrypt_message(&buffer[..n]);
+                                if !chunk.is_empty() {
+                                    if let Some(content) = chunk.split("/").last() {
+                                        full_message.push_str(content);
+                                    }
+                                }
+                                if n < 8192 { break; }
+                            },
+                            Err(e) => {
+                                println!("Error leyendo stream: {:?}", e);
+                                break;
+                            }
+                        }
+                    }
+
+                    let path = PathBuf::from("tablas")
+                        .join(format!("nodo{}", id))
+                        .join(format!("queries{}.txt", id));
+                    
+                    // Limpiamos el archivo antes de escribir
+                    if let Err(e) = std::fs::write(&path, "") {
+                        println!("Error limpiando archivo: {:?}", e);
+                        return Ok(());
+                    }
+
+                    println!("Escribiendo mensaje completo de longitud: {}", full_message.len());
+                    if let Err(e) = std::fs::write(path, full_message) {
+                        println!("Error escribiendo queries: {:?}", e);
+                    } else {
+                        println!("Archivo actualizado exitosamente");
+                    }
+                }
             }
             _ => {
                 println!(
@@ -2111,6 +2184,7 @@ impl Node {
         let (nodes, nodes_i) = node_info;
         if decrypt_data.starts_with("FRAME|") {
             //conexion del cliente
+            send_status_seed_node(id);
             match string_to_frame(&decrypt_data) {
                 Ok(frame) => {
                     let rep_nodes_c = Arc::clone(rep_nodes);
@@ -2261,19 +2335,85 @@ impl Node {
         clear_node_directory(node_id)?;
         update_node_files(node_id, replicator_nodes)?;
         reorganize_directories(&new_inactive_nodes, replicator_nodes, total_nodes);
-        let temp_nodes = Arc::new(Mutex::new(total_nodes));
-        let temp_inactive = Arc::new(Mutex::new(new_inactive_nodes.clone()));
+        // let temp_nodes = Arc::new(Mutex::new(total_nodes));
+        // let temp_inactive = Arc::new(Mutex::new(new_inactive_nodes.clone()));
+        // if let Err(e) = Self::execute_queries_from_file(
+        //     replicator_nodes,
+        //     node_id,
+        //     accounts,
+        //     &temp_nodes,
+        //     &temp_inactive,
+        // ) {
+        //     println!("Error executing queries from file: {}", e);
+        // };
+
+        Ok(())
+    }
+    fn handle_reorganize_msg(parts: Vec<&str>) -> Result<(), Error> {
+        let node_id = parts[0];
+        let replicator_str = parts[1];
+        
+        let mut replicator_nodes = HashMap::new();
+        for entry in replicator_str.split(';') {
+            if !entry.is_empty() {
+                if let Some((key, values_str)) = entry.split_once(':') {
+                    let values = values_str
+                        .trim_start_matches('[')
+                        .trim_end_matches(']')
+                        .split(',')
+                        .map(|s| s.to_string())
+                        .collect();
+    
+                    replicator_nodes.insert(key.to_string(), values);
+                }
+            }
+        }
+        let inactive_str = parts[3];
+        let total_nodes = parts[4].parse::<usize>().unwrap_or(8);
+    
+        let inactive_nodes: Vec<String> = if inactive_str.is_empty() {
+            Vec::new()
+        } else {
+            inactive_str.split(';')
+                .map(|s| s.to_string())
+                .collect()
+        };
+        clear_node_directory(node_id)?;
+        
+        let rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>> =
+            Arc::new(Mutex::new(replicator_nodes));
+        let inactive: Arc<Mutex<Vec<String>>> =
+            Arc::new(Mutex::new(inactive_nodes));
+        let nodes: Arc<Mutex<usize>> =
+            Arc::new(Mutex::new(total_nodes));
+
+        update_node_files(&node_id.to_string(), &rep_nodes)?;
         if let Err(e) = Self::execute_queries_from_file(
-            replicator_nodes,
-            node_id,
-            accounts,
-            &temp_nodes,
-            &temp_inactive,
+            &rep_nodes,
+            &node_id.to_string(),
+            &None,
+            &nodes,
+            &inactive,
         ) {
             println!("Error executing queries from file: {}", e);
         };
-
         Ok(())
+    }
+}
+
+fn send_status_seed_node(id: &Arc<String>) {
+
+    if **id != "1"{
+        let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
+        let address = format!("{}:{}", direction_node, BASE_PORT);
+        if let Ok(mut seed_stream) = TcpStream::connect(address) {
+            let message = format!("{}/0/DATA/0", id); // Enviamos el id del nodo actual
+            println!("ENVIO DATAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA: {:?}",message);
+            let encrypted_data = encrypt_message(&message);
+            if let Err(e) = seed_stream.write_all(&encrypted_data) {
+                println!("Error enviando DATA al nodo 1: {:?}", e);
+            }
+        }
     }
 }
 

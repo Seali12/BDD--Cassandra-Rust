@@ -229,16 +229,12 @@ pub fn clear_node_directory(node_id: &str) -> io::Result<()> {
                 let entry = entry?;
                 let path = entry.path();
                 if path.is_file() {
-                    if path
+                    if !path
                         .file_name()
                         .and_then(|n| n.to_str())
                         .map(|name| name == queries_file)
                         .unwrap_or(false)
                     {
-                        if node_id != "1" {
-                            OpenOptions::new().write(true).truncate(true).open(path)?;
-                        }
-                    } else {
                         std::fs::remove_file(path)?;
                     }
                 }
@@ -266,6 +262,7 @@ pub fn reorganize_directories(
             available_nodes.push(node_id_str);
         }
     }
+
     let replicator_string = {
         let replicator_data = replicator_nodes.lock().unwrap();
         let mut replicator_string = String::new();
@@ -274,13 +271,21 @@ pub fn reorganize_directories(
         }
         replicator_string
     };
+
+    let inactive_string = new_inactive_nodes.join(";");
+
     for node in available_nodes.iter() {
         if node != "1" {
             let direction_node = BASE_IP_ADDRESS.to_owned() + node;
             let address = format!("{}:{}", direction_node, BASE_PORT);
 
             if let Ok(mut stream) = TcpStream::connect(address) {
-                let message = format!("{}/{}/REORGANIZE/1", node, replicator_string);
+                let message = format!("{}/{}/REORGANIZE/{}/{}/", 
+                    node, 
+                    replicator_string,
+                    inactive_string,
+                    total_nodes,
+                );
                 let encrypted_data = encrypt_message(&message);
                 if let Err(e) = stream.write_all(&encrypted_data) {
                     eprintln!("Failed to send REORGANIZE message to node {}: {}", node, e);
@@ -288,31 +293,6 @@ pub fn reorganize_directories(
             }
         }
     }
-}
-
-pub fn handle_reorganize_msg(parts: Vec<&str>) -> Result<(), Error> {
-    let node_id = parts[0];
-    let replicator_str = parts[1];
-    let mut replicator_nodes = HashMap::new();
-    for entry in replicator_str.split(';') {
-        if !entry.is_empty() {
-            if let Some((key, values_str)) = entry.split_once(':') {
-                let values = values_str
-                    .trim_start_matches('[')
-                    .trim_end_matches(']')
-                    .split(',')
-                    .map(|s| s.to_string())
-                    .collect();
-
-                replicator_nodes.insert(key.to_string(), values);
-            }
-        }
-    }
-    let rep_nodes: Arc<Mutex<HashMap<String, Vec<String>>>> =
-        Arc::new(Mutex::new(replicator_nodes));
-    clear_node_directory(node_id)?;
-    update_node_files(&node_id.to_string(), &rep_nodes)?;
-    Ok(())
 }
 
 fn log_query_to_file(query: &str, id: &String) -> io::Result<()> {
