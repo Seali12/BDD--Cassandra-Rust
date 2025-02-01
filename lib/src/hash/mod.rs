@@ -10,7 +10,7 @@ pub fn hashing(
 ) -> usize {
     let hash_value = hash_key(value).expect("Problem with hash");
     let nodes_count = nodes.lock().expect("Failed to lock nodes count");
-    println!("VALUE QUE SE VA A HASHEAR: {}",value);
+    println!("VALUE QUE SE VA A HASHEAR: {}", value);
     const BASE_NODES: usize = 100;
     let base_node = (hash_value % BASE_NODES) + 1;
     let target_node = ((base_node - 1) % *nodes_count) + 1;
@@ -24,7 +24,7 @@ pub fn hashing(
     }
     let goes_to_first_replica = hash_key_for_replica_decision(value);
     let replicators = get_node_replicators(target_node, &nodes_count, &inactive_nodes_list);
-    
+
     if goes_to_first_replica {
         replicators.0
     } else {
@@ -41,15 +41,15 @@ fn hash_key_for_replica_decision(value: &str) -> bool {
 fn get_node_replicators(target: usize, nodes: &usize, inactive_nodes: &[String]) -> (usize, usize) {
     let mut prev = if target == 1 { *nodes } else { target - 1 };
     let mut next = if target == *nodes { 1 } else { target + 1 };
-    
+
     while inactive_nodes.contains(&prev.to_string()) {
         prev = if prev == 1 { *nodes } else { prev - 1 };
     }
-    
+
     while inactive_nodes.contains(&next.to_string()) {
         next = if next == *nodes { 1 } else { next + 1 };
     }
-    
+
     (prev, next)
 }
 
@@ -116,7 +116,7 @@ mod tests {
         let value = "test_key";
         let nodes = Arc::new(Mutex::new(8));
         let inactive = Arc::new(Mutex::new(vec![]));
-        
+
         // Mismo valor debería ir al mismo nodo
         let result1 = hashing(value, &nodes, &inactive);
         let result2 = hashing(value, &nodes, &inactive);
@@ -128,7 +128,7 @@ mod tests {
         let value = "test_key";
         let nodes = Arc::new(Mutex::new(8));
         let inactive = Arc::new(Mutex::new(vec!["2".to_string()]));
-        
+
         let result1 = hashing(value, &nodes, &inactive);
         let result2 = hashing(value, &nodes, &inactive);
         assert_eq!(result1, result2);

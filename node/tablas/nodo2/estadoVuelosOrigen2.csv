@@ -1,7 +1,0 @@
-flight_number,status,origin,destiny,date,last_updated
-MM413,flying,Melbourne,Dubai,2024-10-28,1738194145041141527
-OO615,on time,Oslo,Singapore,2024-10-28,1738194145088119351
-PP716,delayed,Prague,Hong Kong,2024-10-28,1738194145112702893
-QQ817,on time,Quebec,Bangkok,2024-10-28,1738194145134505458
-PP000,AYUDA,Brasil,Paris,2024-10-29,1738194145524253092
-PP001,on time,Ezeiza,Paris,2024-10-29,1738194145587772103

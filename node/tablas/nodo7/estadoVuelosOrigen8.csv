@@ -1,9 +1,0 @@
-flight_number,status,origin,destiny,date,last_updated
-EE505,landed,Edinburgh,Rome,2024-10-28,1738192820468679350
-GG707,on time,Geneva,Jorge Newbery,2024-10-28,1738192820769217623
-OO615,on time,Oslo,Singapore,2024-10-28,1738192821974252397
-QQ817,on time,Quebec,Bangkok,2024-10-28,1738192822274712567
-UU321,delayed,Utrecht,Mexico City,2024-10-28,1738192822876506292
-UU322,delayed,Utrecht,Mexico City,2024-10-28,1738192823026673327
-UU323,delayed,Utrecht,Mexico City,2024-10-28,1738192823196457754
-UU324,delayed,Utrecht,Mexico City,2024-10-28,1738192823327705970

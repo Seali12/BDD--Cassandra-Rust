@@ -217,28 +217,33 @@ pub fn info_inactive(
     Some((total_nodes, inactive, new_inactive))
 }
 
-/// Deletes directories associated to the nodes and recreates their structure
 pub fn clear_node_directory(node_id: &str) -> io::Result<()> {
     let base_path = PathBuf::from("tablas");
     let node_dir = format!("nodo{}", node_id);
     let node_path = base_path.join(node_dir);
+    let queries_file = format!("queries{}.txt", node_id);
 
-    // Verificar si existe el directorio base
     if base_path.exists() {
-        println!("Borrando directorio del nodo {} para recreación", node_id);
-
-        // Verificar si existe el directorio específico del nodo
         if node_path.exists() {
-            // Borrar solo el contenido del directorio
             for entry in std::fs::read_dir(&node_path)? {
                 let entry = entry?;
                 let path = entry.path();
                 if path.is_file() {
-                    std::fs::remove_file(path)?;
+                    if path
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .map(|name| name == queries_file)
+                        .unwrap_or(false)
+                    {
+                        if node_id != "1" {
+                            OpenOptions::new().write(true).truncate(true).open(path)?;
+                        }
+                    } else {
+                        std::fs::remove_file(path)?;
+                    }
                 }
             }
         } else {
-            // Si no existe, crear el directorio
             std::fs::create_dir_all(&node_path)?;
         }
     } else {
@@ -310,16 +315,21 @@ pub fn handle_reorganize_msg(parts: Vec<&str>) -> Result<(), Error> {
     Ok(())
 }
 
-fn log_query_to_file(query: &str) -> io::Result<()> {
+fn log_query_to_file(query: &str, id: &String) -> io::Result<()> {
     let mut file = OpenOptions::new()
         .create(true)
         .append(true)
-        .open("queries.txt")?;
+        .open(format!("tablas/nodo{}/queries{}.txt", id, id))?;
     writeln!(file, "{}", query)?;
     Ok(())
 }
 
-pub fn write_log(from_queries_file: &bool, query: String, result: &Result<Frame, Error>, id: &String) {
+pub fn write_log(
+    from_queries_file: &bool,
+    query: String,
+    result: &Result<Frame, Error>,
+    id: &String,
+) {
     if let Ok(frame) = result {
         let should_skip_logging = *from_queries_file
             || frame.opcode == OpCode::Error
@@ -328,33 +338,29 @@ pub fn write_log(from_queries_file: &bool, query: String, result: &Result<Frame,
             || (query.contains("seguimientoVuelos") && query.contains("UPDATE"));
 
         if !should_skip_logging {
-            if *id == "1".to_string() {
-                if let Err(e) = log_query_to_file(&query) {
-                    println!("Error logging query: {}", e);
-                }
+            if let Err(e) = log_query_to_file(&query, id) {
+                println!("Error logging query: {}", e);
             }
-            else {
-                let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
-                let address = format!("{}:{}", direction_node, BASE_PORT);
-                let stream = TcpStream::connect(address.clone());
-                match stream {
-                    Ok(mut stream) => {
-                        let message = format!("{}/0/LOG/0", query);
-                        let encrypted_data = encrypt_message(&message);
-                        if let Err(e) = stream.write_all(&encrypted_data) {
-                            println!("Error writing to stream: {}", e);
-                        }
+            let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
+            let address = format!("{}:{}", direction_node, BASE_PORT);
+            let stream = TcpStream::connect(address.clone());
+            match stream {
+                Ok(mut stream) => {
+                    let message = format!("{}/0/LOG/0", query);
+                    let encrypted_data = encrypt_message(&message);
+                    if let Err(e) = stream.write_all(&encrypted_data) {
+                        println!("Error writing to stream: {}", e);
                     }
-                    Err(e) => {
-                        println!("Failed to connect to seed node: {}", e);
-                    }
+                }
+                Err(e) => {
+                    println!("Failed to connect to seed node: {}", e);
                 }
             }
         }
     }
 }
 
-pub fn handle_log_msg(parts: Vec<&str>) -> Result<(), Error> {
+pub fn handle_log_msg(parts: Vec<&str>, id: &String) -> Result<(), Error> {
     let query = parts[0];
-    log_query_to_file(query)
+    log_query_to_file(query, id)
 }

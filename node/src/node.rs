@@ -30,8 +30,9 @@ use lib::{
 use lib::{
     crypto::{decrypt_message, encrypt_message, send_encrypted_data, string_to_frame},
     dinamic_cluster::{
-        clear_node_directory, handle_reorganize_msg, notify_seed_node, reorganize_directories,
-        update_config_nodes, update_node_files, update_replicators, write_log, handle_log_msg
+        clear_node_directory, handle_log_msg, handle_reorganize_msg, notify_seed_node,
+        reorganize_directories, update_config_nodes, update_node_files, update_replicators,
+        write_log,
     },
     replicate_tools::{handle_replicate, manage_node_unavailable, replicate_query},
     utils_node::{
@@ -44,6 +45,7 @@ use lib::{
     },
 };
 use rand::Rng;
+use std::fs;
 use std::ops::ControlFlow;
 use std::path::PathBuf;
 use std::{
@@ -167,18 +169,44 @@ impl Node {
         nodes: &usize,
         replicators: &HashMap<String, Vec<String>>,
     ) -> Result<(), Error> {
+        // Crear el directorio del nodo
         if let Err(e) = create_node_directory(node_id) {
             return Err(Error::new(
                 InvalidData,
                 format!("Failed to create node directory: {}", e),
             ));
         }
+
+        // Crear el archivo queries.txt después de asegurarnos que el directorio existe
+        if let Err(e) = Self::create_queries_file(node_id) {
+            return Err(Error::new(
+                InvalidData,
+                format!("Failed to create queries file: {}", e),
+            ));
+        }
+
+        // Crear los archivos CSV
         if let Err(e) = create_node_csv_files_for_node(node_id, nodes, replicators) {
             return Err(Error::new(
                 InvalidData,
                 format!("Failed to create CSV files: {}", e),
             ));
         }
+
+        Ok(())
+    }
+
+    fn create_queries_file(node_id: &str) -> io::Result<()> {
+        let base_path = PathBuf::from("tablas");
+        let dir_path = base_path.join(format!("nodo{}", node_id));
+
+        // Asegurarnos de que el directorio existe
+        fs::create_dir_all(&dir_path)?;
+
+        let file_path = dir_path.join(format!("queries{}.txt", node_id));
+
+        // Crear el archivo
+        File::create(file_path)?;
 
         Ok(())
     }
@@ -227,9 +255,8 @@ impl Node {
         nodes: &Arc<Mutex<usize>>,
         node_i: &Arc<Mutex<Vec<String>>>,
     ) -> io::Result<()> {
-        let file = File::open("queries.txt")?;
+        let file = File::open(format!("tablas/nodo{}/queries{}.txt", id, id))?;
         let reader = BufReader::new(file);
-
         Self::clear_file_content("estadoVuelos.txt")?;
         Self::clear_file_content("seguimientoVuelos.txt")?;
         for (index, line) in reader.lines().enumerate() {
@@ -1713,7 +1740,7 @@ impl Node {
                 handle_reorganize_msg(parts)?;
             }
             "LOG" => {
-                handle_log_msg(parts)?;
+                handle_log_msg(parts, id)?;
             }
             _ => {
                 println!(

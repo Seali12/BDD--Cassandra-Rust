@@ -1,6 +1,0 @@
-flight_number,status,origin,destiny,date,last_updated
-DD404,flying,Dublin,Paris,2024-10-28,1738193937172449718
-EE505,landed,Edinburgh,Rome,2024-10-28,1738193937196547047
-HH808,boarding,Helsinki,Berlin,2024-10-28,1738193937255248513
-II909,flying,Istanbul,Madrid,2024-10-28,1738193937277504869
-JJ110,delayed,Jakarta,Cairo,2024-10-28,1738193937298962306

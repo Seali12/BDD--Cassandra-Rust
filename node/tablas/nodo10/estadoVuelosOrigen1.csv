@@ -1,7 +1,0 @@
-flight_number,status,origin,destiny,date,last_updated
-BB202,delayed,Barcelona,Gran Canaria,2024-10-28,1738194119981845634
-LL312,landed,Lima,Toronto,2024-10-28,1738194120185052263
-TT220,boarding,Tokyo,Los Angeles,2024-10-28,1738194120344348737
-VV422,on time,Vancouver,Vienna,2024-10-28,1738194120457771406
-WW523,flying,Warsaw,Ezeiza,2024-10-28,1738194120477451333
-ZZ825,landed,Lima,San Francisco,2024-10-28,1738194120556249243

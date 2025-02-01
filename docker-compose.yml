@@ -40,7 +40,6 @@ services:
     - ./node/config.txt:/app/node/config.txt
     - ./node/tablas/nodo1:/app/node/tablas/nodo1
     - ./files:/app/files
-    - ./node/queries.txt:/app/node/queries.txt
     - ./node/log.txt:/app/node/log.txt
   node2:
     build:
