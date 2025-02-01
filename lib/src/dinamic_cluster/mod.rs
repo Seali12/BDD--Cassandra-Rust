@@ -220,6 +220,7 @@ pub fn info_inactive(
     Some((total_nodes, inactive, new_inactive))
 }
 
+/// Clears a node directory by removing all files except its queries file, creating necessary directories if they don't exist
 pub fn clear_node_directory(node_id: &str) -> io::Result<()> {
     let base_path = PathBuf::from("tablas");
     let node_dir = format!("nodo{}", node_id);
@@ -252,6 +253,7 @@ pub fn clear_node_directory(node_id: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// Reorganizes nodes by sending REORGANIZE messages to active nodes, updating replication task after dead/new nodes
 pub fn reorganize_directories(
     new_inactive_nodes: &[String],
     replicator_nodes: &Arc<Mutex<HashMap<String, Vec<String>>>>,
@@ -304,6 +306,7 @@ fn log_query_to_file(query: &str, id: &String) -> io::Result<()> {
     Ok(())
 }
 
+/// Logs successful queries (except selects, creates, and specific updates) to a file and sends them to the seed node for synchronization
 pub fn write_log(
     from_queries_file: &bool,
     query: String,
@@ -340,11 +343,13 @@ pub fn write_log(
     }
 }
 
+/// Logs a received query to the node query file by node ID
 pub fn handle_log_msg(parts: Vec<&str>, id: &String) -> Result<(), Error> {
     let query = parts[0];
     log_query_to_file(query, id)
 }
 
+/// Handles DATA messages by reading from stream, decrypting content, and updating the queries file with the received message
 pub fn handle_data_message(
     parts: Vec<&str>,
     id: &String,
@@ -402,6 +407,7 @@ fn update_queries_file(id: &String, full_message: String) -> Option<Option<Resul
     None
 }
 
+/// Reads queries from queries file and sends them to the specified node with RESPOND_DATA message
 pub fn handle_respond_data(node_id: &str, id: &String) {
     let path = PathBuf::from("tablas").join("nodo1").join("queries1.txt");
     if let Ok(content) = std::fs::read_to_string(path) {
