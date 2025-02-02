@@ -36,7 +36,6 @@ Para los nodos y cliente1:
   Si se quiere agregar un decimo nodo (nodo 11): 
  docker run -d `  --name node11 `  --network node_network `  -p 8091:8000 `  -v ${PWD}/node/accounts.txt:/app/node/accounts.txt `  -v ${PWD}/node/config.txt:/app/node/config.txt `  -v ${PWD}/node/tablas/nodo11:/app/node/tablas/nodo11 `  -v ${PWD}/files:/app/files ` `  24c2-mani-manito-node2:latest `  /app/target/release/node -- node_id=11 accounts_file=/app/node/accounts.txt config=/app/node/config.txt
 
-
 Para la UI:
 
 - Parado en la carpeta ui ejecutar cargo run. 
