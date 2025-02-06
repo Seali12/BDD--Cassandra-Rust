@@ -65,7 +65,7 @@ pub fn check_columns(
 }
 /// If a file does not exist, create it with the t_name in the base_file
 pub fn create_or_load_file(t_name: &str, base_file: &str) -> io::Result<PathBuf> {
-    let path = format!("../files/{}.txt", t_name);
+    let path = format!("../flights_id/{}.txt", t_name);
     let file_path = PathBuf::from(&path);
     if !file_path.exists() {
         println!(

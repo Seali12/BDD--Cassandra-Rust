@@ -30,9 +30,9 @@ use lib::{
 use lib::{
     crypto::{decrypt_message, encrypt_message, send_encrypted_data, string_to_frame},
     dinamic_cluster::{
-        clear_node_directory, handle_data_message, handle_log_msg, handle_respond_data,
+        clear_node_directory, handle_data_message, handle_local_data_msg, handle_respond_data,
         notify_seed_node, reorganize_directories, update_config_nodes, update_node_files,
-        update_replicators, write_log,
+        update_replicators, write_data,
     },
     replicate_tools::{handle_replicate, manage_node_unavailable, replicate_query},
     utils_node::{
@@ -583,7 +583,7 @@ impl Node {
     }
 
     fn clear_file_content(file_name: &str) -> io::Result<()> {
-        let file_path = PathBuf::from("../files").join(file_name);
+        let file_path = PathBuf::from("../flights_id").join(file_name);
 
         if !file_path.exists() {
             return Err(io::Error::new(
@@ -776,7 +776,7 @@ impl Node {
         } else {
             Ok(handle_error(&ErrorCql::InvalidSyntax.to_string()))
         };
-        write_log(from_queries_file, query, &result, id); // si la query se ejecuto bien  y no es SELECT, CREATE TABLE ni son los updates del Updater, guardamos la query
+        write_data(from_queries_file, query, &result, id); // si la query se ejecuto bien  y no es SELECT, CREATE TABLE ni son los updates del Updater, guardamos la query
         result
     }
 
@@ -937,7 +937,7 @@ impl Node {
     }
 
     fn delete_from_file(file_name: &str, value_to_delete: &str) -> io::Result<()> {
-        let file_path = PathBuf::from("../files").join(file_name);
+        let file_path = PathBuf::from("../flights_id").join(file_name);
         if !file_path.exists() {
             return Err(io::Error::new(
                 io::ErrorKind::NotFound,
@@ -974,8 +974,6 @@ impl Node {
         let mut processed_ids = HashSet::new();
         for (index, value) in combined_values.into_iter().enumerate() {
             let id_with_data = hashing(&value, nodes, nodes_i);
-            let details = &format!("Hashing para los valores: {:?}", value);
-            write_to_log("HASH", &id_with_data.to_string(), details)?;
             if !processed_ids.insert(id_with_data) {
                 continue; //si no esta id lo inserta en el hash para ver si esta repetido
             }
@@ -1041,10 +1039,8 @@ impl Node {
         let frame = match extract_values_insert(query, t_type) {
             Ok(value) => {
                 let id_hash = hashing(&value, nodes, nodes_i);
-                println!(
-                    "ID QUE DIO EL HASH: {:?} PARA LOS VALORES: {:?}",
-                    id_hash, value
-                );
+                let details = &format!("Hashing para los valores: {:?}", value);
+                Self::send_log("HASH", &id_hash.to_string(), details)?;
 
                 let rep = replicator_nodes
                     .lock()
@@ -1276,7 +1272,7 @@ impl Node {
             &mut frame,
         )?;
 
-        if let Err(e) = clear_files("../files") {
+        if let Err(e) = clear_files("../flights_id") {
             return Ok(handle_error(&e.to_string()));
         }
         Ok(frame)
@@ -1418,7 +1414,7 @@ impl Node {
         if value.is_empty() {
             return Ok(Ok(table_types));
         }
-        let base_file = "../files/estadoVuelos.txt";
+        let base_file = "../flights_id/estadoVuelos.txt";
         let file_path = create_or_load_file(&t_name, base_file)?;
         match check_if_flight_exist(&file_path, &value, &t_name) {
             Ok(_) => Ok(Ok(table_types)),
@@ -1742,8 +1738,8 @@ impl Node {
             "REORGANIZE" => {
                 Self::handle_reorganize_msg(parts)?;
             }
-            "LOG" => {
-                handle_log_msg(parts, id)?;
+            "LOCAL_DATA" => {
+                handle_local_data_msg(parts, id)?;
             }
             "DATA" => {
                 handle_respond_data(&node_id, id);
@@ -1752,6 +1748,9 @@ impl Node {
                 if let Some(value) = handle_data_message(parts, id, stream) {
                     return value;
                 }
+            }
+            "LOG" => {
+                write_to_log(parts[3], parts[4], &parts[5..].join("/"))?;
             }
             _ => {
                 println!(
@@ -2328,6 +2327,18 @@ impl Node {
                 }
             }
         }
+    }
+
+    fn send_log(event_type: &str, node_id: &str, details: &str) -> io::Result<()> {
+        let direction_node = BASE_IP_ADDRESS.to_owned() + "1";
+        let address = format!("{}:{}", direction_node, BASE_PORT);
+
+        if let Ok(mut stream) = TcpStream::connect(address) {
+            let message = format!("{}/0/LOG/{}/{}/{}", node_id, event_type, node_id, details);
+            let encrypted_data = encrypt_message(&message);
+            stream.write_all(&encrypted_data)?;
+        }
+        Ok(())
     }
 }
 

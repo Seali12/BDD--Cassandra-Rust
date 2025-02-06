@@ -33,7 +33,7 @@ def generate_docker_compose(node_count):
             "./node/accounts.txt:/app/node/accounts.txt",
             "./node/config.txt:/app/node/config.txt",
             "./node/tablas/nodo{i}:/app/node/tablas/nodo{i}",
-            "./files:/app/files",
+            "./flights_id:/app/flights_id",
             "./node/initial_data.txt:/app/node/initial_data.txt",
             "./node/queries.txt:/app/node/queries.txt",
             "./node/log.txt:/app/node/log.txt"
@@ -55,7 +55,7 @@ def generate_docker_compose(node_count):
                 "./node/accounts.txt:/app/node/accounts.txt",
                 "./node/config.txt:/app/node/config.txt",
                 "./node/tablas/nodo{i}:/app/node/tablas/nodo{i}",
-                "./files:/app/files",
+                "./flights_id:/app/flights_id",
                 "./node/queries.txt:/app/node/queries.txt"
             ]
         }
@@ -71,7 +71,7 @@ def generate_docker_compose(node_count):
         "networks": ["node_network"],
         "volumes": [
             "./node/accounts.txt:/app/node/accounts.txt",
-            "./files/seguimientoVuelos.txt:/app/files/seguimientoVuelos.txt",
+            "./flights_id/seguimientoVuelos.txt:/app/flights_id/seguimientoVuelos.txt",
             "./node/config.txt:/app/node/config.txt"
         ]
     }

@@ -20,7 +20,7 @@ impl FlightSelecter {
     /// Read a file and create a FlightSelecter instance with pool_size
     /// each thread from the pool will send a query to the node
     pub fn new(pool_size: usize) -> io::Result<Self> {
-        let flights_path: PathBuf = PathBuf::from("../files/seguimientoVuelos.txt");
+        let flights_path: PathBuf = PathBuf::from("../flights_id/seguimientoVuelos.txt");
 
         if !flights_path.exists() {
             return Err(io::Error::new(

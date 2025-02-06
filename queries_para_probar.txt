@@ -56,7 +56,7 @@ docker run -d \
   -v ${PWD}/node/accounts.txt:/app/node/accounts.txt \
   -v ${PWD}/node/config.txt:/app/node/config.txt \
   -v ${PWD}/node/tablas:/app/node/tablas \
-  -v ${PWD}/files:/app/files \
+  -v ${PWD}/flights_id:/app/flights_id \
   -v ${PWD}/node/queries.txt:/app/node/queries.txt \
   24c2-mani-manito-node2:latest \
   cargo run -- node_id=9 accounts_file=accounts.txt config=config.txt
@@ -68,7 +68,7 @@ docker run -d \
   -v ${PWD}/node/accounts.txt:/app/node/accounts.txt \
   -v ${PWD}/node/config.txt:/app/node/config.txt \
   -v ${PWD}/node/tablas:/app/node/tablas \
-  -v ${PWD}/files:/app/files \
+  -v ${PWD}/flights_id:/app/flights_id \
   -v ${PWD}/node/queries.txt:/app/node/queries.txt \
   24c2-mani-manito-node2:latest \
   cargo run -- node_id=10 accounts_file=accounts.txt config=config.txt

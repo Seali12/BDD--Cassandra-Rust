@@ -247,7 +247,7 @@ pub fn write_to_file(query: &str, file_name: &str, column_name: &str) -> Generic
     if value.is_empty() || (file_name.contains("airport") && value.contains('-')) {
         return Ok(());
     }
-    let file_path: PathBuf = PathBuf::from("../files").join(file_name);
+    let file_path: PathBuf = PathBuf::from("../flights_id").join(file_name);
     if !file_path.exists() {
         return Err(Box::new(ErrorCql::Error) as Box<dyn std::error::Error + Send + Sync>);
     }

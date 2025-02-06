@@ -136,7 +136,7 @@ pub fn update_replicators(
             replicators.insert(current, rep_list);
         }
     }
-    println!("NUEVOS REPLICADORES: {:?}", replicators);
+    println!("Replicadores: {:?}", replicators);
     Ok(())
 }
 
@@ -191,7 +191,6 @@ pub fn update_config_nodes(new_node_id: &str) -> io::Result<()> {
     writeln!(file, "nodes={}", new_node_id)?;
     Ok(())
 }
-
 
 /// Clears a node directory by removing all files except its queries file, creating necessary directories if they don't exist
 pub fn clear_node_directory(node_id: &str) -> io::Result<()> {
@@ -278,7 +277,7 @@ fn log_query_to_file(query: &str, id: &String) -> io::Result<()> {
 }
 
 /// Logs successful queries (except selects, creates, and specific updates) to a file and sends them to the seed node for synchronization
-pub fn write_log(
+pub fn write_data(
     from_queries_file: &bool,
     query: String,
     result: &Result<Frame, Error>,
@@ -300,7 +299,7 @@ pub fn write_log(
             let stream = TcpStream::connect(address.clone());
             match stream {
                 Ok(mut stream) => {
-                    let message = format!("{}/0/LOG/0", query);
+                    let message = format!("{}/0/LOCAL_DATA/0", query);
                     let encrypted_data = encrypt_message(&message);
                     if let Err(e) = stream.write_all(&encrypted_data) {
                         println!("Error writing to stream: {}", e);
@@ -315,7 +314,7 @@ pub fn write_log(
 }
 
 /// Logs a received query to the node query file by node ID
-pub fn handle_log_msg(parts: Vec<&str>, id: &String) -> Result<(), Error> {
+pub fn handle_local_data_msg(parts: Vec<&str>, id: &String) -> Result<(), Error> {
     let query = parts[0];
     log_query_to_file(query, id)
 }

@@ -24,7 +24,7 @@ pub struct FlightUpdater {
 impl FlightUpdater {
     /// Creates new instance with specified thread pool size for update processing.
     pub fn new(pool_size: usize) -> io::Result<Self> {
-        let flights_path: PathBuf = PathBuf::from("../files/seguimientoVuelos.txt");
+        let flights_path: PathBuf = PathBuf::from("../flights_id/seguimientoVuelos.txt");
 
         if !flights_path.exists() {
             return Err(io::Error::new(
