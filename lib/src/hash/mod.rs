@@ -12,7 +12,7 @@ pub fn hashing(
     const BASE_NODES: usize = 100;
     let base_node = (hash_value % BASE_NODES) + 1;
     let target_node = ((base_node - 1) % *nodes_count) + 1;
-    println!("Hash: {}, para el valor {}", target_node, value);
+    println!("Hash ID: {}, para el valor {}", target_node, value);
 
     let inactive_nodes_list = inactive_nodes
         .lock()

@@ -1039,7 +1039,7 @@ impl Node {
         let frame = match extract_values_insert(query, t_type) {
             Ok(value) => {
                 let id_hash = hashing(&value, nodes, nodes_i);
-                let details = &format!("Hashing para los valores: {:?}", value);
+                let details = &format!("Hash for values: {:?}", value);
                 Self::send_log("HASH", &id_hash.to_string(), details)?;
 
                 let rep = replicator_nodes

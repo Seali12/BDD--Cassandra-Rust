@@ -15,13 +15,13 @@ pub fn handle_node_status_changes(
 ) -> Result<(), Error> {
     for node in new_inactive_nodes {
         if !last_inactive.contains(node) {
-            write_to_log("NODE_DOWN", node, "El nodo se cayó")?;
+            write_to_log("NODE_DOWN", node, "Node is dead")?;
             notify_dead_node(node, digest_guard)?;
         }
     }
     for node in &**last_inactive {
         if !new_inactive_nodes.contains(node) {
-            write_to_log("NODE_UP", node, "El nodo se levantó")?;
+            write_to_log("NODE_UP", node, "Node is alive")?;
         }
     }
     Ok(())
@@ -40,7 +40,7 @@ pub fn write_to_log(event_type: &str, node_id: &str, details: &str) -> io::Resul
         .as_secs();
 
     let log_message = format!(
-        "[{}] {} - Nodo: {} - {}\n",
+        "[{}] {} - Node: {} - {}\n",
         timestamp, event_type, node_id, details
     );
     let mut file = OpenOptions::new()
