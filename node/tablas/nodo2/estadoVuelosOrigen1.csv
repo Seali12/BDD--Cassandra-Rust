@@ -1,0 +1,7 @@
+flight_number,status,origin,destiny,date,last_updated
+DD404,flying,Dublin,Paris,2024-10-28,1739219914721532807
+KK211,on time,Kyoto,Moscow,2024-10-28,1739219923400008851
+LL312,landed,Lima,Toronto,2024-10-28,1739219915442112008
+SS119,landed,Gran Canaria,Seoul,2024-10-28,1739219916681644991
+VV422,on time,Vancouver,Vienna,2024-10-28,1739219917634222152
+ZZ825,landed,Lima,San Francisco,2024-10-28,1739219918510433167

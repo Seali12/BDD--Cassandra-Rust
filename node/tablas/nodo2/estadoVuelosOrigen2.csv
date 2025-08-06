@@ -1,0 +1,4 @@
+flight_number,status,origin,destiny,date,last_updated
+CC303,boarding,Canberra,New York,2024-10-28,1739219914472511351
+MM413,flying,Melbourne,Dubai,2024-10-28,1739219915584611211
+ZZ824,landed,Rusia,San Francisco,2024-10-28,1739219918253951794

@@ -1,0 +1,7 @@
+flight_number,status,origin,destiny,date,last_updated
+BB202,delayed,Barcelona,Gran Canaria,2024-10-28,1739219914272462205
+FF606,delayed,Frankfurt,Sydney,2024-10-28,1739219914951123350
+HH808,boarding,Helsinki,Berlin,2024-10-28,1739219915248733079
+ZZ823,landed,Zurich,San Francisco,2024-10-28,1739219918076423436
+ZZ826,landed,Brasil,San Francisco,2024-10-28,1739219918667612415
+ZZ827,landed,Ezeiza,San Francisco,2024-10-28,1739219918833655141

@@ -1,0 +1,5 @@
+flight_number,status,origin,destiny,date,last_updated
+FF606,delayed,Frankfurt,Sydney,2024-10-28,1739219914964564984
+GG707,on time,Geneva,Jorge Newbery,2024-10-28,1739219915097163583
+UU321,delayed,Utrecht,Mexico City,2024-10-28,1739219917077078188
+UU324,delayed,Utrecht,Mexico City,2024-10-28,1739219917405691535
